@@ -253,22 +253,7 @@ function createItemCard(
         void handleFillItem(item.objectIdHex, targetOrigin, { login: suggestedLogin });
       });
       actions.appendChild(fillBtn);
-    }
-
-    if (item.hasTotp) {
-      const totpBtn = document.createElement("button");
-      totpBtn.className = "chip-btn";
-      totpBtn.type = "button";
-      totpBtn.textContent = "2FA";
-      totpBtn.title = "Copy 2FA code";
-      totpBtn.addEventListener("click", (event) => {
-        event.stopPropagation();
-        void handleQuickCopyTotp(item.objectIdHex);
-      });
-      actions.appendChild(totpBtn);
-    }
-
-    if (!suggestedLogin || suggestedLogin.loginIndex === 0) {
+    } else if (!suggestedLogin) {
       const pwBtn = document.createElement("button");
       pwBtn.className = "chip-btn";
       pwBtn.type = "button";
@@ -319,11 +304,18 @@ async function refreshItemList(): Promise<void> {
     }
   }
 
+  const suggestedIds = new Set(
+    showMatches ? result.matches.map((match) => match.objectIdHex) : []
+  );
+  const remainingItems = showMatches
+    ? result.items.filter((item) => !suggestedIds.has(item.objectIdHex))
+    : result.items;
+
   const itemsList = el("items-list");
   itemsList.innerHTML = "";
-  el("items-count").textContent = String(result.items.length);
-  el("items-empty").hidden = result.items.length > 0;
-  for (const item of result.items) {
+  el("items-count").textContent = String(remainingItems.length);
+  el("items-empty").hidden = remainingItems.length > 0 || showMatches;
+  for (const item of remainingItems) {
     itemsList.appendChild(createItemCard(item));
   }
 }
@@ -562,7 +554,7 @@ function renderDetail(): void {
     totpTimer = window.setInterval(() => void updateTotp(), 1000);
   }
 
-  if (item.urls.length > 0) {
+  if (item.urls.length > 1) {
     addField("Websites", item.urls.join("\n"));
   }
   if (item.tags.length > 0) {
