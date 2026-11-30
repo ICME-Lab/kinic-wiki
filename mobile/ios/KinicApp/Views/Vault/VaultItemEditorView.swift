@@ -427,46 +427,6 @@ struct VaultItemEditorView: View {
         }
 
         Section {
-            HStack {
-                Group {
-                    if isTotpVisible {
-                        TextField("Paste setup key or otpauth://totp/ URI", text: $totp)
-                            .font(.system(.body, design: .monospaced))
-                    } else {
-                        SecureField("Paste setup key or otpauth://totp/ URI", text: $totp)
-                            .font(.system(.body, design: .monospaced))
-                    }
-                }
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-
-                Button {
-                    isTotpVisible.toggle()
-                } label: {
-                    Image(systemName: isTotpVisible ? "eye.slash" : "eye")
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(isTotpVisible ? "Hide setup key" : "Show setup key")
-            }
-
-            if let totpValidationError {
-                Text(totpValidationError)
-                    .font(.caption)
-                    .foregroundStyle(KinicDesign.errorRed)
-            } else if !totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                VaultTOTPLiveCard(secret: totp) { code in
-                    VaultClipboardHelper.copy(code, kind: .totp)
-                }
-            }
-        } header: {
-            Text("Two-Factor Authentication (TOTP)")
-        } footer: {
-            Text("Paste the Base32 setup key or otpauth:// URI from your service's 2FA setup.")
-        }
-
-        Section {
             DisclosureGroup("Custom Fields & Notes", isExpanded: $isAdvancedExpanded) {
                 ForEach($customFields) { $field in
                     VStack(alignment: .leading, spacing: 6) {
