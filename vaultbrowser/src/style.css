@@ -1649,36 +1649,6 @@ body {
   gap: 6px;
 }
 
-.vault-strength {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 600;
-}
-
-.vault-strength--weak {
-  background: rgb(239 68 68 / 0.12);
-  color: #b91c1c;
-}
-
-.vault-strength--fair {
-  background: rgb(245 158 11 / 0.14);
-  color: #b45309;
-}
-
-.vault-strength--strong {
-  background: rgb(34 197 94 / 0.14);
-  color: #15803d;
-}
-
-.vault-strength--very-strong {
-  background: rgb(16 185 129 / 0.16);
-  color: #047857;
-}
-
 .vault-generator-wrap {
   display: grid;
   gap: 8px;
@@ -1695,7 +1665,6 @@ body {
   background: rgb(var(--paper));
 }
 
-.vault-generator-modes,
 .vault-generator-actions,
 .vault-generator-checks {
   display: flex;
