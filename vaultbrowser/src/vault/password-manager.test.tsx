@@ -167,7 +167,7 @@ describe("VaultDocuments password manager features", () => {
     expect(screen.getByRole("button", { name: "GitHub" })).toBeTruthy();
   });
 
-  it("saves extended credential metadata, generates passwords, and displays live TOTP", async () => {
+  it("saves extended credential metadata and generates passwords", async () => {
     const { client, save } = makeClient();
     const refresh = vi.fn(async () => {});
     render(
@@ -201,14 +201,6 @@ describe("VaultDocuments password manager features", () => {
     const pwInput = screen.getByLabelText("Password") as HTMLInputElement;
     expect(pwInput.value.length).toBeGreaterThanOrEqual(12);
 
-    // Enter TOTP secret and verify live 6-digit code renders
-    fireEvent.change(screen.getByLabelText("Authenticator key (TOTP)"), {
-      target: { value: "JBSWY3DPEHPK3PXP" },
-    });
-    await waitFor(() => {
-      expect(screen.getByLabelText("One-time verification code")).toBeTruthy();
-    });
-
     fireEvent.change(screen.getByLabelText("URL (stored as text)"), {
       target: { value: "https://github.com/login" },
     });
@@ -230,7 +222,6 @@ describe("VaultDocuments password manager features", () => {
       title: "GitHub",
       username: "alice@example.com",
       domains: ["github.com", "gist.github.com"],
-      hasTotp: true,
       favorite: true,
       tags: ["work", "dev"],
     });

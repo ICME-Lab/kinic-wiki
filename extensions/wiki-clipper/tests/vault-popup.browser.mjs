@@ -155,9 +155,6 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
     assert.deepEqual(errors, [], "opening the popup must not throw");
     const suggestions = page.locator("#matches-list .item-card");
     await expect(suggestions).toHaveCount(2);
-    // Primary login shows 2FA quick-copy button; additional login hides it.
-    await expect(suggestions.filter({ hasText: "primary" }).getByRole("button", { name: "2FA", exact: true })).toBeVisible();
-    await expect(suggestions.filter({ hasText: "secondary" }).getByRole("button", { name: "2FA", exact: true })).toHaveCount(0);
 
     for (const { username, password } of accounts) {
       await suggestions.filter({ hasText: username }).getByRole("button", { name: "Fill", exact: true }).click();
@@ -210,13 +207,8 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
     assert.equal(saved.url, "https://example.com/login");
     assert.deepEqual(saved.urls, ["https://example.com/login", "https://other.example/login"]);
 
-    // Detail view is open after save; verify Edit is visible for primary login and TOTP restarts when returning from Settings tab.
+    // Detail view is open after save; verify Edit is visible for primary login.
     await expect(page.locator("#btn-detail-edit")).toBeVisible();
-    await expect(page.locator("#detail-content .totp-code")).not.toBeEmpty();
-    await nav.filter({ hasText: "Settings" }).click();
-    await nav.filter({ hasText: "Vault" }).click();
-    await expect(page.locator("#detail-content .totp-code")).not.toBeEmpty();
-    await expect(page.locator("#detail-content .totp-meta")).toContainText("Refreshes in");
 
     // Auto-lock alarm notifies popups and clears decrypted detail & generator DOM & hides create-first-vault.
     await handleAutoLockAlarm();

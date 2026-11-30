@@ -2856,7 +2856,6 @@ final class AppModel {
             return
         }
         guard let session else {
-            statusMessage = "Sign in before submitting."
             return
         }
         guard let item = pendingURLs.first else {
