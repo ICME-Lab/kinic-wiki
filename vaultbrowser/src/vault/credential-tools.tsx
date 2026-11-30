@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { Check, Copy, RefreshCw, ShieldCheck, Wand2 } from "lucide-react";
 import type { VaultClient } from "@kinic/vault-client";
 import {
