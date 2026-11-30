@@ -1305,18 +1305,19 @@ body {
     padding: 12px 14px 14px;
   }
   .vault-credential-login {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 28px;
-    padding: 6px 0;
+    grid-template-columns: minmax(0, 1fr) 28px;
+    padding: 8px 0;
     border-bottom: 1px solid rgb(var(--line));
   }
   .vault-credential-index {
     display: none;
   }
+  .vault-credential-login > .vault-password,
   .vault-credential-url {
     grid-column: 1 / -1;
   }
   .vault-credential-remove {
-    grid-column: 3;
+    grid-column: 2;
     grid-row: 1;
   }
   .vault-credential-add {
