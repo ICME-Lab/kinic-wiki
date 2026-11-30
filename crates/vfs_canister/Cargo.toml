@@ -25,6 +25,7 @@ vfs_types = { package = "kinic-vfs-types", version = "0.1.0", path = "../vfs_typ
 ic-sqlite-vfs = { workspace = true, features = ["sqlite-precompiled"] }
 
 [dev-dependencies]
+proptest = "1.11.0"
 sha2 = "0.10.9"
 tempfile = "3.23.0"
 

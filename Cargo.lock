@@ -3964,6 +3964,7 @@ dependencies = [
  "ic-http-certification",
  "ic-sqlite-vfs",
  "kinic-vfs-types",
+ "proptest",
  "serde",
  "serde_json",
  "sha2 0.10.9",

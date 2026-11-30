@@ -382,3 +382,47 @@ fn check_approval(t: &Transfer, approval: &TransferApproval) -> R<()> {
         _ => Err("Conflict".into()),
     }
 }
+
+#[cfg(test)]
+mod fence_properties {
+    use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(32))]
+        #[test]
+        fn unpaired_revocations_follow_per_owner_generation_and_expiry(
+            steps in prop::collection::vec((0usize..3, 0u64..32, prop_oneof![Just(0), Just(1), Just(TTL)]), 1..20),
+        ) {
+            let root = tempfile::tempdir().unwrap();
+            let service = VfsService::new(root.path().join("index.sqlite3"), root.path().join("db"));
+            service.run_index_migrations().unwrap();
+            let peer = Principal::from_slice(&[9]);
+            service.configure_vault_bridge(BridgeConfig {
+                peer, enabled: true, daily_limit_cycles: 100, physical_reserve_cycles: 1,
+            }).unwrap();
+            let mut expected = [None::<(u64, u64)>; 3];
+            let mut now = 0;
+            for (index, generation, advance) in steps {
+                now += advance;
+                let vault_owner = Principal::from_slice(&[index as u8 + 1]);
+                let previous = expected[index].filter(|(_, expiry)| *expiry > now);
+                expected[index] = Some((previous.map_or(generation, |(old, _)| old.max(generation)), now + TTL));
+                for _ in 0..2 {
+                    service.revoke_link_from_vault(peer, BridgeRevocation {
+                        vault_owner, through_generation: generation,
+                    }, now).unwrap();
+                    for (i, state) in expected.iter().enumerate() {
+                        let owner = Principal::from_slice(&[i as u8 + 1]);
+                        let row = service.read_index(|c| c.query_row(
+                            "SELECT generation,expires_at_ns FROM credit_bridge_fences WHERE vault_owner=?1",
+                            params![owner.to_text()], |r| Ok((crate::sqlite::row_get::<i64>(r, 0)? as u64,
+                                crate::sqlite::row_get::<i64>(r, 1)? as u64)),
+                        ).optional().map_err(|e| e.to_string())).unwrap();
+                        prop_assert_eq!(row, *state);
+                    }
+                }
+            }
+        }
+    }
+}
