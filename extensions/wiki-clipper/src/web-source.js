@@ -1,6 +1,7 @@
 // Where: extensions/wiki-clipper/src/web-source.js
 // What: Build canonical evidence source nodes from active-page DOM text snapshots.
 // Why: Web page capture should save source evidence before queueing generation.
+import { limitSourceText } from "./source-text.js";
 import { hostnameForUrl, sha256Hex, sourceStemFromTitleHash } from "@kinic/source-contracts";
 import { normalizedHttpUrl } from "./source-capture-request.js";
 
@@ -282,13 +283,4 @@ function webSourceTitle(value, finalUrl) {
 
 function webSourcePathFromId(sourceId) {
   return `/Sources/web/${sourceId.slice("web-".length)}.md`;
-}
-
-function limitSourceText(text, maxChars) {
-  const originalChars = text.length;
-  if (originalChars <= maxChars) {
-    return { text, truncated: false, originalChars, savedChars: originalChars };
-  }
-  const limited = text.slice(0, maxChars).trimEnd();
-  return { text: limited, truncated: true, originalChars, savedChars: limited.length };
 }
