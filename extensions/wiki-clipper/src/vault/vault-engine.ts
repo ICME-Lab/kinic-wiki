@@ -67,35 +67,59 @@ type VaultEntry = {
 
 type DecryptedItem = { summary: VaultItemSummary; rawText: string };
 
-function serializeUpdatedCredential(record: CredentialRecord, previousText?: string): string {
+function serializeUpdatedCredential(
+  record: CredentialRecord,
+  previousText?: string,
+  updatedAdditionalLogin?: { index: number; username: string; password: string }
+): string {
   const serialized = serializeCredential(record);
   if (previousText === undefined) return serialized;
 
-  // Preserve legacy TOTP fields that the shared credential serializer normalizes or omits.
-  let previous: { totp?: unknown; additionalLogins?: unknown } | null;
+  // Preserve all untouched and legacy fields (totp, tags, customFields, additionalLogins, unknown keys)
+  // in the original JSON so editing visible fields never normalizes or drops hidden data.
+  let previous: Record<string, unknown> | null;
   try {
-    previous = JSON.parse(previousText);
+    const parsed = JSON.parse(previousText);
+    previous = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
   } catch {
     return serialized;
   }
-  if (!previous || typeof previous !== "object") return serialized;
+  if (!previous) return serialized;
 
-  const updated: {
-    totp?: string;
-    additionalLogins?: (CredentialAdditionalLogin & { totp?: string })[];
-  } = JSON.parse(serialized);
-  if (typeof previous.totp === "string") updated.totp = previous.totp;
-  if (Array.isArray(previous.additionalLogins) && updated.additionalLogins) {
-    // The parsed and saved logins keep the order of the valid entries.
-    const previousLogins = previous.additionalLogins.filter((login) =>
-      login && typeof login === "object" && !Array.isArray(login)
-    );
-    for (const [index, login] of updated.additionalLogins.entries()) {
-      const totp = previousLogins[index]?.totp;
-      if (typeof totp === "string") login.totp = totp;
+  if (updatedAdditionalLogin !== undefined) {
+    const merged: Record<string, unknown> = { ...previous };
+    if (Array.isArray(previous.additionalLogins)) {
+      let validIndex = 0;
+      merged.additionalLogins = previous.additionalLogins.map((entry) => {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+          return entry;
+        }
+        const current = validIndex++;
+        if (current !== updatedAdditionalLogin.index) {
+          return entry;
+        }
+        return {
+          ...(entry as Record<string, unknown>),
+          username: updatedAdditionalLogin.username,
+          password: updatedAdditionalLogin.password
+        };
+      });
+    }
+    return JSON.stringify(merged);
+  }
+
+  const updated = JSON.parse(serialized) as Record<string, unknown>;
+  const merged: Record<string, unknown> = { ...previous };
+  for (const key of ["label", "username", "password", "URL", "urls", "notes", "favorite"] as const) {
+    if (key in updated) {
+      merged[key] = updated[key];
+    } else {
+      delete merged[key];
     }
   }
-  return JSON.stringify(updated);
+  return JSON.stringify(merged);
 }
 
 type EngineDeps = {
@@ -764,12 +788,14 @@ export class VaultEngine {
       tags: input.tags ?? []
     };
 
+    let updatedAdditionalLogin: { index: number; username: string; password: string } | undefined;
     if (input.loginIndex !== undefined && input.loginIndex !== 0) {
       const index = input.loginIndex - 1;
       const login = existingRecord?.additionalLogins?.[index];
       if (!existingRecord || !login || !matchesDomain([login.URL], input.submittedUrl ?? input.url)) {
         throw new Error("CREDENTIAL_DOMAIN_MISMATCH");
       }
+      updatedAdditionalLogin = { index, username: input.username, password: input.password };
       record = {
         ...existingRecord,
         label: title,
@@ -782,7 +808,9 @@ export class VaultEngine {
     }
 
     const metadata = buildCredentialMetadata(title, record);
-    const plaintext = new TextEncoder().encode(serializeUpdatedCredential(record, existingItem?.rawText));
+    const plaintext = new TextEncoder().encode(
+      serializeUpdatedCredential(record, existingItem?.rawText, updatedAdditionalLogin)
+    );
     const revision = await client.save(metadata, plaintext, existing);
     const updatedItem: Item = { revision, metadata };
     this.cachedItems.set(bytesToHex(revision.object), updatedItem);

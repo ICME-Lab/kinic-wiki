@@ -90,12 +90,25 @@ async function unlockedEngine(source = record, indexedMetadata = metadata) {
 }
 
 test("editing the primary login preserves stored TOTP and additional logins", async () => {
-  const fixture = await unlockedEngine();
+  const richRecord = {
+    ...record,
+    tags: ["Work", "work"],
+    customFields: [{ label: "PIN", value: "1234", hidden: true, customMeta: "keep-me" }],
+    additionalLogins: [
+      { ...record.additionalLogins[0], extraLoginProp: "keep-login-0" },
+      { URL: "https://third.example/login", username: "third", password: "third-value", extraLoginProp: "keep-login-1" },
+    ],
+    unknownTopLevel: { preserved: true },
+  };
+  const fixture = await unlockedEngine(richRecord);
   await fixture.engine.saveCredential({ objectIdHex, title: "Updated", username: "primary", password: "new-value", url: mainUrl });
-  assert.equal(fixture.saved().record.totp, record.totp);
+  assert.equal(fixture.saved().record.totp, richRecord.totp);
   assert.equal(fixture.saved().metadata.hasTotp, true);
-  assert.deepEqual(fixture.saved().record.additionalLogins, record.additionalLogins);
-  assert.deepEqual(fixture.saved().metadata.domains, ["primary.example", "secondary.example"]);
+  assert.deepEqual(fixture.saved().record.tags, ["Work", "work"]);
+  assert.deepEqual(fixture.saved().record.customFields, richRecord.customFields);
+  assert.deepEqual(fixture.saved().record.additionalLogins, richRecord.additionalLogins);
+  assert.deepEqual(fixture.saved().record.unknownTopLevel, richRecord.unknownTopLevel);
+  assert.deepEqual(fixture.saved().metadata.domains, ["primary.example", "secondary.example", "third.example"]);
 });
 
 test("autofill offers each account for the site and fills only the selected account", async () => {
@@ -115,16 +128,31 @@ test("autofill offers each account for the site and fills only the selected acco
 });
 
 test("the save banner updates the matching secondary account only", async () => {
-  const { engine, saved } = await unlockedEngine();
+  const richRecord = {
+    ...record,
+    tags: ["Work", "work"],
+    customFields: [{ label: "PIN", value: "1234", hidden: true, customMeta: "keep-me" }],
+    additionalLogins: [
+      { ...record.additionalLogins[0], extraLoginProp: "keep-login-0" },
+      { URL: "https://third.example/login", username: "third", password: "third-value", extraLoginProp: "keep-login-1" },
+    ],
+    unknownTopLevel: { preserved: true },
+  };
+  const { engine, saved } = await unlockedEngine(richRecord);
   const decision = await engine.evaluateSubmittedLogin({ url: additionalUrl, username: "secondary", password: "changed" });
   assert.equal(decision.action, "update");
   await engine.saveCredential({ objectIdHex, loginIndex: decision.existingLoginIndex,
     expectedRevision: decision.existingRevision, title: "Accounts", username: "secondary",
     password: "changed", url: additionalUrl });
   assert.equal(saved().record.password, "primary-value");
-  assert.equal(saved().record.totp, record.totp);
+  assert.equal(saved().record.totp, richRecord.totp);
+  assert.deepEqual(saved().record.tags, ["Work", "work"]);
+  assert.deepEqual(saved().record.customFields, richRecord.customFields);
+  assert.deepEqual(saved().record.unknownTopLevel, richRecord.unknownTopLevel);
   assert.equal(saved().record.additionalLogins[0].password, "changed");
-  assert.equal(saved().record.additionalLogins[0].totp, record.additionalLogins[0].totp);
+  assert.equal(saved().record.additionalLogins[0].totp, richRecord.additionalLogins[0].totp);
+  assert.equal(saved().record.additionalLogins[0].extraLoginProp, "keep-login-0");
+  assert.deepEqual(saved().record.additionalLogins[1], richRecord.additionalLogins[1]);
 });
 
 test("decrypted item details and selected login responses omit TOTP secrets and codes", async () => {

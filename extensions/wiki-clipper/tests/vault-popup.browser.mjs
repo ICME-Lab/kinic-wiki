@@ -37,6 +37,9 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
         <form>
           <label>Masked verification code <input type="password" autocomplete="one-time-code"></label>
         </form>
+        <form>
+          <label>OTP passcode <input type="password" name="otp"></label>
+        </form>
       ` });
     });
     await form.goto(loginUrl);
@@ -191,6 +194,15 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
       }).result;
     }), { filledUsername: false, filledPassword: false });
     await expect(form.getByLabel("Masked verification code")).toHaveValue("");
+    await form.getByLabel("OTP passcode").focus();
+    assert.deepEqual(await form.evaluate(async () => {
+      const { handleContentFillMessage } = await import("/content.js");
+      return handleContentFillMessage({
+        type: "fill-credentials", expectedOrigin: location.origin,
+        username: "unused", password: "unused", totp: "123456",
+      }).result;
+    }), { filledUsername: false, filledPassword: false });
+    await expect(form.getByLabel("OTP passcode")).toHaveValue("");
     await form.getByLabel("Username").focus();
     assert.deepEqual(await page.evaluate(() => window.testMessages
       .filter(({ type }) => type === "fill-active-tab")

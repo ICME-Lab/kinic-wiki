@@ -99,7 +99,8 @@ function isOtpInput(input: HTMLInputElement): boolean {
   if (
     input.type !== "text" &&
     input.type !== "tel" &&
-    input.type !== "number"
+    input.type !== "number" &&
+    input.type !== "password"
   ) {
     return false;
   }
