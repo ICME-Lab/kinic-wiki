@@ -62,7 +62,22 @@ function dedupeStrings(values: readonly string[], maxItems: number): string[] {
   return out;
 }
 
+// Fast-path for already-normalized lowercase ASCII multi-label hostnames
+// (non-IPv4, non-punycode). Matches WHATWG URL `https://${raw}` identically.
+const FAST_NORMALIZED_HOST_RE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
+const NUMERIC_FINAL_LABEL_RE = /\.\d+$/;
+
 export function normalizeDomain(raw: string): string | null {
+  if (
+    raw.length > 0 &&
+    raw.length <= 255 &&
+    FAST_NORMALIZED_HOST_RE.test(raw) &&
+    !NUMERIC_FINAL_LABEL_RE.test(raw) &&
+    !raw.includes("xn--")
+  ) {
+    return raw;
+  }
+
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 2048) return null;
 
@@ -87,7 +102,15 @@ export function normalizeDomain(raw: string): string | null {
     const parsed = new URL(candidate);
     let host = parsed.hostname.toLowerCase();
     if (host.endsWith(".")) host = host.slice(0, -1);
-    if (!host || host.length > 255) return null;
+    if (
+      !host ||
+      host.length > 255 ||
+      host.startsWith(".") ||
+      host.endsWith(".") ||
+      host.includes("..")
+    ) {
+      return null;
+    }
     if (host.startsWith("[") && host.endsWith("]")) {
       return host;
     }
@@ -98,6 +121,13 @@ export function normalizeDomain(raw: string): string | null {
       !/^\d+$/.test(host)
     ) {
       return null;
+    }
+    // Guarantee idempotency across non-special schemes (e.g. android://jp.1):
+    // a normalized host must round-trip cleanly as an https:// host.
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      if (new URL(`https://${host}`).hostname.toLowerCase() !== host) {
+        return null;
+      }
     }
     return host;
   } catch {
@@ -178,12 +208,116 @@ export function matchesDomain(
 ): boolean {
   const target = normalizeDomain(queryHost);
   if (!target || !domains?.length) return false;
-  return domains.some((entry) => {
-    const domain = normalizeDomain(entry);
-    if (!domain) return false;
+  for (let i = 0; i < domains.length; i++) {
+    const domain = normalizeDomain(domains[i]!);
+    if (!domain) continue;
     if (domain === target) return true;
-    return canMatchAsParentDomain(domain) && target.endsWith(`.${domain}`);
-  });
+    const diff = target.length - domain.length;
+    if (
+      diff > 1 &&
+      target.charCodeAt(diff - 1) === 46 &&
+      target.endsWith(domain) &&
+      canMatchAsParentDomain(domain)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export type DomainIndex<T> = {
+  match(queryHost: string): T[];
+};
+
+/**
+ * Inverted domain index supporting exact and allowed parent-domain suffix matching
+ * in O(labels + matches) instead of O(N * D) linear scan over all credentials.
+ */
+export function createDomainIndex<T>(
+  items: readonly T[],
+  getDomains: (item: T) => readonly string[] | undefined,
+): DomainIndex<T> {
+  const exactMap = new Map<string, number[]>();
+  const parentMap = new Map<string, number[]>();
+
+  for (let idx = 0; idx < items.length; idx++) {
+    const domains = getDomains(items[idx]!);
+    if (!domains?.length) continue;
+    const seenExact = new Set<string>();
+    const seenParent = new Set<string>();
+    for (let j = 0; j < domains.length; j++) {
+      const domain = normalizeDomain(domains[j]!);
+      if (!domain) continue;
+      if (!seenExact.has(domain)) {
+        seenExact.add(domain);
+        let bucket = exactMap.get(domain);
+        if (!bucket) {
+          bucket = [];
+          exactMap.set(domain, bucket);
+        }
+        bucket.push(idx);
+      }
+      if (canMatchAsParentDomain(domain) && !seenParent.has(domain)) {
+        seenParent.add(domain);
+        let bucket = parentMap.get(domain);
+        if (!bucket) {
+          bucket = [];
+          parentMap.set(domain, bucket);
+        }
+        bucket.push(idx);
+      }
+    }
+  }
+
+  return {
+    match(queryHost: string): T[] {
+      const target = normalizeDomain(queryHost);
+      if (!target) return [];
+      const exact = exactMap.get(target);
+      let matchedIndices: number[] | null = null;
+      let seen: Set<number> | null = null;
+
+      const collect = (bucket: number[] | undefined) => {
+        if (!bucket) return;
+        if (!matchedIndices) {
+          if (bucket.length === 1) {
+            matchedIndices = [bucket[0]!];
+            return;
+          }
+          matchedIndices = bucket.slice();
+          return;
+        }
+        if (!seen) {
+          seen = new Set(matchedIndices);
+        }
+        for (let i = 0; i < bucket.length; i++) {
+          const id = bucket[i]!;
+          if (!seen.has(id)) {
+            seen.add(id);
+            matchedIndices.push(id);
+          }
+        }
+      };
+
+      collect(exact);
+
+      // Walk parent suffixes of target: "a.b.example.com" -> "b.example.com" -> "example.com"
+      let dot = target.indexOf(".");
+      while (dot !== -1 && dot + 1 < target.length) {
+        const suffix = target.slice(dot + 1);
+        collect(parentMap.get(suffix));
+        dot = target.indexOf(".", dot + 1);
+      }
+
+      if (!matchedIndices) return [];
+      if (seen) matchedIndices.sort((a, b) => a - b);
+      const out = new Array<T>(matchedIndices.length);
+      for (let i = 0; i < matchedIndices.length; i++) {
+        out[i] = items[matchedIndices[i]!]!;
+      }
+      return out;
+    },
+  };
 }
 
 export function truncateMetadataText(text: string, limit: number): string {
