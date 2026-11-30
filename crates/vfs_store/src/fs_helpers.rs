@@ -15,6 +15,9 @@ pub(crate) fn normalize_node_path(path: &str, allow_root: bool) -> Result<String
     if !path.starts_with('/') {
         return Err(format!("path must start with '/': {path}"));
     }
+    if path.contains('\0') {
+        return Err("path must not contain NUL byte".to_string());
+    }
     if path.contains("//") {
         return Err(format!("path must not contain '//': {path}"));
     }

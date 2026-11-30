@@ -320,35 +320,49 @@ fn trim_line_ending(line: &str) -> &str {
 }
 
 fn is_excluded_position(ranges: &[TextRange], position: usize) -> bool {
+    let idx = ranges.partition_point(|range| range.end <= position);
     ranges
-        .iter()
-        .any(|range| range.start <= position && position < range.end)
+        .get(idx)
+        .is_some_and(|range| range.start <= position && position < range.end)
 }
 
 fn collect_inline_code_ranges(line: &str, line_start: usize, ranges: &mut Vec<TextRange>) {
     let mut index = 0;
     let bytes = line.as_bytes();
     while index < bytes.len() {
-        if bytes[index] == b'`'
-            && let Some(end) = find_inline_code_end(line, index)
-        {
-            ranges.push(TextRange {
-                start: line_start + index,
-                end: line_start + end,
-            });
-            index = end;
+        if bytes[index] == b'`' {
+            let run_length = count_backtick_run(bytes, index);
+            if let Some(end) = find_inline_code_end(bytes, index, run_length) {
+                ranges.push(TextRange {
+                    start: line_start + index,
+                    end: line_start + end,
+                });
+                index = end;
+            } else {
+                // CommonMark: an unmatched backtick run is literal text; skip the whole run
+                // so pathological runs of backticks stay O(n) with zero allocations.
+                index += run_length;
+            }
             continue;
         }
         index += 1;
     }
 }
 
-fn find_inline_code_end(line: &str, start: usize) -> Option<usize> {
-    let run_length = count_backtick_run(line.as_bytes(), start);
-    let needle = "`".repeat(run_length);
-    line[start + run_length..]
-        .find(&needle)
-        .map(|index| start + run_length + index + run_length)
+fn find_inline_code_end(bytes: &[u8], start: usize, run_length: usize) -> Option<usize> {
+    let mut index = start + run_length;
+    while index < bytes.len() {
+        if bytes[index] == b'`' {
+            let close_length = count_backtick_run(bytes, index);
+            if close_length == run_length {
+                return Some(index + close_length);
+            }
+            index += close_length;
+            continue;
+        }
+        index += 1;
+    }
+    None
 }
 
 fn count_backtick_run(bytes: &[u8], start: usize) -> usize {
@@ -709,5 +723,113 @@ mod tests {
         assert_eq!(edges[1].target_path, "/Knowledge/a.md");
         assert_eq!(edges[2].target_path, "/Sources");
         assert_eq!(edges[3].target_path, "/Sources/a.md");
+    }
+
+    #[test]
+    fn inline_code_matches_exact_backtick_run_and_handles_long_runs_linearly() {
+        // CommonMark: a 2-backtick span containing 3 backticks must not close on the
+        // first 2 of 3 backticks and leave a dangling backtick that swallows later links.
+        let edges = edges_for("``code ``` inside`` [[after.md|After]]");
+        assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].target_path, "/Knowledge/topic/after.md");
+
+        // Unmatched backtick flood must stay linear (O(n)) instead of O(n^2).
+        let flood = format!("x {} [[ok.md]]", "`".repeat(20_000));
+        let edges = edges_for(&flood);
+        assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].target_path, "/Knowledge/topic/ok.md");
+    }
+
+    mod pbt {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn markdown_noise() -> impl Strategy<Value = String> {
+            prop::collection::vec(
+                prop_oneof![
+                    Just("[".to_string()),
+                    Just("]".to_string()),
+                    Just("(".to_string()),
+                    Just(")".to_string()),
+                    Just("![".to_string()),
+                    Just("[[".to_string()),
+                    Just("]]".to_string()),
+                    Just("|".to_string()),
+                    Just("`".to_string()),
+                    Just("```".to_string()),
+                    Just("~~~".to_string()),
+                    Just("\n".to_string()),
+                    Just("    ".to_string()),
+                    Just("\t".to_string()),
+                    Just("../a.md".to_string()),
+                    Just("/Knowledge/x.md".to_string()),
+                    Just("https://example.com".to_string()),
+                    Just("日本語".to_string()),
+                    Just(" \"title\"".to_string()),
+                    Just("?q=1#h".to_string()),
+                    ".{0,16}",
+                ],
+                0..48,
+            )
+            .prop_map(|parts| parts.concat())
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(256))]
+
+            #[test]
+            fn arbitrary_markdown_never_panics_and_emits_only_normalized_edges(
+                content in markdown_noise(),
+            ) {
+                let source = "/Knowledge/topic/source.md";
+                let edges = extract_link_edges(source, &content, 42);
+                for edge in &edges {
+                    prop_assert_eq!(&edge.source_path, source);
+                    prop_assert_eq!(edge.updated_at, 42);
+                    prop_assert!(edge.target_path.starts_with('/'));
+                    prop_assert!(!edge.target_path.contains('\0'));
+                    for seg in edge.target_path.split('/').skip(1) {
+                        prop_assert!(!seg.is_empty() || edge.target_path == "/");
+                        prop_assert_ne!(seg, ".");
+                        prop_assert_ne!(seg, "..");
+                    }
+                    prop_assert!(edge.link_kind == "markdown" || edge.link_kind == "wikilink");
+                }
+            }
+
+            #[test]
+            fn links_inside_fenced_or_inline_code_never_leak(
+                slug in "[a-z][a-z0-9_-]{0,12}",
+                fence_char in prop_oneof![Just('`'), Just('~')],
+                fence_len in 3usize..=6,
+                inline_ticks in 1usize..=4,
+            ) {
+                let fence: String = std::iter::repeat_n(fence_char, fence_len).collect();
+                let fenced = format!(
+                    "{fence}\n[{slug}]({slug}.md)\n[[{slug}.md|{slug}]]\n{fence}\n"
+                );
+                prop_assert!(edges_for(&fenced).is_empty());
+
+                let ticks: String = std::iter::repeat_n('`', inline_ticks).collect();
+                let inline = format!("{ticks}[{slug}]({slug}.md) [[{slug}.md]]{ticks}");
+                prop_assert!(edges_for(&inline).is_empty());
+
+                let indented = format!("    [{slug}]({slug}.md)\n\t[[{slug}.md]]\n");
+                prop_assert!(edges_for(&indented).is_empty());
+            }
+
+            #[test]
+            fn excluded_ranges_are_sorted_and_non_overlapping(content in markdown_noise()) {
+                let ranges = link_excluded_ranges(&content);
+                for window in ranges.windows(2) {
+                    prop_assert!(window[0].start <= window[0].end);
+                    prop_assert!(window[0].end <= window[1].start);
+                }
+                if let Some(last) = ranges.last() {
+                    prop_assert!(last.start <= last.end);
+                    prop_assert!(last.end <= content.len());
+                }
+            }
+        }
     }
 }

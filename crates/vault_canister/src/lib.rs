@@ -82,3 +82,6 @@ mod tests;
 
 #[cfg(test)]
 mod schema_integration_tests;
+
+#[cfg(test)]
+mod invariants_pbt;

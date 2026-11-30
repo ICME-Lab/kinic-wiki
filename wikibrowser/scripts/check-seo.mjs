@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { importStrippedTsForTest } from "../../scripts/strip-ts-for-test.mjs";
 
-const frontmatterPath = new URL("../lib/markdown-frontmatter.ts", import.meta.url);
+const frontmatterPath = new URL("../../packages/vfs-client-core/markdown-frontmatter.ts", import.meta.url);
 const seoPath = new URL("../lib/wiki-seo.ts", import.meta.url);
 const dynamicRoutePaths = [
   "../src/routes/marketplace.$listingId.tsx",

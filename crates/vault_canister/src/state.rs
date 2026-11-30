@@ -3,6 +3,13 @@ use vault_types::{Error, Result};
 pub struct State;
 #[cfg(not(target_arch = "wasm32"))]
 thread_local! {static DB:std::cell::RefCell<Connection>=std::cell::RefCell::new(Connection::open_in_memory().unwrap());}
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub fn reset_for_test() -> Result<()> {
+    DB.with(|db| {
+        *db.borrow_mut() = Connection::open_in_memory().unwrap();
+    });
+    initialize()
+}
 #[cfg(target_arch = "wasm32")]
 thread_local! {
  static MEMORY:std::cell::RefCell<ic_sqlite_vfs::MemoryManager<ic_sqlite_vfs::DefaultMemoryImpl>>=std::cell::RefCell::new(ic_sqlite_vfs::MemoryManager::init_strict(ic_sqlite_vfs::DefaultMemoryImpl::default()).expect("Vault memory manager"));

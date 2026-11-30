@@ -9,8 +9,8 @@ const client = readFileSync(new URL("../app/skills/skill-registry-client.tsx", i
 const panels = readFileSync(new URL("../app/skills/skill-registry-panels.tsx", import.meta.url), "utf8");
 const catalog = readFileSync(new URL("../lib/skill-registry-catalog.ts", import.meta.url), "utf8");
 const details = readFileSync(new URL("../lib/skill-registry-details.ts", import.meta.url), "utf8");
-const operations = readFileSync(new URL("../lib/skill-registry-operations.ts", import.meta.url), "utf8");
-const packages = readFileSync(new URL("../lib/skill-registry-package.ts", import.meta.url), "utf8");
+const operations = readFileSync(new URL("../../packages/vfs-client-core/skill-registry-operations.ts", import.meta.url), "utf8");
+const packages = readFileSync(new URL("../../packages/vfs-client-core/skill-registry-package.ts", import.meta.url), "utf8");
 const wikiHelpers = readFileSync(new URL("../lib/wiki-helpers.ts", import.meta.url), "utf8");
 const types = readFileSync(new URL("../lib/types.ts", import.meta.url), "utf8");
 const vfsClient = readFileSync(new URL("../lib/vfs-client.ts", import.meta.url), "utf8");
@@ -68,8 +68,8 @@ assert.doesNotMatch(vfsClient, /: "hot"/);
 assert.doesNotMatch(client, /from ["']..\/..\/..\/wikibrowser/);
 assert.doesNotMatch(panels, /from ["']..\/..\/..\/wikibrowser/);
 assert.match(packages, /markdownLinkTargets/);
-const packageParser = await importSkillRegistryPackageForTest("../lib/skill-registry-package.ts");
-const manifestParser = await importSkillManifestForTest("../lib/skill-manifest.ts");
+const packageParser = await importSkillRegistryPackageForTest("../../packages/vfs-client-core/skill-registry-package.ts");
+const manifestParser = await importSkillManifestForTest("../../packages/vfs-client-core/skill-manifest.ts");
 const normalizedManifest = packageParser.normalizeManifestForSkill(
   "Skill.v1",
   "---\nkind: kinic.skill\nschema_version: 1\nid: Skill.v1\nversion: 0.1.0\nentry: SKILL.md\ntitle: Existing\ntags:\n  - Existing\nprovenance:\n  license: Existing-License\n---\n# Manifest\n",

@@ -1,4 +1,5 @@
 import { type Identity } from "@icp-sdk/core/agent";
+import { encodeWriteNode, normalizeChild, normalizeDatabaseMember, normalizeNode, normalizeRecentNode } from "@kinic/vfs-client-core/candid-codecs";
 import { sortChildNodes } from "@/lib/child-sort";
 import { normalizeSearchHit } from "@/lib/search-normalizer";
 import type { SearchPreviewMode } from "@/lib/search-options";
@@ -20,14 +21,11 @@ import type {
   MoveNodeResult,
   NodePublication,
   NodeContext,
-  NodeEntryKind,
-  NodeKind,
   QueryContext,
   PublicNode,
   QueryAnswerSessionCheckRequest,
   QueryAnswerSessionCheckResult,
   QueryAnswerSessionRequest,
-  RecentNode,
   SearchNodeHit,
   SourceEvidence,
   SourceRunSessionCheckRequest,
@@ -45,8 +43,8 @@ export * from "./vfs-client/raw-types";
 export * from "./vfs-client/actor";
 export * from "./vfs-client/cycles";
 export * from "./vfs-client/market";
-import type { CreateDatabaseResult, RawCanisterHealth, RawChild, RawDatabaseMember, RawNode, RawNodeContext, RawNodePublication, RawPublicNode, RawQueryAnswerSessionCheckRequest, RawQueryAnswerSessionRequest, RawQueryContext, RawRecent, RawSourceCaptureTriggerSessionCheckRequest, RawSourceCaptureTriggerSessionRequest, RawSourceEvidence, RawSourceRunSessionCheckRequest, RawUpdateDatabaseMetadataRequest, Variant } from "./vfs-client/raw-types";
-import { callVfs, createAuthenticatedActor, createReadActor, healthCache, normalizeDatabaseRole, normalizeDatabaseStatus, normalizeLinkEdge, normalizeDatabaseMetadata, rawOptionalText, throwCanisterError, throwNodeMutationError, createVfsActor } from "./vfs-client/actor";
+import type { CreateDatabaseResult, RawCanisterHealth, RawNodeContext, RawNodePublication, RawPublicNode, RawQueryAnswerSessionCheckRequest, RawQueryAnswerSessionRequest, RawQueryContext, RawSourceCaptureTriggerSessionCheckRequest, RawSourceCaptureTriggerSessionRequest, RawSourceEvidence, RawSourceRunSessionCheckRequest, RawUpdateDatabaseMetadataRequest, Variant } from "./vfs-client/raw-types";
+import { callVfs, createAuthenticatedActor, createReadActor, healthCache, normalizeDatabaseStatus, normalizeLinkEdge, normalizeDatabaseMetadata, rawOptionalText, throwCanisterError, throwNodeMutationError, createVfsActor } from "./vfs-client/actor";
 import { normalizeInitialFreeDatabaseGrantStatus } from "./vfs-client/cycles";
 export async function readNode(canisterId: string, databaseId: string, path: string, identity?: Identity): Promise<WikiNode | null> {
   return callVfs(async () => {
@@ -187,11 +185,7 @@ export async function writeNodeAuthenticated(canisterId: string, identity: Ident
     const actor = await createAuthenticatedActor(canisterId, identity);
     const result = await actor.write_node({
       database_id: request.databaseId,
-      path: request.path,
-      kind: nodeKindVariant(request.kind),
-      content: request.content,
-      metadata_json: request.metadataJson,
-      expected_etag: request.expectedEtag ? [request.expectedEtag] : []
+      ...encodeWriteNode(request)
     });
     if ("Err" in result) {
       throwNodeMutationError(result.Err);
@@ -208,13 +202,7 @@ export async function writeNodesAuthenticated(canisterId: string, identity: Iden
     const actor = await createAuthenticatedActor(canisterId, identity);
     const result = await actor.write_nodes({
       database_id: request.databaseId,
-      nodes: request.nodes.map((node) => ({
-        path: node.path,
-        kind: nodeKindVariant(node.kind),
-        content: node.content,
-        metadata_json: node.metadataJson,
-        expected_etag: node.expectedEtag ? [node.expectedEtag] : []
-      }))
+      nodes: request.nodes.map(encodeWriteNode)
     });
     if ("Err" in result) {
       throwNodeMutationError(result.Err);
@@ -438,7 +426,7 @@ export async function listChildren(canisterId: string, databaseId: string, path:
     if ("Err" in result) {
       throwCanisterError(result.Err);
     }
-    return sortChildNodes(result.Ok.map(normalizeChild));
+    return sortChildNodes(result.Ok.map((child) => ({ ...normalizeChild(child), isPublished: child.is_published })));
   });
 }
 
@@ -569,29 +557,11 @@ function searchPreviewModeArg(mode: SearchPreviewMode): [] | [Variant] {
   return [];
 }
 
-function normalizeNode(raw: RawNode): WikiNode {
-  return {
-    path: raw.path,
-    kind: normalizeNodeKind(raw.kind),
-    content: raw.content,
-    createdAt: raw.created_at.toString(),
-    updatedAt: raw.updated_at.toString(),
-    etag: raw.etag,
-    metadataJson: raw.metadata_json
-  };
-}
-
 function normalizeCanisterHealth(raw: RawCanisterHealth): CanisterHealth {
   return {
     cyclesBalance: raw.cycles_balance
   };
 }
-
-
-
-
-
-
 
 function rawUpdateDatabaseMetadataRequest(request: UpdateDatabaseMetadataRequest): RawUpdateDatabaseMetadataRequest {
   return {
@@ -602,39 +572,6 @@ function rawUpdateDatabaseMetadataRequest(request: UpdateDatabaseMetadataRequest
     tags_json: request.tagsJson
   };
 }
-
-function normalizeDatabaseMember(raw: RawDatabaseMember): DatabaseMember {
-  return {
-    databaseId: raw.database_id,
-    principal: raw.principal,
-    role: normalizeDatabaseRole(raw.role),
-    createdAtMs: raw.created_at_ms.toString()
-  };
-}
-
-function normalizeRecentNode(raw: RawRecent): RecentNode {
-  return {
-    path: raw.path,
-    kind: normalizeNodeKind(raw.kind),
-    updatedAt: raw.updated_at.toString(),
-    etag: raw.etag
-  };
-}
-
-function normalizeChild(raw: RawChild): ChildNode {
-  return {
-    path: raw.path,
-    name: raw.name,
-    kind: normalizeEntryKind(raw.kind),
-    updatedAt: raw.updated_at[0]?.toString() ?? null,
-    etag: raw.etag[0] ?? null,
-    sizeBytes: raw.size_bytes[0]?.toString() ?? null,
-    isVirtual: raw.is_virtual,
-    hasChildren: raw.has_children,
-    isPublished: raw.is_published
-  };
-}
-
 
 function normalizeNodeContext(raw: RawNodeContext): NodeContext {
   return {
@@ -671,24 +608,6 @@ function normalizeSourceEvidence(raw: RawSourceEvidence): SourceEvidence {
   };
 }
 
-function normalizeNodeKind(kind: Variant): NodeKind {
-  if ("Folder" in kind) return "folder";
-  return "Source" in kind ? "source" : "file";
-}
-
-function normalizeEntryKind(kind: Variant): NodeEntryKind {
-  if ("Folder" in kind) {
-    return "folder";
-  }
-  if ("Directory" in kind) {
-    return "directory";
-  }
-  return "Source" in kind ? "source" : "file";
-}
-
-
-
-
 function databaseRoleVariant(role: DatabaseRole): Variant {
   if (role === "owner") {
     return { Owner: null };
@@ -697,12 +616,6 @@ function databaseRoleVariant(role: DatabaseRole): Variant {
     return { Writer: null };
   }
   return { Reader: null };
-}
-
-function nodeKindVariant(kind: NodeKind): Variant {
-  if (kind === "folder") return { Folder: null };
-  if (kind === "source") return { Source: null };
-  return { File: null };
 }
 
 function rawSourceCaptureTriggerSessionRequest(request: SourceCaptureTriggerSessionRequest): RawSourceCaptureTriggerSessionRequest {

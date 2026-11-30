@@ -1353,12 +1353,7 @@ fn slug_for_path(path: &str) -> String {
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut output = String::with_capacity(64);
-    for byte in digest {
-        output.push_str(&format!("{byte:02x}"));
-    }
-    format!("sha256:{output}")
+    format!("sha256:{:x}", Sha256::digest(bytes))
 }
 
 #[cfg(test)]

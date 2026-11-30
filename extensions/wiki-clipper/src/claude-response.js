@@ -1,6 +1,7 @@
 // Where: extensions/wiki-clipper/src/claude-response.js
 // What: Read Claude sidebar/API data and convert it into evidence-source captures.
 // Why: Claude does not expose a public history export API, so export uses the signed-in claude.ai session.
+import { normalizeText } from "./conversation-text.js";
 import { appendLimitedMessage } from "./conversation-limits.js";
 
 const CLAUDE_API_ORIGIN = "https://claude.ai/api";
@@ -237,12 +238,4 @@ function appendText(parts, value) {
   if (typeof value === "string" && value.trim()) {
     parts.push(value.trim());
   }
-}
-
-function normalizeText(value) {
-  return String(value || "")
-    .replace(/\u00a0/g, " ")
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
 }

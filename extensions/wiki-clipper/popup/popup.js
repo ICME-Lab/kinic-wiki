@@ -1,3 +1,4 @@
+import { databaseNameCounts, databaseNameKey } from "../src/database-names.js";
 import { normalizeKnowledgeTargetRoot } from "@kinic/source-contracts";
 // Where: extensions/wiki-clipper/popup/popup.js
 // What: Popup settings and Internet Identity session controls.
@@ -272,19 +273,6 @@ function renderDatabaseOptions(databases, selectedDatabaseId, placeholder = "No 
     : selectable[0].databaseId;
   databaseSelect.disabled = false;
   return databaseSelect.value;
-}
-
-function databaseNameCounts(databases) {
-  const counts = new Map();
-  for (const database of databases) {
-    const key = databaseNameKey(database.name);
-    counts.set(key, (counts.get(key) || 0) + 1);
-  }
-  return counts;
-}
-
-function databaseNameKey(name) {
-  return String(name || "").trim().toLowerCase();
 }
 
 function setCreateDatabaseFormVisible(visible) {

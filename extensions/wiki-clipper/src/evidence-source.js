@@ -1,6 +1,7 @@
 // Where: extensions/wiki-clipper/src/evidence-source.js
 // What: Convert captured conversations into canonical evidence source nodes.
 // Why: Evidence source is grouped by provider under /Sources/<provider>/<id>.md.
+import { limitSourceText } from "./source-text.js";
 import { fnv1aHex, sourceStemFromTitleHash } from "@kinic/source-contracts";
 
 const MAX_CONVERSATION_SOURCE_CHARS = 300_000;
@@ -103,15 +104,6 @@ function conversationMarkdown(messages) {
     lines.push("");
   });
   return `${lines.join("\n").trimEnd()}\n`;
-}
-
-function limitSourceText(text, maxChars) {
-  const originalChars = text.length;
-  if (originalChars <= maxChars) {
-    return { text, truncated: false, originalChars, savedChars: originalChars };
-  }
-  const limited = text.slice(0, maxChars).trimEnd();
-  return { text: limited, truncated: true, originalChars, savedChars: limited.length };
 }
 
 function metadataValue(value) {

@@ -165,7 +165,7 @@ pub async fn run_command(
     Ok(())
 }
 
-fn require_database_id(database_id: Option<&str>) -> Result<&str> {
+pub(crate) fn require_database_id(database_id: Option<&str>) -> Result<&str> {
     database_id
         .filter(|value| !value.is_empty())
         .ok_or_else(|| anyhow!("database id is required; set --database-id, VFS_DATABASE_ID, or run database link <database-id>"))

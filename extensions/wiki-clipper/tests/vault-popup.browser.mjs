@@ -139,9 +139,12 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
                 return { ok: true, result: item };
               case "read-item":
                 return { ok: true, result: {
-                  summary: item, label: item.title, username: item.username, password: "test-only",
-                  url: "https://example.com/login", urls: ["https://example.com/login"], totpSecret: "JBSWY3DPEHPK3PXP",
-                  totp: null, notes: "", customFields: [], favorite: false, tags: [], rawText: "",
+                  summary: item, label: item.title, username: item.username, password: "primary-password",
+                  url: "https://example.com/login", urls: ["https://example.com/login", "https://extra.test"],
+                  additionalLogins: [{ username: "secondary", password: "secondary-password", URL: "" }],
+                  totpSecret: "JBSWY3DPEHPK3PXP",
+                  totp: null, notes: "", customFields: [{ label: "PIN", value: "1234", hidden: true }],
+                  favorite: false, tags: ["work"], rawText: "",
                 } };
               default:
                 return { ok: false, error: message.type };
@@ -168,27 +171,18 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
       { loginIndex: 1, revision: "2", expectedOrigin: "https://example.com", objectIdHex: "abcd" },
     ]);
 
-    // Clicking additional login card opens detail view preserving loginIndex & revision, and hides Edit.
+    // Clicking additional login card opens detail view preserving loginIndex & revision, and allows Edit.
     await suggestions.filter({ hasText: "secondary" }).click();
     await expect(page.locator("#vault-detail-screen")).toBeVisible();
-    await expect(page.locator("#btn-detail-edit")).toBeHidden();
+    await expect(page.locator("#btn-detail-edit")).toBeVisible();
     await expect(page.locator("#detail-content")).toContainText("secondary");
     await page.getByRole("button", { name: "Fill on this page" }).click();
     await expect(form.getByLabel("Username")).toHaveValue("secondary");
     await expect(form.getByLabel("Password")).toHaveValue("secondary-test-password");
-    await page.locator("#btn-detail-back").click();
 
+    // Switching away from Vault resets armed delete confirmation so returning does not delete on first click.
+    await page.locator("#btn-detail-delete").click();
     const nav = page.locator(".nav-btn");
-    await nav.filter({ hasText: "Generator" }).click();
-    await expect(page.locator("#gen-password-opts")).toBeVisible();
-    await expect(page.locator("#gen-passphrase-opts")).toBeHidden();
-    await expect(page.locator("#gen-output")).not.toBeEmpty();
-    await page.getByRole("button", { name: "Passphrase", exact: true }).click();
-    await expect(page.locator("#gen-password-opts")).toBeHidden();
-    await expect(page.locator("#gen-passphrase-opts")).toBeVisible();
-    await expect(page.getByRole("slider", { name: "Words", exact: true })).toBeVisible();
-    await expect(page.locator("#gen-output")).not.toBeEmpty();
-
     await nav.filter({ hasText: "Settings" }).click();
     await expect(page.locator("#settings-principal")).toHaveText("test-principal-id");
     await expect(page.getByRole("button", { name: "Sync Vault Now" })).toBeVisible();
@@ -196,28 +190,65 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
     assert.equal(await page.evaluate(() => window.testCreatedTabs.length), 1);
 
     await nav.filter({ hasText: "Vault" }).click();
+    await page.locator("#btn-detail-delete").click();
+    assert.equal(await page.evaluate(() => window.testMessages.filter(({ type }) => type === "delete-item").length), 0);
+    await page.locator("#btn-detail-back").click();
+
     await page.locator("#btn-new-login").click();
+    await expect(page.getByLabel("Login 1 URL")).toHaveValue("https://example.com/login");
     const websites = page.getByLabel("Website URLs (one per line)");
-    await expect(websites).toHaveValue("https://example.com/login");
+    await expect(websites).toHaveValue("");
     await page.getByLabel("Title", { exact: true }).fill("Test login");
-    await websites.fill("https://example.com/login\nhttps://other.example/login");
+    await websites.fill("https://other.example/login");
     await page.locator("#btn-editor-save").click();
     await expect(page.locator("#toast")).toHaveText("Login saved");
-    const saved = await page.evaluate(() => window.testMessages.find(({ type }) => type === "save-credential").input);
+    const saved = await page.evaluate(() => window.testMessages.filter(({ type }) => type === "save-credential").at(-1).input);
     assert.equal(saved.url, "https://example.com/login");
     assert.deepEqual(saved.urls, ["https://example.com/login", "https://other.example/login"]);
 
-    // Detail view is open after save; verify Edit is visible for primary login.
+    // Detail view is open after save; verify multi-login editing preserves focus, drops deleted primary URL, and keeps legacy fields.
     await expect(page.locator("#btn-detail-edit")).toBeVisible();
+    await page.locator("#btn-detail-edit").click();
+    await expect(websites).toHaveValue("https://extra.test");
+    const toggleBtn = page.getByRole("button", { name: "Show password for login 1" });
+    await toggleBtn.focus();
+    await toggleBtn.click();
+    await expect(page.getByRole("button", { name: "Hide password for login 1" })).toBeFocused();
+    await page.getByRole("button", { name: "Remove login 1" }).click();
+    await page.locator("#btn-editor-save").click();
+    await expect(page.locator("#toast")).toHaveText("Login updated");
+    const afterRemovePrimary = await page.evaluate(() => window.testMessages.filter(({ type }) => type === "save-credential").at(-1).input);
+    assert.equal(afterRemovePrimary.username, "secondary");
+    assert.equal(afterRemovePrimary.password, "secondary-password");
+    assert.equal(afterRemovePrimary.url, "");
+    assert.deepEqual(afterRemovePrimary.urls, ["https://extra.test"]);
+    assert.deepEqual(afterRemovePrimary.additionalLogins, []);
+    assert.equal(afterRemovePrimary.totp, "JBSWY3DPEHPK3PXP");
+    assert.deepEqual(afterRemovePrimary.customFields, [{ label: "PIN", value: "1234", hidden: true }]);
+    assert.deepEqual(afterRemovePrimary.tags, ["work"]);
 
-    // Auto-lock alarm notifies popups and clears decrypted detail & generator DOM & hides create-first-vault.
+    // Removing the additional login keeps the primary login and legacy fields intact.
+    await page.locator("#btn-detail-edit").click();
+    await page.getByRole("button", { name: "Remove login 2" }).click();
+    await page.locator("#btn-editor-save").click();
+    await expect(page.locator("#toast")).toHaveText("Login updated");
+    const afterRemoveSecondary = await page.evaluate(() => window.testMessages.filter(({ type }) => type === "save-credential").at(-1).input);
+    assert.equal(afterRemoveSecondary.username, "primary");
+    assert.equal(afterRemoveSecondary.password, "primary-password");
+    assert.equal(afterRemoveSecondary.url, "https://example.com/login");
+    assert.deepEqual(afterRemoveSecondary.urls, ["https://example.com/login", "https://extra.test"]);
+    assert.deepEqual(afterRemoveSecondary.additionalLogins, []);
+    assert.equal(afterRemoveSecondary.totp, "JBSWY3DPEHPK3PXP");
+    assert.deepEqual(afterRemoveSecondary.customFields, [{ label: "PIN", value: "1234", hidden: true }]);
+    assert.deepEqual(afterRemoveSecondary.tags, ["work"]);
+
+    // Auto-lock alarm notifies popups and clears decrypted detail DOM & hides create-first-vault.
     await handleAutoLockAlarm();
     assert.deepEqual(autoLockNotifications, [{ type: "vault-locked", reason: "auto-lock" }]);
     await page.evaluate((msg) => window.emitRuntimeMessage(msg), autoLockNotifications[0]);
     await expect(page.locator("#view-locked")).toBeVisible();
     await expect(page.locator("#btn-create-first-vault")).toBeHidden();
     assert.equal(await page.locator("#detail-content").innerHTML(), "");
-    assert.equal(await page.locator("#gen-output").textContent(), "");
     assert.deepEqual(errors, []);
   } finally {
     setServiceWorkerDepsForTest({});

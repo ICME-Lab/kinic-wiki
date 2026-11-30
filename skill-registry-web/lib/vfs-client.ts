@@ -5,28 +5,19 @@
 import { Actor, HttpAgent, type Identity } from "@icp-sdk/core/agent";
 import { Principal } from "@icp-sdk/core/principal";
 import { isLocalReplicaHost } from "@kinic/vfs-client-core";
+import {
+  encodeWriteNode, normalizeChild, normalizeDatabaseMember, normalizeDatabaseMetadata, normalizeDatabaseRole,
+  normalizeNode, normalizeRecentNode, type RawChild, type RawDatabaseMember, type RawDatabaseMetadata,
+  type RawDatabaseSummary, type RawNode, type RawNodeMutationError, type RawWriteNodeRequest,
+  type RawWriteNodeResult, type Variant
+} from "@kinic/vfs-client-core/candid-codecs";
 import { classifyApiError, invalidCanisterIdError } from "@/lib/api-errors";
 import { sortChildNodes } from "@/lib/child-sort";
 import { normalizeSearchHit, type RawSearchHit } from "@/lib/search-normalizer";
 import { idlFactory } from "@kinic/vfs-candid";
-import type { ChildNode, DatabaseMember, DatabaseMetadata, DatabaseRole, DatabaseStatus, DatabaseSummary, NodeEntryKind, NodeKind, NodeMutationAck, WikiNode, WriteNodeRequest, WriteNodeResult, MkdirNodeRequest, MkdirNodeResult } from "@/lib/types";
+import type { ChildNode, DatabaseMember, DatabaseStatus, DatabaseSummary, WikiNode, WriteNodeRequest, WriteNodeResult, MkdirNodeRequest, MkdirNodeResult } from "@/lib/types";
 import { ApiError } from "@/lib/wiki-helpers";
 
-type Variant = Record<string, null>;
-type RawNode = { path: string; kind: Variant; content: string; created_at: bigint; updated_at: bigint; etag: string; metadata_json: string };
-type RawNodeMutationAck = { path: string; kind: Variant; updated_at: bigint; etag: string };
-type RawChild = { path: string; name: string; kind: Variant; updated_at: [] | [bigint]; etag: [] | [string]; size_bytes: [] | [bigint]; is_virtual: boolean; has_children: boolean };
-type RawDatabaseMetadata = { name: string; description: string; llm_summary: [] | [string]; tags_json: string };
-type RawDatabaseSummary = { status: Variant; role: Variant; logical_size_bytes: bigint; database_id: string; name: string; metadata: [] | [RawDatabaseMetadata]; deleted_at_ms: [] | [bigint]; cycles_balance: [] | [bigint]; cycles_suspended_at_ms: [] | [bigint] };
-type RawDatabaseMember = { database_id: string; principal: string; role: Variant; created_at_ms: bigint };
-type RawWriteNodeRequest = { database_id: string; path: string; kind: Variant; content: string; metadata_json: string; expected_etag: [] | [string] };
-type RawWriteNodeResult = { created: boolean; node: RawNodeMutationAck };
-type RawNodeMutationError = {
-  code: Variant;
-  message: string;
-  failed_index: [] | [number];
-  conflict_path: [] | [string];
-};
 
 type VfsActor = {
   list_children: (request: { database_id: string; path: string }) => Promise<{ Ok: RawChild[] } | { Err: string }>;
@@ -113,14 +104,10 @@ export async function writeNodeAuthenticated(canisterId: string, identity: Ident
   return callVfs(async () => {
     const result = await (await createAuthenticatedActor(canisterId, identity)).write_node({
       database_id: request.databaseId,
-      path: request.path,
-      kind: nodeKindVariant(request.kind),
-      content: request.content,
-      metadata_json: request.metadataJson,
-      expected_etag: request.expectedEtag ? [request.expectedEtag] : []
+      ...encodeWriteNode(request)
     });
     if ("Err" in result) throwCanisterError(result.Err.message);
-    return { created: result.Ok.created, node: normalizeNodeMutationAck(result.Ok.node) };
+    return { created: result.Ok.created, node: normalizeRecentNode(result.Ok.node) };
   });
 }
 
@@ -183,10 +170,6 @@ function throwCanisterError(message: string): never {
   throw new ApiError(message, 400);
 }
 
-function normalizeNode(raw: RawNode): WikiNode {
-  return { path: raw.path, kind: normalizeNodeKind(raw.kind), content: raw.content, createdAt: raw.created_at.toString(), updatedAt: raw.updated_at.toString(), etag: raw.etag, metadataJson: raw.metadata_json };
-}
-
 function normalizeDatabaseSummary(raw: RawDatabaseSummary): DatabaseSummary {
   const metadata = normalizeDatabaseMetadata(requiredDatabaseMetadata(raw.metadata));
   return {
@@ -208,56 +191,9 @@ function requiredDatabaseMetadata(raw: [] | [RawDatabaseMetadata]): RawDatabaseM
   return metadata;
 }
 
-function normalizeDatabaseMetadata(raw: RawDatabaseMetadata): DatabaseMetadata {
-  return {
-    name: raw.name,
-    description: raw.description,
-    llmSummary: raw.llm_summary[0] ?? null,
-    tagsJson: raw.tags_json
-  };
-}
-
 function normalizeDatabaseStatus(status: Variant): DatabaseStatus {
   if ("Active" in status) return "active";
   if ("Pending" in status) return "pending";
   if ("Deleted" in status) return "deleted";
   throw new ApiError(`Unknown database status variant: ${Object.keys(status).join(",")}`, 502);
-}
-
-function normalizeDatabaseMember(raw: RawDatabaseMember): DatabaseMember {
-  return { databaseId: raw.database_id, principal: raw.principal, role: normalizeDatabaseRole(raw.role), createdAtMs: raw.created_at_ms.toString() };
-}
-
-function normalizeNodeMutationAck(raw: RawNodeMutationAck): NodeMutationAck {
-  return { path: raw.path, kind: normalizeNodeKind(raw.kind), updatedAt: raw.updated_at.toString(), etag: raw.etag };
-}
-
-function normalizeChild(raw: RawChild): ChildNode {
-  return {
-    path: raw.path,
-    name: raw.name,
-    kind: normalizeEntryKind(raw.kind),
-    updatedAt: raw.updated_at[0]?.toString() ?? null,
-    etag: raw.etag[0] ?? null,
-    sizeBytes: raw.size_bytes[0]?.toString() ?? null,
-    isVirtual: raw.is_virtual,
-    hasChildren: raw.has_children
-  };
-}
-
-function normalizeNodeKind(kind: Variant): NodeKind {
-  return "Folder" in kind ? "folder" : "Source" in kind ? "source" : "file";
-}
-
-function normalizeEntryKind(kind: Variant): NodeEntryKind {
-  return "Folder" in kind ? "folder" : "Directory" in kind ? "directory" : "Source" in kind ? "source" : "file";
-}
-
-function normalizeDatabaseRole(role: Variant): DatabaseRole {
-  return "Owner" in role ? "owner" : "Writer" in role ? "writer" : "reader";
-}
-
-
-function nodeKindVariant(kind: NodeKind): Variant {
-  return kind === "folder" ? { Folder: null } : kind === "source" ? { Source: null } : { File: null };
 }

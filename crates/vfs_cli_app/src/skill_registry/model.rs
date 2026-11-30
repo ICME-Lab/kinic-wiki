@@ -290,7 +290,7 @@ pub(super) fn set_manifest_provenance_field(
     Ok(render_manifest(&manifest))
 }
 
-fn yaml_scalar(value: &str) -> String {
+pub(super) fn yaml_scalar(value: &str) -> String {
     if value
         .chars()
         .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | ':' | '/'))
@@ -328,7 +328,7 @@ pub(super) fn extract_frontmatter(content: &str) -> Result<&str> {
     extract_frontmatter_block(content).ok_or_else(|| anyhow!("manifest frontmatter is not closed"))
 }
 
-fn valid_segment(value: &str) -> bool {
+pub(super) fn valid_segment(value: &str) -> bool {
     let mut chars = value.chars();
     matches!(chars.next(), Some(ch) if ch.is_ascii_alphanumeric())
         && value.len() <= 128
