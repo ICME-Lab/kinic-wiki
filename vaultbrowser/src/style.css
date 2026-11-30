@@ -1661,6 +1661,7 @@ body {
   justify-items: start;
 }
 
+.vault-inline-actions .vault-button,
 .vault-generator-wrap .vault-button {
   height: auto;
   min-height: 32px;
