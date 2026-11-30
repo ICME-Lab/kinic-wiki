@@ -300,7 +300,7 @@ final class AssistantConversationModel {
             guard let next = self.snapshot, epoch == generation else { throw CancellationError() }
             if let message = next.messages.first(where: { $0.requestId == requestID }) {
                 if let code = message.error {
-                    throw AssistantHTTPError(status: 503, code: code)
+                    throw AssistantHTTPError(status: 503, code: code, confirmedTurnFailure: true)
                 }
                 if message.answer != nil { return message }
             }

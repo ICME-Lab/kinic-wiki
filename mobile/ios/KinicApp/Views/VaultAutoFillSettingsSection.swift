@@ -8,7 +8,11 @@ import SwiftUI
 struct VaultAutoFillSettingsSection: View {
     @Bindable var model: VaultWorkspaceModel
     @State private var showsVaultSignOutConfirmation = false
-    @State private var pendingVaultSelection: Data?? = nil
+    @State private var pendingVaultSelection: Data?
+
+    private var autoFillTarget: Data? {
+        model.offlineAutoFillVault ?? (model.vaults.count == 1 ? model.vaults.first?.id : nil)
+    }
 
     private var sectionTitle: String {
         guard let mode = model.connectionMode else { return "Vault AutoFill" }
@@ -31,42 +35,44 @@ struct VaultAutoFillSettingsSection: View {
                     }
                     .disabled(model.busy)
                 } else if model.canConnect {
-                    if model.vaults.count > 1 || model.selectedVault == nil {
+                    if model.vaults.count > 1 {
                         Picker(
                             "Vault for AutoFill",
                             selection: Binding(
-                                get: { model.selectedVault },
+                                get: { model.offlineAutoFillVault },
                                 set: { newValue in
-                                    guard newValue != model.selectedVault else { return }
+                                    guard let newValue, newValue != model.offlineAutoFillVault else { return }
                                     if model.hasOfflineSnapshot {
                                         pendingVaultSelection = newValue
                                     } else {
-                                        model.selectVault(newValue)
+                                        Task { await model.setOfflineAutoFillVault(newValue) }
                                     }
                                 }
                             )
                         ) {
-                            if model.selectedVault == nil {
+                            if model.offlineAutoFillVault == nil {
                                 Text("Select a Vault").tag(Optional<Data>.none)
                             }
                             ForEach(model.vaults) { vault in
                                 Text(vault.name).tag(Optional(vault.id))
                             }
                         }
-                        .disabled(model.busy)
+                        .disabled(model.busy || model.isSaving)
                     }
 
                     Button(
-                        model.hasOfflineSnapshot ? "Sync Vault now" : "Sync and enable offline AutoFill",
+                        model.hasOfflineSnapshot ? "Refresh AutoFill" : "Set Up Offline AutoFill",
                         systemImage: "arrow.triangle.2.circlepath"
                     ) {
-                        Task { await model.synchronize() }
+                        if let autoFillTarget {
+                            Task { await model.setOfflineAutoFillVault(autoFillTarget) }
+                        }
                     }
-                    .disabled(model.busy || model.selectedVault == nil)
+                    .disabled(model.busy || model.isSaving || autoFillTarget == nil)
                 }
 
                 if model.hasOfflineSnapshot {
-                    let activeVaultName = model.vaults.first(where: { $0.id == model.selectedVault })?.name
+                    let activeVaultName = model.vaults.first(where: { $0.id == model.offlineAutoFillVault })?.name
                     HStack {
                         Label("Offline AutoFill Vault", systemImage: "checkmark.shield")
                             .foregroundStyle(.secondary)
@@ -101,7 +107,7 @@ struct VaultAutoFillSettingsSection: View {
                 }
 
                 if model.principal != nil || model.hasOfflineSnapshot {
-                    Button("Sign out of Vault & clear offline AutoFill", role: .destructive) {
+                    Button("Sign Out", role: .destructive) {
                         showsVaultSignOutConfirmation = true
                     }
                     .disabled(model.busy)
@@ -109,11 +115,11 @@ struct VaultAutoFillSettingsSection: View {
             } header: {
                 Text(sectionTitle)
             } footer: {
-                Text("Vault uses its own dedicated Internet Identity session, separate from Kinic Wiki. Your selected Vault stays available offline until you disable AutoFill or sign out.")
+                Text("Choose which Vault supplies logins to Safari and other apps on this device.")
             }
             .alert("Sign out of Vault?", isPresented: $showsVaultSignOutConfirmation) {
                 Button("Cancel", role: .cancel) {}
-                Button("Sign Out & Clear", role: .destructive) {
+                Button("Sign Out", role: .destructive) {
                     model.signOut()
                 }
             } message: {
@@ -124,14 +130,14 @@ struct VaultAutoFillSettingsSection: View {
                 set: { if !$0 { pendingVaultSelection = nil } }
             )) {
                 Button("Cancel", role: .cancel) { pendingVaultSelection = nil }
-                Button("Switch Vault", role: .destructive) {
+                Button("Switch AutoFill Vault") {
                     if let target = pendingVaultSelection {
                         pendingVaultSelection = nil
-                        model.selectVault(target)
+                        Task { await model.setOfflineAutoFillVault(target) }
                     }
                 }
             } message: {
-                Text("Switching Vaults locks the current Vault and clears its offline AutoFill cache until you sync the newly selected Vault.")
+                Text("This replaces the logins available for offline AutoFill on this device.")
             }
         }
     }

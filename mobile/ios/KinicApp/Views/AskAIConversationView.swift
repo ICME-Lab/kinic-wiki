@@ -22,7 +22,10 @@ struct AskAIConversationView: View {
                             AskAIMessageView(
                                 message: message,
                                 openSource: model.openSource,
-                                createWorkItem: createWorkItem
+                                createWorkItem: createWorkItem,
+                                retryAnswer: model.retryableAssistantID == message.id
+                                    ? { model.retryFailedAnswer(message.id) }
+                                    : nil
                             )
                             .id(message.id)
                         }

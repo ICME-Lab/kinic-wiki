@@ -241,7 +241,7 @@ final class ShareViewController: UIViewController {
     private func setCaptureControlsHidden(_ hidden: Bool) {
         modeControl.isHidden = hidden
         noteField.isHidden = hidden || captureMode != .workItem
-        privacyLabel.isHidden = captureMode == .workItem
+        privacyLabel.isHidden = hidden || captureMode == .workItem
     }
 
     private func prepareDatabaseSelection(for url: URL, captureMetadata: ShareCaptureMetadata?) {
@@ -309,7 +309,7 @@ final class ShareViewController: UIViewController {
                     settingsStore.writableDatabases = databases
                     self?.showDatabaseSelection(
                         databases,
-                        savedDatabaseId: settingsStore.selectedDatabase(configuration: configuration, principal: session.principal)
+                        savedDatabaseId: settingsStore.shareDestination(configuration: configuration, principal: session.principal)
                     )
                 }
             } catch {
@@ -321,6 +321,7 @@ final class ShareViewController: UIViewController {
     }
 
     private func showDatabaseSelection(_ loadedDatabases: [DatabaseSummary], savedDatabaseId: String) {
+        refreshButton.accessibilityLabel = "Refresh databases"
         guard !loadedDatabases.isEmpty else {
             databases = []
             selectedDatabaseId = nil
@@ -484,7 +485,7 @@ final class ShareViewController: UIViewController {
             return
         }
         if let configuration, let session {
-            settingsStore?.selectDatabase(selectedDatabaseId, configuration: configuration, principal: session.principal)
+            settingsStore?.setShareDestination(selectedDatabaseId, configuration: configuration, principal: session.principal)
         }
         cancelSourceLookup()
         let databaseTitle = databases.first { $0.databaseId == selectedDatabaseId }?.shareSelectionTitleText ?? "Untitled database"
@@ -556,16 +557,15 @@ final class ShareViewController: UIViewController {
 
     private func showRefreshFailure(_ error: Error) {
         activityIndicator.stopAnimating()
-        guard !databases.isEmpty else {
-            showResult(.failed(message: error.localizedDescription))
-            return
-        }
-        messageLabel.text = "Could not refresh databases: \(error.localizedDescription)"
-        databaseTableView.isHidden = false
-        setCaptureControlsHidden(false)
+        let hasDatabases = !databases.isEmpty
+        titleLabel.text = hasDatabases ? "Choose database" : "Could not load databases"
+        messageLabel.text = "\(error.localizedDescription) Try again to load your writable databases."
+        databaseTableView.isHidden = !hasDatabases
+        setCaptureControlsHidden(!hasDatabases)
         refreshButton.isHidden = false
         refreshButton.isEnabled = true
-        saveButton.isHidden = false
+        refreshButton.accessibilityLabel = "Try again"
+        saveButton.isHidden = !hasDatabases
         doneButton.isHidden = false
         updateSaveButton()
     }

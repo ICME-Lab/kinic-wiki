@@ -10,6 +10,7 @@ struct AskAIMessageView: View {
     let openSource: (AskAISource) -> Void
     /// Hands a finished answer to Home so it can become a work item.
     let createWorkItem: (AskAIMessage) -> Void
+    var retryAnswer: (() -> Void)? = nil
 
     var body: some View {
         if message.role == .user {
@@ -62,6 +63,14 @@ struct AskAIMessageView: View {
             case .failed:
                 Label(message.text, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
+                if let retryAnswer {
+                    Button(action: retryAnswer) {
+                        Label("Retry", systemImage: "arrow.clockwise")
+                            .frame(minHeight: 36)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityHint("Tries to answer this question again")
+                }
             }
 
             if !message.sources.isEmpty {

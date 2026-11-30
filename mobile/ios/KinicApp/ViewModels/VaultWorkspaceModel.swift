@@ -15,7 +15,6 @@ enum VaultCategoryFilter: String, CaseIterable, Identifiable, Sendable {
     case all
     case favorites
     case logins
-    case twoFactor
     case notes
 
     var id: String { rawValue }
@@ -25,7 +24,6 @@ enum VaultCategoryFilter: String, CaseIterable, Identifiable, Sendable {
         case .all: "All"
         case .favorites: "Favorites"
         case .logins: "Logins"
-        case .twoFactor: "2FA"
         case .notes: "Notes"
         }
     }
@@ -35,7 +33,6 @@ enum VaultCategoryFilter: String, CaseIterable, Identifiable, Sendable {
         case .all: "square.grid.2x2"
         case .favorites: "star.fill"
         case .logins: "key.fill"
-        case .twoFactor: "lock.rotation"
         case .notes: "doc.text.fill"
         }
     }
@@ -45,7 +42,6 @@ enum VaultCategoryFilter: String, CaseIterable, Identifiable, Sendable {
         case .all: true
         case .favorites: item.favorite
         case .logins: item.kind == .credential
-        case .twoFactor: item.kind == .credential && item.hasTotp
         case .notes: item.kind == .note
         }
     }
@@ -87,15 +83,24 @@ final class VaultWorkspaceModel {
     private(set) var isSaving = false
     private(set) var connectionMode: VaultEnvironment?
     private(set) var configurationError: String?
-    private(set) var principal: String?
+    private(set) var principal: String? {
+        didSet { if oldValue != principal { storedEditorDraft = nil } }
+    }
     private(set) var vaults: [VaultNativeHeader] = []
-    private(set) var selectedVault: Data?
+    private(set) var selectedVault: Data? {
+        didSet { if oldValue != selectedVault { storedEditorDraft = nil } }
+    }
+    private(set) var offlineAutoFillVault: Data?
+    private(set) var vaultListError: String?
     private(set) var status = ""
     private(set) var autoFillStatus: VaultAutoFillStatus = .notSynced
     private(set) var isUnlocked = false
     private(set) var hasOfflineSnapshot = false
     private(set) var lastSyncedAt: Date?
     private(set) var items: [VaultItemSummary] = []
+
+    // Kept only in this workspace's memory. The presentation token invalidates old sheets on lock.
+    private var storedEditorDraft: (context: VaultContext, draft: VaultItemEditorDraft)?
 
     var searchQuery = ""
     var selectedCategory: VaultCategoryFilter = .all
@@ -105,6 +110,9 @@ final class VaultWorkspaceModel {
     var canWrite: Bool { isUnlocked && isSignedIn && selectedVaultHeader != nil && !busy && !isSaving }
     var selectedVaultHeader: VaultNativeHeader? {
         vaults.first(where: { $0.id == selectedVault })
+    }
+    var hasOfflineSnapshotForSelectedVault: Bool {
+        hasOfflineSnapshot && (selectedVault == nil || selectedVault == offlineAutoFillVault)
     }
     var vaultCanisterId: String? { connection?.canisterId }
     var webOriginURL: URL? { connection?.webOrigin }
@@ -163,7 +171,8 @@ final class VaultWorkspaceModel {
             // Revocation remains available on a normal cold launch, without any
             // development configuration or an active authentication session.
             available = true
-            hasOfflineSnapshot = controller.hasOfflineSnapshot()
+            offlineAutoFillVault = controller.offlineSnapshotVaultId()
+            hasOfflineSnapshot = offlineAutoFillVault != nil
         }
 
         switch Self.resolveConnection(from: configuration) {
@@ -213,6 +222,7 @@ final class VaultWorkspaceModel {
             self.principal = previewSnapshot.context.owner
             self.vaults = [previewHeader]
             self.selectedVault = previewHeader.id
+            self.offlineAutoFillVault = previewHeader.id
             self.hasOfflineSnapshot = true
             let syncedAt = Date(timeIntervalSince1970: TimeInterval(previewSnapshot.updatedAtEpochSeconds))
             self.lastSyncedAt = syncedAt
@@ -293,7 +303,12 @@ final class VaultWorkspaceModel {
         guard !isPreviewFixture else { return }
         refreshOfflinePresence()
         await refreshAutoFillProviderState()
-        guard !didAttemptInitialRestore else { return }
+        if didAttemptInitialRestore {
+            if isUnlocked, let selected = selectedVaultHeader {
+                await synchronize(selected, unlockTicket: unlockRevision, quietFailure: true)
+            }
+            return
+        }
         didAttemptInitialRestore = true
         await restoreSavedSessionIfPresent()
     }
@@ -343,7 +358,7 @@ final class VaultWorkspaceModel {
         } else {
             wasDisabled = false
         }
-        if let snapshot = activeSnapshot, hasOfflineSnapshot {
+        if let snapshot = activeSnapshot, hasOfflineSnapshot, snapshot.context.vault == offlineAutoFillVault {
             let credCount = items.count(where: { $0.kind == .credential && !$0.domains.isEmpty })
             let syncedAt = Date(timeIntervalSince1970: TimeInterval(snapshot.updatedAtEpochSeconds))
             lastSyncedAt = syncedAt
@@ -385,8 +400,8 @@ final class VaultWorkspaceModel {
     }
 
     private func restoreSavedSessionIfPresent() async {
-        guard !busy, session == nil, let sessionStore, let native else { return }
-        guard let restored = try? sessionStore.load() else { return }
+        guard !busy, !isSaving, let native,
+              let restored = session ?? (try? sessionStore?.load()) else { return }
         let ticket = generation
         busy = true
         defer { if generation == ticket { busy = false } }
@@ -396,15 +411,21 @@ final class VaultWorkspaceModel {
             session = restored
             principal = restored.principal
             vaults = list
+            if let storedEditorDraft, !list.contains(where: { $0.id == storedEditorDraft.context.vault }) {
+                self.storedEditorDraft = nil
+            }
             let cachedVault = cache?.offlineSnapshotVaultId()
             if let cachedVault, !list.contains(where: { $0.id == cachedVault }) {
                 // Cached Vault no longer exists or access was revoked; clear stale offline material before switching.
+                if activeSnapshot?.context.vault == cachedVault { lock() }
                 try? await cache?.disable()
                 guard generation == ticket else { return }
                 hasOfflineSnapshot = false
+                offlineAutoFillVault = nil
                 lastSyncedAt = nil
                 autoFillStatus = .notSynced
             }
+            vaultListError = nil
             if let existing = selectedVault, list.contains(where: { $0.id == existing }) {
                 selectedVault = existing
             } else if let cachedVault,
@@ -413,24 +434,23 @@ final class VaultWorkspaceModel {
             } else {
                 selectedVault = list.first?.id
             }
-            if list.isEmpty {
-                status = "Signed in. Create a Vault to start saving passwords."
-            } else if hasOfflineSnapshot {
-                status = "Signed in. Unlock with Face ID or sync to refresh."
-            } else {
-                status = "Signed in. Sync your Vault to browse items and enable AutoFill."
-            }
+            status = ""
         } catch {
             guard generation == ticket else { return }
             // Keep offline snapshot accessible if network is unavailable on launch.
             session = restored
             principal = restored.principal
+            vaultListError = error.localizedDescription
             if hasOfflineSnapshot {
                 status = "Offline mode. Unlock your synced Vault with Face ID."
             } else {
                 status = error.localizedDescription
             }
         }
+    }
+
+    func retryVaultList() async {
+        await restoreSavedSessionIfPresent()
     }
 
     // MARK: - Biometric Unlock
@@ -440,7 +460,7 @@ final class VaultWorkspaceModel {
         let ticket = generation
         let unlockTicket = unlockRevision
         let authContext = await evaluateDeviceOwnerAuthentication(
-            reason: "Unlock Kinic Vault to view your saved logins and codes"
+            reason: "Unlock Kinic Vault to view your saved logins"
         )
         guard generation == ticket, unlockRevision == unlockTicket else { return }
         guard let authContext else {
@@ -448,7 +468,9 @@ final class VaultWorkspaceModel {
             return
         }
         do {
-            if let (snapshot, rootKey) = try cache.loadOfflineSnapshot(authenticationContext: authContext) {
+            if hasOfflineSnapshotForSelectedVault,
+               let (snapshot, rootKey) = try cache.loadOfflineSnapshot(authenticationContext: authContext),
+               selectedVault == nil || snapshot.context.vault == selectedVault {
                 guard generation == ticket, unlockRevision == unlockTicket else { return }
                 if vaults.contains(where: { $0.id == snapshot.context.vault }) {
                     selectedVault = snapshot.context.vault
@@ -470,6 +492,10 @@ final class VaultWorkspaceModel {
                     guard generation == ticket, unlockRevision == unlockTicket else { return }
                     autoFillStatus = .error("Could not register AutoFill logins. Try syncing your Vault.")
                 }
+                guard generation == ticket, unlockRevision == unlockTicket else { return }
+                if let selected = selectedVaultHeader {
+                    await synchronize(selected, unlockTicket: unlockTicket, quietFailure: true)
+                }
                 return
             }
         } catch {
@@ -479,11 +505,10 @@ final class VaultWorkspaceModel {
                 return
             }
         }
-        if isSignedIn {
-            await synchronize(unlockTicket: unlockTicket)
+        if let selected = selectedVaultHeader, isSignedIn {
+            await synchronize(selected, unlockTicket: unlockTicket)
         } else {
-            hasOfflineSnapshot = false
-            status = "No synced Vault was found on this device."
+            status = vaultListError == nil ? "No offline Vault was found on this device." : "Could not load your Vaults."
         }
     }
 
@@ -511,6 +536,7 @@ final class VaultWorkspaceModel {
         isSaving = false
         isAuthenticating = true
         session = nil; principal = nil; vaults = []; selectedVault = nil
+        vaultListError = nil
         lock()
         let unlockTicket = unlockRevision
         defer {
@@ -526,6 +552,7 @@ final class VaultWorkspaceModel {
             try await cache.disable()
             guard generation == ticket else { return }
             hasOfflineSnapshot = false
+            offlineAutoFillVault = nil
             autoFillStatus = .notSynced
 
             let prefersEphemeral = (connection?.isLocal == true)
@@ -533,23 +560,24 @@ final class VaultWorkspaceModel {
             let identity = try await authenticator.authenticate(prefersEphemeralWebBrowserSession: prefersEphemeral)
             guard generation == ticket else { return }
             try? sessionStore?.save(identity)
+            session = identity
+            principal = identity.principal
             let list = try await native.ownedVaults(identity: identity)
             guard generation == ticket else { return }
 
-            session = identity
-            principal = identity.principal
             vaults = list
             selectedVault = list.first?.id
             if list.isEmpty {
                 status = "No Vaults yet. Create your first Vault to begin."
-            } else {
-                status = "Syncing your Vault…"
+            } else if let first = list.first {
+                offlineAutoFillVault = first.id
                 busy = false
                 isAuthenticating = false
-                await synchronize(unlockTicket: unlockTicket)
+                await synchronize(first, unlockTicket: unlockTicket)
             }
         } catch {
             if generation == ticket {
+                if session != nil { vaultListError = error.localizedDescription }
                 status = error.localizedDescription
             }
         }
@@ -568,6 +596,7 @@ final class VaultWorkspaceModel {
             guard generation == ticket else { return }
             vaults.append(header)
             selectedVault = header.id
+            if offlineAutoFillVault == nil { offlineAutoFillVault = header.id }
             status = "Vault created. Unlock to sync and browse it."
             busy = false
             await unlockWithDeviceAuthentication()
@@ -606,28 +635,47 @@ final class VaultWorkspaceModel {
     }
 
     func synchronize() async {
-        await synchronize(unlockTicket: isUnlocked ? unlockRevision : nil)
+        guard let selected = selectedVaultHeader else { return }
+        await synchronize(selected, unlockTicket: isUnlocked ? unlockRevision : nil)
     }
 
-    private func synchronize(unlockTicket: Int?) async {
-        guard !busy, !isSaving, let identity = session, let native, let cache,
-              let selected = selectedVaultHeader else { return }
+    func setOfflineAutoFillVault(_ id: Data) async {
+        guard let vault = vaults.first(where: { $0.id == id }) else { return }
+        await synchronize(vault, unlockTicket: isUnlocked ? unlockRevision : nil, configureAutoFill: true)
+    }
+
+    private func synchronize(
+        _ vault: VaultNativeHeader, unlockTicket: Int?,
+        configureAutoFill: Bool = false, quietFailure: Bool = false
+    ) async {
+        guard !busy, !isSaving, let identity = session, let native, let cache else { return }
         let ticket = generation
+        let updatesAutoFill = configureAutoFill || offlineAutoFillVault == vault.id
+        let previousAutoFillStatus = autoFillStatus
         busy = true
-        autoFillStatus = .syncing
+        if updatesAutoFill { autoFillStatus = .syncing }
         defer { if generation == ticket { busy = false } }
         do {
-            let payload = try await native.fetchSnapshot(header: selected, identity: identity)
+            let payload = try await native.fetchSnapshot(header: vault, identity: identity)
             guard generation == ticket else { return }
+            if configureAutoFill { offlineAutoFillVault = vault.id }
             try await publishSnapshot(payload, cache: cache, ticket: ticket, unlockTicket: unlockTicket)
         } catch {
             guard generation == ticket else { return }
             if case VaultNativeError.accessLost = error {
-                forgetInaccessibleVault(selected.id)
+                if updatesAutoFill { autoFillStatus = previousAutoFillStatus }
+                forgetInaccessibleVault(vault.id)
             } else if case VaultNativeError.changedDuringSync = error {
-                revokeMaterial(message: "The Vault changed. Sync again to refresh it.", refreshList: true)
+                if updatesAutoFill { autoFillStatus = previousAutoFillStatus }
+                if selectedVault == vault.id || offlineAutoFillVault == vault.id {
+                    revokeMaterial(message: "The Vault changed. Unlock it again.", refreshList: true, clearOffline: offlineAutoFillVault == vault.id)
+                } else {
+                    status = "The Vault changed. Try again."
+                }
+            } else if quietFailure {
+                if updatesAutoFill { autoFillStatus = previousAutoFillStatus }
             } else {
-                autoFillStatus = .error(error.localizedDescription)
+                if updatesAutoFill { autoFillStatus = .error(error.localizedDescription) }
                 status = error.localizedDescription
             }
         }
@@ -635,6 +683,9 @@ final class VaultWorkspaceModel {
 
     func showWorkspace(_ payload: VaultAutoFillSyncPayload, items: [VaultItemSummary], unlockTicket: Int?) {
         guard unlockTicket == unlockRevision else { return }
+        if let storedEditorDraft, storedEditorDraft.context != payload.snapshot.context {
+            self.storedEditorDraft = nil
+        }
         activeSnapshot = payload.snapshot
         activeRootKey = payload.rootKey
         self.items = items
@@ -644,6 +695,7 @@ final class VaultWorkspaceModel {
     private func updateCachedStatus(
         _ payload: VaultAutoFillSyncPayload, items: [VaultItemSummary], providerEnabled: Bool
     ) {
+        offlineAutoFillVault = payload.snapshot.context.vault
         hasOfflineSnapshot = true
         let syncedAt = Date(timeIntervalSince1970: TimeInterval(payload.snapshot.updatedAtEpochSeconds))
         lastSyncedAt = syncedAt
@@ -672,7 +724,7 @@ final class VaultWorkspaceModel {
                 if let selectedVault { forgetInaccessibleVault(selectedVault) }
                 throw error
             case VaultNativeError.changedDuringSync:
-                revokeMaterial(message: "The Vault changed. Sync again to refresh it.", refreshList: true)
+                revokeMaterial(message: "The Vault changed. Unlock it again.", refreshList: true, clearOffline: selectedVault == offlineAutoFillVault)
                 throw error
             default:
                 return try fallback()
@@ -686,6 +738,14 @@ final class VaultWorkspaceModel {
     ) async throws {
         guard generation == ticket else { throw CancellationError() }
         let loadedItems = try payload.snapshot.listItems(rootKey: payload.rootKey)
+        let vault = payload.snapshot.context.vault
+        if selectedVault == vault {
+            showWorkspace(payload, items: loadedItems, unlockTicket: unlockTicket)
+        }
+        guard offlineAutoFillVault == vault else {
+            status = "Vault updated."
+            return
+        }
         do {
             try await cache.synchronize(context: payload.snapshot.context) { payload }
             let enabled = await cache.isProviderEnabled()
@@ -706,11 +766,12 @@ final class VaultWorkspaceModel {
             status = "This Vault is available online. It exceeds the offline AutoFill cache limit."
         } catch {
             guard generation == ticket else { return }
-            hasOfflineSnapshot = cache.hasOfflineSnapshot()
+            let cachedVault = cache.offlineSnapshotVaultId()
+            hasOfflineSnapshot = cachedVault != nil
+            if let cachedVault { offlineAutoFillVault = cachedVault }
             autoFillStatus = .error(error.localizedDescription)
             status = "Offline AutoFill update failed: \(error.localizedDescription)"
         }
-        showWorkspace(payload, items: loadedItems, unlockTicket: unlockTicket)
     }
 
     private func applyPreviewPayload(_ payload: VaultAutoFillSyncPayload) throws {
@@ -720,6 +781,62 @@ final class VaultWorkspaceModel {
     }
 
     // MARK: - Decryption & CRUD (SaveInline / DeleteObject)
+
+    // MARK: - Item Editor
+
+    var editorPresentation: VaultEditorPresentation? {
+        guard isUnlocked, isSignedIn,
+              let storedEditorDraft,
+              selectedVault == storedEditorDraft.context.vault,
+              activeSnapshot?.context == storedEditorDraft.context else { return nil }
+        return VaultEditorPresentation(draftID: storedEditorDraft.draft.id, unlockRevision: unlockRevision)
+    }
+
+    func editorDraft(for presentation: VaultEditorPresentation) -> VaultItemEditorDraft? {
+        guard editorPresentation == presentation else { return nil }
+        return storedEditorDraft?.draft
+    }
+
+    func beginCreatingItem(_ kind: VaultDocumentKind) {
+        guard canWrite, kind != .attachment, let context = activeSnapshot?.context,
+              context.vault == selectedVault, storedEditorDraft == nil else { return }
+        storedEditorDraft = (context, VaultItemEditorDraft(mode: .create(kind)))
+    }
+
+    func beginEditingItem(objectId: String) throws {
+        guard canWrite, let context = activeSnapshot?.context,
+              context.vault == selectedVault, storedEditorDraft == nil,
+              let item = try decryptItem(objectId: objectId), item.summary.kind != .attachment else { return }
+        storedEditorDraft = (context, VaultItemEditorDraft(mode: .edit(item)))
+    }
+
+    func discardEditorDraft(_ presentation: VaultEditorPresentation) {
+        guard editorPresentation == presentation else { return }
+        storedEditorDraft = nil
+    }
+
+    func saveEditorDraft(_ presentation: VaultEditorPresentation) async throws {
+        guard let draft = editorDraft(for: presentation) else { throw VaultWorkspaceError.locked }
+        guard canWrite else { throw VaultNativeError.busy }
+        let fields = draft.fields
+        switch draft.mode.kind {
+        case .credential:
+            _ = try await saveCredential(
+                existing: draft.mode.existingSummary, title: fields.title, record: draft.credentialRecord
+            )
+        case .note:
+            _ = try await saveNote(
+                existing: draft.mode.existingSummary, title: fields.title, body: fields.notes,
+                favorite: fields.favorite, tags: draft.tags
+            )
+        case .attachment:
+            throw VaultWorkspaceError.invalidInput("Attachments cannot be edited inline.")
+        }
+        // A save may complete after the app has locked. Clear only the draft it saved.
+        if storedEditorDraft?.draft.id == presentation.draftID {
+            storedEditorDraft = nil
+        }
+    }
 
     func decryptItem(objectId: String) throws -> VaultDecryptedItem? {
         guard isUnlocked, let snapshot = activeSnapshot, let rootKey = activeRootKey else {
@@ -946,22 +1063,32 @@ final class VaultWorkspaceModel {
 
     private func forgetInaccessibleVault(_ id: Data) {
         vaults.removeAll { $0.id == id }
-        if selectedVault == id { selectedVault = nil }
-        revokeMaterial(message: "Access to this Vault was lost. Its offline data has been removed.")
+        let wasSelected = selectedVault == id
+        let clearOffline = offlineAutoFillVault == id
+        if wasSelected { selectedVault = vaults.first?.id }
+        if clearOffline { offlineAutoFillVault = nil }
+        if wasSelected || clearOffline {
+            revokeMaterial(message: "Access to this Vault was lost.", clearOffline: clearOffline)
+        } else {
+            status = "Access to this Vault was lost."
+        }
     }
 
-    private func revokeMaterial(message: String, refreshList: Bool = false) {
+    private func revokeMaterial(message: String, refreshList: Bool = false, clearOffline: Bool = true) {
         generation += 1
         let ticket = generation
         busy = true
         isSaving = false
         isAuthenticating = false
+        storedEditorDraft = nil
         lock()
-        hasOfflineSnapshot = false
-        lastSyncedAt = nil
-        autoFillStatus = .notSynced
-        status = "Removing offline Vault data…"
-        let cleanup = cache?.invalidate() // fence fetches and try every local channel synchronously
+        if clearOffline {
+            hasOfflineSnapshot = false
+            lastSyncedAt = nil
+            autoFillStatus = .notSynced
+        }
+        status = message
+        let cleanup = clearOffline ? cache?.invalidate() : nil
         let client = native
         Task {
             await client?.forgetKeys()
@@ -973,7 +1100,7 @@ final class VaultWorkspaceModel {
                     let list = try await client.ownedVaults(identity: identity)
                     guard generation == ticket else { return }
                     vaults = list
-                    selectedVault = list.first(where: { $0.id == previous })?.id
+                    selectedVault = list.first(where: { $0.id == previous })?.id ?? list.first?.id
                 }
                 status = message
             } catch {
@@ -986,10 +1113,21 @@ final class VaultWorkspaceModel {
         }
     }
 
-    func selectVault(_ id: Data?) {
-        guard !busy, selectedVault != id, id == nil || vaults.contains(where: { $0.id == id }) else { return }
+    func selectVault(_ id: Data) {
+        guard !busy, !isSaving, selectedVault != id, vaults.contains(where: { $0.id == id }) else { return }
+        generation += 1
         selectedVault = id
-        revokeMaterial(message: "Sync this Vault to browse items and enable offline AutoFill.")
+        lock()
+        searchQuery = ""
+        selectedCategory = .all
+        status = ""
+    }
+
+    func openVault(_ id: Data) async {
+        guard !busy, !isSaving, isSignedIn, selectedVault != id else { return }
+        selectVault(id)
+        guard selectedVault == id else { return }
+        await unlockWithDeviceAuthentication()
     }
 
     func signOut() {
@@ -997,6 +1135,8 @@ final class VaultWorkspaceModel {
         principal = nil
         vaults = []
         selectedVault = nil
+        offlineAutoFillVault = nil
+        vaultListError = nil
         try? sessionStore?.clear()
         revokeMaterial(message: "Offline AutoFill disabled on this device.")
     }
@@ -1009,7 +1149,7 @@ final class VaultWorkspaceModel {
         case welcome
     }
 
-    static func preview(_ scenario: PreviewScenario = .unlocked) -> VaultWorkspaceModel {
+    static func preview(_ scenario: PreviewScenario = .unlocked, includesSecondVault: Bool = false) -> VaultWorkspaceModel {
         if scenario == .welcome {
             return VaultWorkspaceModel(
                 previewSnapshot: nil,
@@ -1103,11 +1243,18 @@ final class VaultWorkspaceModel {
         ]
 
         let snapshot = VaultAutoFillSnapshot(context: context, records: records)
-        return VaultWorkspaceModel(
+        let model = VaultWorkspaceModel(
             previewSnapshot: snapshot,
             previewRootKey: rootKey,
             previewHeader: header,
             previewUnlocked: scenario == .unlocked
         )
+        if includesSecondVault {
+            model.vaults.append(VaultNativeHeader(
+                id: Data(repeating: 4, count: 16), name: "Work Vault", nonce: nonce,
+                keyName: "test_key_1", publicKey: publicKey, sequence: 1
+            ))
+        }
+        return model
     }
 }

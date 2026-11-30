@@ -120,6 +120,14 @@ enum AssistantSnapshotOrdering {
 struct AssistantHTTPError: LocalizedError {
     let status: Int
     let code: String
+    let confirmedTurnFailure: Bool
+
+    init(status: Int, code: String, confirmedTurnFailure: Bool = false) {
+        self.status = status
+        self.code = code
+        self.confirmedTurnFailure = confirmedTurnFailure
+    }
+
     var terminal: Bool { [401, 403, 404, 410].contains(status) || code == "assistant_disabled" }
     var errorDescription: String? {
         switch code {

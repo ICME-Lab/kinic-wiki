@@ -11,6 +11,8 @@ struct AskAIMessage: Codable, Identifiable, Equatable, Sendable {
     var state: AskAIMessageState
     var sources: [AskAISource]
     var trace: [AskAITraceEvent]
+    // Older history has no record that the worker reached a known failure.
+    var canRetryWorkerFailure: Bool?
     let createdAt: Date
 
     init(

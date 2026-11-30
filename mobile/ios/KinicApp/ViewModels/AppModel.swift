@@ -2506,12 +2506,27 @@ final class AppModel {
             }
         } catch {
             if browsePathLoadRequestID == requestID {
-                currentNode = nil
-                childNodes = []
-                loadedBrowsePath = nil
+                if !Self.isRetryableBrowseConnectionError(error) {
+                    currentNode = nil
+                    childNodes = []
+                    loadedBrowsePath = nil
+                }
                 browseError = error.localizedDescription
             }
         }
+    }
+
+    private nonisolated static func isRetryableBrowseConnectionError(_ error: Error) -> Bool {
+        if let error = error as? URLError {
+            return [.notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost,
+                    .cannotConnectToHost, .dnsLookupFailed].contains(error.code)
+        }
+        guard case ICClientError.backendUnavailable(let detail) = error else { return false }
+        if let http = detail.range(of: " HTTP ") {
+            return Int(detail[http.upperBound...].prefix(3)).map { (500..<600).contains($0) } ?? false
+        }
+        return ["cannot connect to host", "network connection lost", "not connected to the internet",
+                "request timed out"].contains { detail.hasSuffix(": \($0)") }
     }
 
     private func loadBrowseDocument(_ path: String) async {
@@ -2569,6 +2584,7 @@ final class AppModel {
             )
         } catch {
             if isCurrentDocumentLoad(requestID: requestID, databaseId: databaseId, path: normalizedPath) {
+                if !Self.isRetryableBrowseConnectionError(error) { documentNode = nil }
                 documentError = error.localizedDescription
             }
         }
@@ -3277,6 +3293,11 @@ extension AppModel: WorkItemRuntimeProviding {
     /// Reading needs any readable database; every write re-checks `canWrite`.
     var workItemDatabase: DatabaseSummary? { selectedDatabase }
     var workItemSession: KinicIdentitySession? { session }
+
+    func canWriteWorkItems(in databaseId: String) -> Bool {
+        selectedDatabase?.databaseId == databaseId && selectedDatabase?.canWrite == true
+            || databases.contains { $0.databaseId == databaseId && $0.canWrite }
+    }
 
     var workItemRepository: WorkItemRepository {
         WorkItemRepository(vfs: LiveWorkItemVFS(client: client))

@@ -28,7 +28,7 @@ struct ShareCaptureSubmitter: Sendable {
                 try sessionStore.restore()
             },
             selectedDatabaseId: { principal in
-                settingsStore.selectedDatabase(configuration: configuration, principal: principal)
+                settingsStore.shareDestination(configuration: configuration, principal: principal)
             },
             enqueueURL: { url, receivedAt, requestId, databaseId, outputLanguage, captureMetadata in
                 let inbox = try ShareInbox(strictAppGroupId: configuration.appGroupId)

@@ -51,7 +51,6 @@ struct WorkItemListView: View {
     @State private var isShowingSearch = false
     @State private var isShowingLocalWork = false
     @State private var capturesExpanded = false
-    @State private var pendingDatabaseId: String?
     @State private var discardCapture: WorkItemCaptureRecord?
     @State private var discardMutation: WorkItemPendingMutation?
 
@@ -103,12 +102,7 @@ struct WorkItemListView: View {
         }
         .sheet(isPresented: $isShowingIngest) { IngestSheet(model: appModel) }
         .sheet(isPresented: $isShowingHistory) { SourceCaptureHistoryView(model: appModel) }
-        .sheet(isPresented: $isShowingLocalWork, onDismiss: {
-            if let databaseId = pendingDatabaseId {
-                pendingDatabaseId = nil
-                _ = appModel.requestBrowseDatabaseSelection(databaseId)
-            }
-        }) { localWorkView }
+        .sheet(isPresented: $isShowingLocalWork) { localWorkView }
     }
 
     @ViewBuilder private var setupSurface: some View {
@@ -527,13 +521,9 @@ struct WorkItemListView: View {
                             Button(database.displayTitle) { model.assignDestination(captureId: capture.captureId, databaseId: database.databaseId) }
                         }
                     }
-                } else if capture.databaseId != appModel.selectedDatabaseId {
-                    Button("Switch to this database") {
-                        pendingDatabaseId = capture.databaseId
-                        isShowingLocalWork = false
-                    }.disabled(appModel.databaseSelectionLocked || !appModel.browseListDatabases.contains { $0.databaseId == capture.databaseId })
                 } else {
-                    Button("Send") { Task { await model.retryLocalCapture(capture.captureId) } }.disabled(!model.canWrite)
+                    Button("Send") { Task { await model.retryLocalCapture(capture.captureId) } }
+                        .disabled(!model.canSendLocalCapture(capture))
                 }
                 Spacer()
                 Button("Discard", role: .destructive) { discardCapture = capture }

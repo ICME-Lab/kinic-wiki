@@ -11,6 +11,23 @@ import Testing
 
 struct VaultWorkspaceModelTests {
     @MainActor
+    @Test func browsingAnotherVaultKeepsOfflineAutoFill() throws {
+        let model = VaultWorkspaceModel.preview(includesSecondVault: true)
+        let personalVault = try #require(model.selectedVault)
+        let otherVault = try #require(model.vaults.last?.id)
+        model.selectVault(otherVault)
+        #expect(model.selectedVault == otherVault)
+        #expect(!model.isUnlocked)
+        #expect(model.items.isEmpty)
+        #expect(model.hasOfflineSnapshot)
+        #expect(model.offlineAutoFillVault == personalVault)
+        #expect(!model.hasOfflineSnapshotForSelectedVault)
+
+        model.selectVault(personalVault)
+        #expect(model.hasOfflineSnapshotForSelectedVault)
+    }
+
+    @MainActor
     @Test func resolvesRemoteProductionAndRejectsWikiOriginOverlap() throws {
         let vaultCanister = "mcx4q-2qaaa-aaaao-qqn3a-cai"
         let validConfig = AppConfiguration(
@@ -74,13 +91,7 @@ struct VaultWorkspaceModelTests {
         let model = VaultWorkspaceModel.preview()
         let previousUnlock = model.unlockRevision
         let items = model.items
-        let context = try VaultContext(
-            canister: "rrkah-fqaaa-aaaaa-aaaaq-cai", owner: "rrkah-fqaaa-aaaaa-aaaaq-cai",
-            vault: Data(repeating: 1, count: 16), nonce: Data(repeating: 2, count: 32), keyName: "test_key_1"
-        )
-        let payload = VaultAutoFillSyncPayload(
-            snapshot: VaultAutoFillSnapshot(context: context, records: []), rootKey: SymmetricKey(size: .bits256)
-        )
+        let payload = try emptyPersonalVault()
         model.lock()
         model.showWorkspace(payload, items: items, unlockTicket: nil)
         #expect(!model.isUnlocked)
@@ -89,6 +100,97 @@ struct VaultWorkspaceModelTests {
         #expect(model.items.isEmpty)
         model.showWorkspace(payload, items: items, unlockTicket: model.unlockRevision)
         #expect(model.isUnlocked)
+    }
+
+    @MainActor
+    @Test func editorDraftResumesOnlyAfterFreshUnlockAndClearsOnSave() async throws {
+        let model = VaultWorkspaceModel.preview()
+        model.beginCreatingItem(.credential)
+        let presentation = try #require(model.editorPresentation)
+        let draft = try #require(model.editorDraft(for: presentation))
+        let fields = VaultItemEditorDraft.Fields(
+            title: "Example", username: "alice", password: "draft-password",
+            primaryURL: "https://example.com", extraURLs: ["https://extra.example.com", ""],
+            notes: "draft notes", favorite: true
+        )
+        draft.fields = fields
+
+        let payload = try emptyPersonalVault()
+        model.lock()
+        #expect(model.editorPresentation == nil)
+        #expect(model.editorDraft(for: presentation) == nil)
+        await #expect(throws: VaultWorkspaceError.locked) { try await model.saveEditorDraft(presentation) }
+
+        model.showWorkspace(payload, items: [], unlockTicket: presentation.unlockRevision)
+        #expect(model.editorPresentation == nil)
+        model.showWorkspace(payload, items: [], unlockTicket: model.unlockRevision)
+        let resumed = try #require(model.editorPresentation)
+        #expect(resumed.draftID == presentation.draftID)
+        #expect(resumed != presentation)
+        model.discardEditorDraft(presentation)
+        #expect(model.editorDraft(for: resumed)?.fields == fields)
+        #expect(model.editorDraft(for: resumed)?.hasUnsavedChanges == true)
+
+        try await model.saveEditorDraft(resumed)
+        #expect(model.editorPresentation == nil)
+        let summary = try #require(model.items.first)
+        let saved = try #require(try model.decryptItem(objectId: summary.objectIdBase64URL))
+        #expect(saved.credential?.password == fields.password)
+        #expect(saved.credential?.urls == ["https://example.com", "https://extra.example.com"])
+        #expect(saved.credential?.notes == fields.notes)
+    }
+
+    @MainActor
+    @Test func switchingVaultsAndCancellingDiscardEditorDraft() throws {
+        let model = VaultWorkspaceModel.preview(includesSecondVault: true)
+        let personalVault = try #require(model.selectedVault)
+        let otherVault = try #require(model.vaults.last?.id)
+        model.beginCreatingItem(.note)
+        let original = try #require(model.editorPresentation)
+        let draft = try #require(model.editorDraft(for: original))
+        draft.fields.notes = "Unsaved secure note"
+
+        model.selectVault(otherVault)
+        model.selectVault(personalVault)
+        model.showWorkspace(try emptyPersonalVault(), items: [], unlockTicket: model.unlockRevision)
+        #expect(model.editorPresentation == nil)
+
+        model.beginCreatingItem(.note)
+        let replacement = try #require(model.editorPresentation)
+        #expect(model.editorDraft(for: replacement)?.fields.notes == "")
+        model.discardEditorDraft(replacement)
+        #expect(model.editorPresentation == nil)
+    }
+
+    private func emptyPersonalVault() throws -> VaultAutoFillSyncPayload {
+        let context = try VaultContext(
+            canister: "rrkah-fqaaa-aaaaa-aaaaq-cai", owner: "rrkah-fqaaa-aaaaa-aaaaq-cai",
+            vault: Data(repeating: 1, count: 16), nonce: Data(repeating: 2, count: 32), keyName: "test_key_1"
+        )
+        return VaultAutoFillSyncPayload(
+            snapshot: VaultAutoFillSnapshot(context: context, records: []), rootKey: SymmetricKey(size: .bits256)
+        )
+    }
+
+    @MainActor
+    @Test func vaultContextRevocationClearsTheEditorDraft() async throws {
+        let model = VaultWorkspaceModel.preview()
+        model.beginCreatingItem(.note)
+        let original = try #require(model.editorPresentation)
+        let draft = try #require(model.editorDraft(for: original))
+        draft.fields.notes = "Unsaved note before revocation"
+
+        await #expect(throws: VaultNativeError.changedDuringSync) {
+            try await model.refreshAfterMutation(ticket: 0, load: {
+                throw VaultNativeError.changedDuringSync
+            }, fallback: {
+                Issue.record("A revoked Vault must not reuse the old snapshot")
+                throw VaultNativeError.invalidResponse
+            })
+        }
+        #expect(!model.isUnlocked)
+        model.showWorkspace(try emptyPersonalVault(), items: [], unlockTicket: model.unlockRevision)
+        #expect(model.editorPresentation == nil)
     }
 
     @MainActor
@@ -120,12 +222,12 @@ struct VaultWorkspaceModelTests {
         #expect(model.isUnlocked)
         #expect(model.items.count == 3)
         #expect(model.itemCount(for: .logins) == 2)
-        #expect(model.itemCount(for: .twoFactor) == 1)
+        #expect(VaultCategoryFilter.allCases.map(\.displayName) == ["All", "Favorites", "Logins", "Notes"])
         #expect(model.itemCount(for: .notes) == 1)
         #expect(model.itemCount(for: .favorites) == 2)
 
-        model.selectedCategory = .twoFactor
-        #expect(model.filteredItems.map(\.title) == ["GitHub"])
+        model.selectedCategory = .logins
+        #expect(Set(model.filteredItems.map(\.title)) == ["GitHub", "Linear"])
 
         model.selectedCategory = .all
         model.searchQuery = "gist.github.com"
@@ -200,28 +302,12 @@ struct VaultWorkspaceModelTests {
         #expect(VaultItemEditorView.canSubmit(isUnlocked: model.isUnlocked, isSaving: false, title: existing.summary.title))
         #expect(VaultItemEditorView.validationHint(title: existing.summary.title) == nil)
 
-        // Updating the password via the editor's record builder preserves the original TOTP untouched.
-        let updatedRecord = VaultItemEditorView.makeCredentialRecord(
-            mode: .edit(existing),
-            title: existing.summary.title,
-            username: existing.credential?.username ?? "",
-            password: "new-password-456!",
-            primaryURL: existing.credential?.url ?? "",
-            extraURLs: [],
-            notes: existing.credential?.notes ?? "",
-            customFields: existing.credential?.customFields ?? [],
-            favorite: existing.summary.favorite,
-            tags: existing.summary.tags
-        )
-        #expect(updatedRecord.password == "new-password-456!")
-        #expect(updatedRecord.totp == unparseableTotp)
-
-        let savedID = try await model.saveCredential(
-            existing: existing.summary,
-            title: existing.summary.title,
-            record: updatedRecord
-        )
-        let updated = try #require(try model.decryptItem(objectId: savedID))
+        try model.beginEditingItem(objectId: itemID)
+        let presentation = try #require(model.editorPresentation)
+        let draft = try #require(model.editorDraft(for: presentation))
+        draft.fields.password = "new-password-456!"
+        try await model.saveEditorDraft(presentation)
+        let updated = try #require(try model.decryptItem(objectId: itemID))
         #expect(updated.credential?.password == "new-password-456!")
         #expect(updated.credential?.totp == unparseableTotp)
     }

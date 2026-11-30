@@ -13,6 +13,16 @@ struct ManageView: View {
                 Form {
                     if let database = selectedManageDatabase {
                         DatabaseManagementFormContent(model: model, database: database)
+                    } else if model.isLoadingDatabases {
+                        ProgressView("Loading databases…")
+                    } else if let error = model.databaseListError {
+                        ContentUnavailableView {
+                            Label("Could Not Load Databases", systemImage: "wifi.exclamationmark")
+                        } description: {
+                            Text(error)
+                        } actions: {
+                            Button("Try Again", systemImage: "arrow.clockwise", action: refreshManagement)
+                        }
                     } else {
                         Section("Management") {
                             Text("Select a database to manage.")

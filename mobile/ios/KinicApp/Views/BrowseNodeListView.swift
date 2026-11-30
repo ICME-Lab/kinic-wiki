@@ -24,16 +24,23 @@ struct BrowseNodeListView: View {
                     selectedDocumentPath: $selectedDocumentPath,
                     openFolder: openFolderFromSearch
                 )
-            } else if let error = model.browseError {
-                Text(error)
-                    .foregroundStyle(.red)
-            } else if model.loadedBrowsePath != normalizedFolderPath {
-                ProgressView()
-                    .tint(KinicDesign.hotPink)
-            } else if visibleChildNodes.isEmpty {
-                ContentUnavailableView("Empty folder", systemImage: "folder")
             } else {
-                childRows
+                if let error = model.browseError {
+                    ContentUnavailableView {
+                        Label("Could Not Load Folder", systemImage: "wifi.exclamationmark")
+                    } description: {
+                        Text(error)
+                    } actions: {
+                        Button("Try Again", systemImage: "arrow.clockwise", action: refresh)
+                    }
+                }
+                if model.loadedBrowsePath != normalizedFolderPath {
+                    if model.browseError == nil { ProgressView().tint(KinicDesign.hotPink) }
+                } else if !visibleChildNodes.isEmpty {
+                    childRows
+                } else if model.browseError == nil {
+                    ContentUnavailableView("Empty folder", systemImage: "folder")
+                }
             }
         }
         .navigationTitle(normalizedFolderPath == "/" ? (showsDatabaseContext ? "" : "Browse") : URL(fileURLWithPath: normalizedFolderPath).lastPathComponent)

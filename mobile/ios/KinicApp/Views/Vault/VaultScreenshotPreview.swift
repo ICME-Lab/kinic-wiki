@@ -18,7 +18,15 @@ struct VaultScreenshotPreview: View {
         case "welcome":
             _model = State(initialValue: .preview(.welcome))
         default:
-            _model = State(initialValue: .preview(.unlocked))
+            let model = VaultWorkspaceModel.preview(.unlocked)
+            if screen == "editor" {
+                if let first = model.items.first(where: { $0.kind == .credential }) {
+                    try? model.beginEditingItem(objectId: first.objectIdBase64URL)
+                } else {
+                    model.beginCreatingItem(.credential)
+                }
+            }
+            _model = State(initialValue: model)
         }
     }
 
@@ -31,11 +39,8 @@ struct VaultScreenshotPreview: View {
                 }
             }
         case "editor":
-            if let first = model.items.first(where: { $0.kind == .credential }),
-               let decrypted = try? model.decryptItem(objectId: first.objectIdBase64URL) {
-                VaultItemEditorView(model: model, mode: .edit(decrypted), onSaved: { _ in })
-            } else {
-                VaultItemEditorView(model: model, mode: .create(.credential), onSaved: { _ in })
+            if let presentation = model.editorPresentation {
+                VaultItemEditorView(model: model, presentation: presentation, showToast: { _ in })
             }
         case "generator":
             VaultPasswordGeneratorSheet(onUse: { _ in })
