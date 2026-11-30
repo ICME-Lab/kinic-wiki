@@ -501,12 +501,12 @@ function Workspace({ client }: { client: VaultClient }) {
       client.session.check(ticket);
       if (!alive.current) return;
       setNeedsKeyFunding(false);
-      if (restore) {
-        // The upload list uses the new session but must not block reopening it.
+      if (owner) {
+        // The upload list uses the new session but must not block opening it.
         refreshOwnerUploadsInBackground();
         await refreshLists(refreshDocuments);
       } else {
-        await refresh();
+        await refreshDocuments();
       }
     }
     catch (cause) {

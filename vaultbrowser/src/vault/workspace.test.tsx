@@ -2338,6 +2338,26 @@ it.each([
   expect(screen.getByText("Vault 1").closest("button")?.getAttribute("aria-pressed")).toBe("false");
   expect(screen.getByText("Vault 2").closest("button")?.getAttribute("aria-pressed")).toBe("true");
   expect(derive).toHaveBeenCalledTimes(1);
+  if (uploadsFail) {
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        "The Vault operation failed. Check your connection and try the same operation again.",
+      ),
+    );
+  } else {
+    expect(screen.queryByRole("alert")).toBeNull();
+  }
+});
+it("opens an owned Vault manually when interrupted uploads fail to load", async () => {
+  const x = await mounted();
+  vi.spyOn(x.actor, "list_pending_uploads").mockRejectedValue(Error("offline"));
+  await x.open();
+  expect(screen.getByText("Vault 1").closest("button")?.getAttribute("aria-pressed")).toBe("true");
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toContain(
+      "The Vault operation failed. Check your connection and try the same operation again.",
+    ),
+  );
 });
 it("drops blank logins on save and blocks a login with neither username nor password", async () => {
   const x = await mounted();
