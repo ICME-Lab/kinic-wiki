@@ -156,169 +156,106 @@ struct VaultItemDetailView: View {
 
     @ViewBuilder
     private func credentialSections(_ credential: VaultCredentialRecord) -> some View {
-        Section("Credentials") {
-            if !credential.username.isEmpty {
-                HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Username")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text(credential.username)
-                            .font(.body)
-                            .textSelection(.enabled)
-                    }
-                    Spacer()
-                    Button {
-                        VaultClipboardHelper.copy(credential.username, kind: .plain)
-                        showToast("Username copied")
-                    } label: {
-                        Image(systemName: "doc.on.doc")
-                            .frame(width: 40, height: 40)
-                    }
-                    .buttonStyle(.borderless)
-                    .tint(KinicDesign.hotPink)
-                    .accessibilityLabel("Copy username")
-                }
-            }
+        let allLogins: [(url: String, username: String, password: String)] =
+            [(url: credential.url, username: credential.username, password: credential.password)]
+            + credential.additionalLogins.map { (url: $0.url, username: $0.username, password: $0.password) }
 
-            if !credential.password.isEmpty {
+        Section("Logins") {
+            ForEach(Array(allLogins.enumerated()), id: \.offset) { index, login in
+                let trimmedURL = login.url.trimmingCharacters(in: .whitespacesAndNewlines)
+                let isRevealed = index == 0 ? isPasswordVisible : revealedAdditionalLoginIndices.contains(index - 1)
+
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Password")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            if isPasswordVisible {
-                                Text(credential.password)
+                    HStack(spacing: 6) {
+                        Text(trimmedURL.isEmpty ? "No URL" : trimmedURL)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if let openURL = launchableURL(trimmedURL) {
+                            Link(destination: openURL) {
+                                Image(systemName: "safari")
+                                    .frame(width: 32, height: 32)
+                            }
+                            .buttonStyle(.borderless)
+                            .tint(KinicDesign.hotPink)
+                            .accessibilityLabel("Open \(trimmedURL)")
+                        }
+                    }
+
+                    if !login.username.isEmpty {
+                        HStack {
+                            Text(login.username)
+                                .font(.body)
+                                .textSelection(.enabled)
+                            Spacer()
+                            Button {
+                                VaultClipboardHelper.copy(login.username, kind: .plain)
+                                showToast("Username copied")
+                            } label: {
+                                Image(systemName: "doc.on.doc")
+                                    .frame(width: 36, height: 36)
+                            }
+                            .buttonStyle(.borderless)
+                            .tint(KinicDesign.hotPink)
+                            .accessibilityLabel(index == 0 ? "Copy username" : "Copy additional username \(index + 1)")
+                        }
+                    }
+
+                    if !login.password.isEmpty {
+                        HStack {
+                            if isRevealed {
+                                Text(login.password)
                                     .font(.system(.body, design: .monospaced))
                                     .textSelection(.enabled)
                             } else {
-                                Text(String(repeating: "•", count: min(20, max(8, credential.password.count))))
+                                Text(String(repeating: "•", count: min(20, max(8, login.password.count))))
                                     .font(.system(.body, design: .monospaced))
                             }
-                        }
-                        Spacer()
-                        Button {
-                            isPasswordVisible.toggle()
-                        } label: {
-                            Image(systemName: isPasswordVisible ? "eye.slash" : "eye")
-                                .frame(width: 36, height: 36)
-                        }
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel(isPasswordVisible ? "Hide password" : "Show password")
+                            Spacer()
+                            Button {
+                                if index == 0 {
+                                    isPasswordVisible.toggle()
+                                } else if isRevealed {
+                                    revealedAdditionalLoginIndices.remove(index - 1)
+                                } else {
+                                    revealedAdditionalLoginIndices.insert(index - 1)
+                                }
+                            } label: {
+                                Image(systemName: isRevealed ? "eye.slash" : "eye")
+                                    .frame(width: 36, height: 36)
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel(
+                                index == 0
+                                    ? (isRevealed ? "Hide password" : "Show password")
+                                    : (isRevealed ? "Hide additional password \(index + 1)" : "Show additional password \(index + 1)")
+                            )
 
-                        Button {
-                            VaultClipboardHelper.copy(credential.password, kind: .password)
-                            showToast("Password copied · clears in 60s")
-                        } label: {
-                            Image(systemName: "doc.on.doc")
-                                .frame(width: 40, height: 40)
+                            Button {
+                                VaultClipboardHelper.copy(login.password, kind: .password)
+                                showToast("Password copied · clears in 60s")
+                            } label: {
+                                Image(systemName: "doc.on.doc")
+                                    .frame(width: 36, height: 36)
+                            }
+                            .buttonStyle(.borderless)
+                            .tint(KinicDesign.hotPink)
+                            .accessibilityLabel(index == 0 ? "Copy password" : "Copy additional password \(index + 1)")
                         }
-                        .buttonStyle(.borderless)
-                        .tint(KinicDesign.hotPink)
-                        .accessibilityLabel("Copy password")
                     }
                 }
+                .padding(.vertical, 4)
             }
         }
 
-        if !credential.additionalLogins.isEmpty {
-            Section("Additional Logins") {
-                ForEach(Array(credential.additionalLogins.enumerated()), id: \.offset) { index, login in
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("Account \(index + 2)")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                            if !login.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                Text("·")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Text(VaultCredentialCodec.normalizeDomain(login.url) ?? login.url)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                            }
-                        }
-
-                        if !login.username.isEmpty {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Username")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    Text(login.username)
-                                        .font(.body)
-                                        .textSelection(.enabled)
-                                }
-                                Spacer()
-                                Button {
-                                    VaultClipboardHelper.copy(login.username, kind: .plain)
-                                    showToast("Username copied")
-                                } label: {
-                                    Image(systemName: "doc.on.doc")
-                                        .frame(width: 40, height: 40)
-                                }
-                                .buttonStyle(.borderless)
-                                .tint(KinicDesign.hotPink)
-                                .accessibilityLabel("Copy additional username \(index + 2)")
-                            }
-                        }
-
-                        if !login.password.isEmpty {
-                            let isRevealed = revealedAdditionalLoginIndices.contains(index)
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Password")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    if isRevealed {
-                                        Text(login.password)
-                                            .font(.system(.body, design: .monospaced))
-                                    } else {
-                                        Text(String(repeating: "•", count: min(20, max(8, login.password.count))))
-                                            .font(.system(.body, design: .monospaced))
-                                    }
-                                }
-                                Spacer()
-                                Button {
-                                    if isRevealed {
-                                        revealedAdditionalLoginIndices.remove(index)
-                                    } else {
-                                        revealedAdditionalLoginIndices.insert(index)
-                                    }
-                                } label: {
-                                    Image(systemName: isRevealed ? "eye.slash" : "eye")
-                                        .frame(width: 36, height: 36)
-                                }
-                                .buttonStyle(.borderless)
-                                .foregroundStyle(.secondary)
-                                .accessibilityLabel(isRevealed ? "Hide additional password \(index + 2)" : "Show additional password \(index + 2)")
-
-                                Button {
-                                    VaultClipboardHelper.copy(login.password, kind: .password)
-                                    showToast("Password copied · clears in 60s")
-                                } label: {
-                                    Image(systemName: "doc.on.doc")
-                                        .frame(width: 40, height: 40)
-                                }
-                                .buttonStyle(.borderless)
-                                .tint(KinicDesign.hotPink)
-                                .accessibilityLabel("Copy additional password \(index + 2)")
-                            }
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-            }
-        }
-
-        let urls = mergedURLs(credential)
-        if !urls.isEmpty {
-            Section("Websites") {
-                ForEach(urls, id: \.self) { rawURL in
+        let loginURLSet = Set(allLogins.map { $0.url.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+        let extraURLs = mergedURLs(credential).filter { !loginURLSet.contains($0) }
+        if !extraURLs.isEmpty {
+            Section("Additional Websites") {
+                ForEach(extraURLs, id: \.self) { rawURL in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(rawURL)
@@ -336,7 +273,7 @@ struct VaultItemDetailView: View {
                         if let openURL = launchableURL(rawURL) {
                             Link(destination: openURL) {
                                 Image(systemName: "safari")
-                                    .frame(width: 44, height: 44)
+                                    .frame(width: 40, height: 40)
                             }
                             .buttonStyle(.borderless)
                             .tint(KinicDesign.hotPink)
@@ -347,7 +284,7 @@ struct VaultItemDetailView: View {
                             showToast("URL copied")
                         } label: {
                             Image(systemName: "doc.on.doc")
-                                .frame(width: 44, height: 44)
+                                .frame(width: 40, height: 40)
                         }
                         .buttonStyle(.borderless)
                         .foregroundStyle(.secondary)

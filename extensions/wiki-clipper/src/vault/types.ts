@@ -38,6 +38,12 @@ export type LiveTotpView = {
   period: number;
 };
 
+export type DecryptedLoginEntry = {
+  username: string;
+  password: string;
+  URL: string;
+};
+
 export type DecryptedItemView = {
   summary: VaultItemSummary;
   label: string;
@@ -45,6 +51,7 @@ export type DecryptedItemView = {
   password: string;
   url: string;
   urls: string[];
+  additionalLogins?: DecryptedLoginEntry[];
   totpSecret: string;
   totp: LiveTotpView | null;
   notes: string;
@@ -76,6 +83,7 @@ export type SaveCredentialInput = {
   password: string;
   url: string;
   urls?: string[];
+  additionalLogins?: DecryptedLoginEntry[];
   totp?: string;
   notes?: string;
   customFields?: CredentialCustomField[];

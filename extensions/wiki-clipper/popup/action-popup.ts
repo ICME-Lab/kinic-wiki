@@ -6,7 +6,6 @@ import {
   normalizeDomain,
   parseTagsInput
 } from "@kinic/vault-crypto/credential";
-import { generatePassword } from "@kinic/vault-crypto/password";
 import { logoutInternetIdentity } from "../src/vault/auth-client.ts";
 import { isWebOriginFillable } from "../src/vault/form-detector.ts";
 import { RUNTIME_CONFIG } from "../src/vault/runtime-config.ts";
@@ -15,6 +14,7 @@ import { AUTOFILL_ORIGINS } from "../src/vault/autofill-registration.ts";
 import {
   DEFAULT_EXTENSION_SETTINGS,
   type DecryptedItemView,
+  type DecryptedLoginEntry,
   type ItemCategoryFilter,
   type VaultEngineState,
   type VaultExtensionSettings,
@@ -26,7 +26,14 @@ import {
 declare const chrome: any;
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-type PopupTab = "vault" | "generator" | "settings";
+type PopupTab = "vault" | "settings";
+
+type EditableLoginDraft = {
+  url: string;
+  username: string;
+  password: string;
+  revealed: boolean;
+};
 
 let state: VaultEngineState | null = null;
 let settings: VaultExtensionSettings = { ...DEFAULT_EXTENSION_SETTINGS };
@@ -37,7 +44,8 @@ let searchQuery = "";
 let detailItem: DecryptedItemView | null = null;
 let detailLoginTarget: VaultLoginMatch | null = null;
 let editingItem: DecryptedItemView | null = null;
-let detailPasswordVisible = false;
+let editorLogins: EditableLoginDraft[] = [];
+let detailRevealedIndices = new Set<number>();
 let toastTimer: number | null = null;
 let deleteConfirmTimer: number | null = null;
 let deleteConfirmArmed = false;
@@ -82,6 +90,27 @@ function setRootView(mode: "loading" | "signed-out" | "locked" | "unlocked"): vo
   if (lockBtn) lockBtn.hidden = mode !== "unlocked";
 }
 
+const SVG_COPY = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>`;
+const SVG_EYE = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>`;
+const SVG_EYE_OFF = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg>`;
+const SVG_TRASH = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`;
+
+function makeIconButton(
+  svg: string,
+  label: string,
+  onClick: () => void,
+  extraClass = ""
+): HTMLButtonElement {
+  const btn = document.createElement("button");
+  btn.className = extraClass ? `icon-btn ${extraClass}` : "icon-btn";
+  btn.type = "button";
+  btn.setAttribute("aria-label", label);
+  btn.title = label;
+  btn.innerHTML = svg;
+  btn.addEventListener("click", onClick);
+  return btn;
+}
+
 function resetDeleteConfirmation(): void {
   deleteConfirmArmed = false;
   if (deleteConfirmTimer !== null) {
@@ -89,7 +118,11 @@ function resetDeleteConfirmation(): void {
     deleteConfirmTimer = null;
   }
   const btn = document.getElementById("btn-detail-delete");
-  if (btn) btn.textContent = "Delete";
+  if (btn) {
+    btn.classList.remove("armed");
+    btn.setAttribute("aria-label", "Delete");
+    btn.title = "Delete";
+  }
 }
 
 function setVaultSubScreen(screen: "list" | "detail" | "editor"): void {
@@ -108,7 +141,8 @@ function clearSensitiveUiState(): void {
   detailItem = null;
   detailLoginTarget = null;
   editingItem = null;
-  detailPasswordVisible = false;
+  editorLogins = [];
+  detailRevealedIndices = new Set();
 
   const detailContent = document.getElementById("detail-content");
   if (detailContent) detailContent.innerHTML = "";
@@ -116,17 +150,13 @@ function clearSensitiveUiState(): void {
   if (matchesList) matchesList.innerHTML = "";
   const itemsList = document.getElementById("items-list");
   if (itemsList) itemsList.innerHTML = "";
-  const genOutput = document.getElementById("gen-output");
-  if (genOutput) genOutput.textContent = "";
+  const loginsList = document.getElementById("ed-logins-list");
+  if (loginsList) loginsList.innerHTML = "";
 
-  for (const id of ["ed-title", "ed-username", "ed-password", "ed-urls", "ed-tags", "ed-notes"]) {
+  for (const id of ["ed-title", "ed-urls", "ed-tags", "ed-notes"]) {
     const input = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null;
     if (input) input.value = "";
   }
-  const pwInput = document.getElementById("ed-password") as HTMLInputElement | null;
-  if (pwInput) pwInput.type = "password";
-  const togglePwBtn = document.getElementById("btn-ed-toggle-pw");
-  if (togglePwBtn) togglePwBtn.textContent = "Show";
   const favInput = document.getElementById("ed-favorite") as HTMLInputElement | null;
   if (favInput) favInput.checked = false;
   const editorError = document.getElementById("editor-error");
@@ -139,14 +169,13 @@ function clearSensitiveUiState(): void {
 }
 
 function switchMainTab(tab: PopupTab): void {
+  if (tab !== "vault") {
+    resetDeleteConfirmation();
+  }
   el("panel-vault").hidden = tab !== "vault";
-  el("panel-generator").hidden = tab !== "generator";
   el("panel-settings").hidden = tab !== "settings";
   for (const btn of document.querySelectorAll<HTMLButtonElement>(".nav-btn[data-tab]")) {
     btn.classList.toggle("active", btn.dataset.tab === tab);
-  }
-  if (tab === "generator") {
-    refreshGenerator();
   }
 }
 
@@ -381,7 +410,7 @@ async function openDetail(
     if (seq !== detailRequestSeq || !state?.isUnlocked) return;
     detailItem = loaded;
     detailLoginTarget = loginTarget ?? null;
-    detailPasswordVisible = false;
+    detailRevealedIndices = new Set();
     renderDetail();
     setVaultSubScreen("detail");
   } catch (error) {
@@ -396,9 +425,7 @@ function renderDetail(): void {
   if (!item) return;
 
   const canWrite = Boolean(state?.activeVaultCanWrite);
-  const isAdditionalLogin = Boolean(detailLoginTarget && detailLoginTarget.loginIndex > 0);
-  el("btn-detail-edit").hidden =
-    !canWrite || item.summary.kind !== "credential" || isAdditionalLogin;
+  el("btn-detail-edit").hidden = !canWrite || item.summary.kind !== "credential";
   el("btn-detail-delete").hidden = !canWrite;
 
   const container = el("detail-content");
@@ -450,8 +477,80 @@ function renderDetail(): void {
   }
   container.appendChild(headerCard);
 
+  const allLogins: DecryptedLoginEntry[] =
+    item.summary.kind === "credential"
+      ? [
+          { username: item.username, password: item.password, URL: item.url },
+          ...(item.additionalLogins ?? [])
+        ]
+      : [];
+
+  if (detailLoginTarget && detailLoginTarget.loginIndex > 0 && allLogins.length <= detailLoginTarget.loginIndex) {
+    allLogins.push({
+      username: detailLoginTarget.username,
+      password: "",
+      URL: detailLoginTarget.url ?? ""
+    });
+  }
+
+  for (const [index, login] of allLogins.entries()) {
+    const loginCard = document.createElement("div");
+    loginCard.className = "detail-login-card";
+
+    const urlHeader = document.createElement("div");
+    urlHeader.className = "detail-login-url";
+    const trimmedUrl = (login.URL || "").trim();
+    urlHeader.textContent = trimmedUrl || "No URL";
+    urlHeader.title = urlHeader.textContent;
+    loginCard.appendChild(urlHeader);
+
+    const addLoginRow = (valueText: string, actions: HTMLElement[], mono = false) => {
+      const row = document.createElement("div");
+      row.className = "detail-field-row";
+      const val = document.createElement("span");
+      val.className = mono ? "detail-value mono" : "detail-value";
+      val.textContent = valueText;
+      row.appendChild(val);
+      if (actions.length > 0) {
+        const actWrap = document.createElement("div");
+        actWrap.className = "item-actions";
+        actWrap.append(...actions);
+        row.appendChild(actWrap);
+      }
+      loginCard.appendChild(row);
+    };
+
+    if (login.username) {
+      addLoginRow(login.username, [
+        makeIconButton(SVG_COPY, "Copy username", () => void copyText(login.username, "Username"))
+      ]);
+    }
+    if (login.password) {
+      const revealed = detailRevealedIndices.has(index);
+      const toggleBtn = makeIconButton(
+        revealed ? SVG_EYE_OFF : SVG_EYE,
+        revealed ? "Hide password" : "Show password",
+        () => {
+          if (revealed) detailRevealedIndices.delete(index);
+          else detailRevealedIndices.add(index);
+          renderDetail();
+        }
+      );
+      const copyBtn = makeIconButton(SVG_COPY, "Copy password", () =>
+        void copyText(login.password, "Password")
+      );
+      addLoginRow(
+        revealed ? login.password : "•".repeat(Math.min(16, Math.max(8, login.password.length))),
+        [toggleBtn, copyBtn],
+        revealed
+      );
+    }
+    container.appendChild(loginCard);
+  }
+
   const fieldsCard = document.createElement("div");
   fieldsCard.className = "detail-card";
+  let hasExtraFields = false;
 
   const addField = (
     labelText: string,
@@ -459,6 +558,7 @@ function renderDetail(): void {
     actions: HTMLElement[] = [],
     mono = false
   ) => {
+    hasExtraFields = true;
     const field = document.createElement("div");
     field.className = "detail-field";
     const lbl = document.createElement("span");
@@ -480,41 +580,6 @@ function renderDetail(): void {
     fieldsCard.appendChild(field);
   };
 
-  const displayUsername = isAdditionalLogin
-    ? detailLoginTarget?.username ?? ""
-    : item.username;
-
-  if (displayUsername) {
-    const copyBtn = document.createElement("button");
-    copyBtn.className = "chip-btn";
-    copyBtn.type = "button";
-    copyBtn.textContent = "Copy";
-    copyBtn.addEventListener("click", () => void copyText(displayUsername, "Username"));
-    addField("Username", displayUsername, [copyBtn]);
-  }
-
-  if (item.password && !isAdditionalLogin) {
-    const toggleBtn = document.createElement("button");
-    toggleBtn.className = "chip-btn";
-    toggleBtn.type = "button";
-    toggleBtn.textContent = detailPasswordVisible ? "Hide" : "Show";
-    toggleBtn.addEventListener("click", () => {
-      detailPasswordVisible = !detailPasswordVisible;
-      renderDetail();
-    });
-    const copyBtn = document.createElement("button");
-    copyBtn.className = "chip-btn";
-    copyBtn.type = "button";
-    copyBtn.textContent = "Copy";
-    copyBtn.addEventListener("click", () => void copyText(item.password, "Password"));
-    addField(
-      "Password",
-      detailPasswordVisible ? item.password : "•".repeat(Math.min(16, Math.max(8, item.password.length))),
-      [toggleBtn, copyBtn],
-      detailPasswordVisible
-    );
-  }
-
   if (item.urls.length > 1) {
     addField("Websites", item.urls.join("\n"));
   }
@@ -522,11 +587,7 @@ function renderDetail(): void {
     addField("Notes", item.notes);
   }
   for (const custom of item.customFields) {
-    const copyBtn = document.createElement("button");
-    copyBtn.className = "chip-btn";
-    copyBtn.type = "button";
-    copyBtn.textContent = "Copy";
-    copyBtn.addEventListener("click", () =>
+    const copyBtn = makeIconButton(SVG_COPY, `Copy ${custom.label || "Field"}`, () =>
       void copyText(custom.value, custom.label || "Field")
     );
     addField(
@@ -536,7 +597,86 @@ function renderDetail(): void {
     );
   }
 
-  container.appendChild(fieldsCard);
+  if (hasExtraFields) {
+    container.appendChild(fieldsCard);
+  }
+}
+
+function renderEditorLogins(): void {
+  const list = el("ed-logins-list");
+  list.innerHTML = "";
+  const canRemove = editorLogins.length > 1;
+
+  for (const [index, entry] of editorLogins.entries()) {
+    const card = document.createElement("div");
+    card.className = "ed-login-card";
+
+    const head = document.createElement("div");
+    head.className = "ed-login-head";
+    const urlInput = document.createElement("input");
+    urlInput.type = "text";
+    urlInput.placeholder = "URL (https://example.com)";
+    urlInput.setAttribute("aria-label", `Login ${index + 1} URL`);
+    urlInput.value = entry.url;
+    urlInput.addEventListener("input", () => {
+      entry.url = urlInput.value;
+    });
+    head.appendChild(urlInput);
+    if (canRemove) {
+      head.appendChild(
+        makeIconButton(
+          SVG_TRASH,
+          `Remove login ${index + 1}`,
+          () => {
+            editorLogins.splice(index, 1);
+            renderEditorLogins();
+          },
+          "danger"
+        )
+      );
+    }
+    card.appendChild(head);
+
+    const userInput = document.createElement("input");
+    userInput.type = "text";
+    userInput.placeholder = "Username / Email";
+    userInput.setAttribute("aria-label", `Login ${index + 1} Username`);
+    userInput.value = entry.username;
+    userInput.addEventListener("input", () => {
+      entry.username = userInput.value;
+    });
+    card.appendChild(userInput);
+
+    const pwWrap = document.createElement("div");
+    pwWrap.className = "input-with-action";
+    const pwInput = document.createElement("input");
+    pwInput.type = entry.revealed ? "text" : "password";
+    pwInput.autocomplete = "new-password";
+    pwInput.placeholder = "Password";
+    pwInput.setAttribute("aria-label", `Login ${index + 1} Password`);
+    pwInput.value = entry.password;
+    pwInput.addEventListener("input", () => {
+      entry.password = pwInput.value;
+    });
+    const toggleLabel = (revealed: boolean) =>
+      `${revealed ? "Hide" : "Show"} password for login ${index + 1}`;
+    const toggleBtn = makeIconButton(
+      entry.revealed ? SVG_EYE_OFF : SVG_EYE,
+      toggleLabel(entry.revealed),
+      () => {
+        entry.revealed = !entry.revealed;
+        pwInput.type = entry.revealed ? "text" : "password";
+        const label = toggleLabel(entry.revealed);
+        toggleBtn.innerHTML = entry.revealed ? SVG_EYE_OFF : SVG_EYE;
+        toggleBtn.setAttribute("aria-label", label);
+        toggleBtn.title = label;
+      }
+    );
+    pwWrap.append(pwInput, toggleBtn);
+    card.appendChild(pwWrap);
+
+    list.appendChild(card);
+  }
 }
 
 function openEditor(existing: DecryptedItemView | null): void {
@@ -547,14 +687,49 @@ function openEditor(existing: DecryptedItemView | null): void {
   const currentDomain = normalizeDomain(activeTabUrl);
   el<HTMLInputElement>("ed-title").value =
     existing?.label ?? (activeTabTitle && activeTabTitle.length <= 48 ? activeTabTitle : currentDomain ?? "");
-  el<HTMLInputElement>("ed-username").value = existing?.username ?? "";
-  const pwInput = el<HTMLInputElement>("ed-password");
-  pwInput.value = existing?.password ?? "";
-  pwInput.type = "password";
-  el("btn-ed-toggle-pw").textContent = "Show";
-  el<HTMLTextAreaElement>("ed-urls").value = existing
-    ? [...new Set([existing.url, ...existing.urls].filter(Boolean))].join("\n")
-    : isWebOriginFillable(activeTabUrl) ? activeTabUrl : "";
+
+  if (existing) {
+    editorLogins = [
+      {
+        url: existing.url ?? "",
+        username: existing.username ?? "",
+        password: existing.password ?? "",
+        revealed: false
+      },
+      ...(existing.additionalLogins ?? []).map((entry) => ({
+        url: entry.URL ?? "",
+        username: entry.username ?? "",
+        password: entry.password ?? "",
+        revealed: false
+      }))
+    ];
+  } else {
+    editorLogins = [
+      {
+        url: isWebOriginFillable(activeTabUrl) ? activeTabUrl : "",
+        username: "",
+        password: "",
+        revealed: false
+      }
+    ];
+  }
+  renderEditorLogins();
+
+  if (existing) {
+    const loginUrls = new Set(
+      [existing.url, ...(existing.additionalLogins ?? []).map((entry) => entry.URL)]
+        .map((url) => (url ?? "").trim())
+        .filter(Boolean)
+    );
+    const extraUrls = [...new Set(
+      existing.urls
+        .map((url) => url.trim())
+        .filter((url) => url && !loginUrls.has(url))
+    )];
+    el<HTMLTextAreaElement>("ed-urls").value = extraUrls.join("\n");
+  } else {
+    el<HTMLTextAreaElement>("ed-urls").value = "";
+  }
   el<HTMLInputElement>("ed-tags").value = existing?.tags.join(", ") ?? "";
   el<HTMLTextAreaElement>("ed-notes").value = existing?.notes ?? "";
   el<HTMLInputElement>("ed-favorite").checked = Boolean(existing?.favorite);
@@ -569,19 +744,33 @@ async function handleSaveEditor(): Promise<void> {
   saveBtn.disabled = true;
 
   try {
-    const urls = el<HTMLTextAreaElement>("ed-urls").value
+    const primary = editorLogins[0] ?? { url: "", username: "", password: "", revealed: false };
+    const additionalLogins: DecryptedLoginEntry[] = editorLogins
+      .slice(1)
+      .map((entry) => ({
+        username: entry.username,
+        password: entry.password,
+        URL: entry.url.trim()
+      }))
+      .filter((entry) => entry.username || entry.password || entry.URL);
+
+    const textareaUrls = el<HTMLTextAreaElement>("ed-urls").value
       .split(/\r?\n/)
       .map((url) => url.trim())
       .filter(Boolean);
+    const primaryUrl = primary.url.trim();
+    const urls = [...new Set([primaryUrl, ...additionalLogins.map((e) => e.URL), ...textareaUrls].filter(Boolean))];
+
     const saved = await sendSw<VaultItemSummary>({
       type: "save-credential",
       input: {
         objectIdHex: editingItem?.summary.objectIdHex,
         title: el<HTMLInputElement>("ed-title").value,
-        username: el<HTMLInputElement>("ed-username").value,
-        password: el<HTMLInputElement>("ed-password").value,
-        url: urls[0] ?? "",
+        username: primary.username,
+        password: primary.password,
+        url: primaryUrl,
         urls,
+        additionalLogins,
         totp: editingItem?.totpSecret ?? "",
         notes: el<HTMLTextAreaElement>("ed-notes").value,
         customFields: editingItem?.customFields ?? [],
@@ -599,20 +788,6 @@ async function handleSaveEditor(): Promise<void> {
   } finally {
     saveBtn.disabled = false;
   }
-}
-
-function refreshGenerator(): void {
-  const out = el("gen-output");
-  const length = Number(el<HTMLInputElement>("gen-length").value);
-  el("gen-length-val").textContent = String(length);
-  out.textContent = generatePassword({
-    length,
-    uppercase: el<HTMLInputElement>("gen-upper").checked,
-    lowercase: el<HTMLInputElement>("gen-lower").checked,
-    digits: el<HTMLInputElement>("gen-digits").checked,
-    symbols: el<HTMLInputElement>("gen-symbols").checked,
-    excludeAmbiguous: el<HTMLInputElement>("gen-ambiguous").checked
-  });
 }
 
 async function syncUiFromState(): Promise<void> {
@@ -834,7 +1009,7 @@ function wireEvents(): void {
     setVaultSubScreen("list");
   });
   el("btn-detail-edit").addEventListener("click", () => {
-    if (detailItem && !(detailLoginTarget && detailLoginTarget.loginIndex > 0)) {
+    if (detailItem) {
       openEditor(detailItem);
     }
   });
@@ -842,7 +1017,11 @@ function wireEvents(): void {
     if (!detailItem) return;
     if (!deleteConfirmArmed) {
       deleteConfirmArmed = true;
-      el("btn-detail-delete").textContent = "Confirm delete";
+      const deleteBtn = el("btn-detail-delete");
+      deleteBtn.classList.add("armed");
+      deleteBtn.setAttribute("aria-label", "Confirm delete");
+      deleteBtn.title = "Confirm delete";
+      showToast("Click delete again to confirm");
       if (deleteConfirmTimer !== null) window.clearTimeout(deleteConfirmTimer);
       deleteConfirmTimer = window.setTimeout(() => resetDeleteConfirmation(), 4000);
       return;
@@ -868,35 +1047,9 @@ function wireEvents(): void {
     setVaultSubScreen(editingItem && detailItem ? "detail" : "list");
   });
   el("btn-editor-save").addEventListener("click", () => void handleSaveEditor());
-  el("btn-ed-toggle-pw").addEventListener("click", () => {
-    const pw = el<HTMLInputElement>("ed-password");
-    const reveal = pw.type === "password";
-    pw.type = reveal ? "text" : "password";
-    el("btn-ed-toggle-pw").textContent = reveal ? "Hide" : "Show";
-  });
-  el("btn-ed-gen-pw").addEventListener("click", () => {
-    const pw = el<HTMLInputElement>("ed-password");
-    pw.value = generatePassword();
-    pw.type = "text";
-    el("btn-ed-toggle-pw").textContent = "Hide";
-  });
-
-  // Generator controls
-  for (const id of [
-    "gen-length",
-    "gen-upper",
-    "gen-lower",
-    "gen-digits",
-    "gen-symbols",
-    "gen-ambiguous"
-  ]) {
-    el(id).addEventListener("input", refreshGenerator);
-    el(id).addEventListener("change", refreshGenerator);
-  }
-  el("btn-gen-refresh").addEventListener("click", refreshGenerator);
-  el("btn-gen-copy").addEventListener("click", () => {
-    const value = el("gen-output").textContent ?? "";
-    if (value) void copyText(value, "Generated password");
+  el("btn-ed-add-login").addEventListener("click", () => {
+    editorLogins.push({ url: "", username: "", password: "", revealed: false });
+    renderEditorLogins();
   });
   // Settings controls
   el<HTMLSelectElement>("settings-vault-select").addEventListener(

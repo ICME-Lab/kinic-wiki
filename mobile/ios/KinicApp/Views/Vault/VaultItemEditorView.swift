@@ -39,16 +39,34 @@ struct VaultItemEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
+    struct EditableLogin: Identifiable, Equatable {
+        let id: UUID
+        var url: String
+        var username: String
+        var password: String
+        var isPasswordVisible: Bool
+
+        init(
+            id: UUID = UUID(),
+            url: String = "",
+            username: String = "",
+            password: String = "",
+            isPasswordVisible: Bool = false
+        ) {
+            self.id = id
+            self.url = url
+            self.username = username
+            self.password = password
+            self.isPasswordVisible = isPasswordVisible
+        }
+    }
+
     @State private var title: String
-    @State private var username: String
-    @State private var password: String
-    @State private var primaryURL: String
+    @State private var logins: [EditableLogin]
     @State private var extraURLs: [String]
     @State private var notes: String
     @State private var favorite: Bool
 
-    @State private var isPasswordVisible = false
-    @State private var isShowingGenerator = false
     @State private var isSaving = false
     @State private var saveError: String?
     @State private var confirmsDiscard = false
@@ -67,9 +85,7 @@ struct VaultItemEditorView: View {
         self.onSaved = onSaved
 
         let initTitle: String
-        let initUsername: String
-        let initPassword: String
-        let initPrimaryURL: String
+        let initLogins: [EditableLogin]
         let initExtraURLs: [String]
         let initNotes: String
         let initFavorite: Bool
@@ -79,9 +95,7 @@ struct VaultItemEditorView: View {
         switch mode {
         case .create:
             initTitle = ""
-            initUsername = ""
-            initPassword = ""
-            initPrimaryURL = ""
+            initLogins = [EditableLogin()]
             initExtraURLs = []
             initNotes = ""
             initFavorite = false
@@ -92,20 +106,29 @@ struct VaultItemEditorView: View {
             initFavorite = item.summary.favorite
             initTags = item.summary.tags
             if let cred = item.credential {
-                initUsername = cred.username
-                initPassword = cred.password
-                let primary = cred.url.trimmingCharacters(in: .whitespacesAndNewlines)
-                initPrimaryURL = primary
+                let primaryURL = cred.url.trimmingCharacters(in: .whitespacesAndNewlines)
+                var loadedLogins = [
+                    EditableLogin(url: primaryURL, username: cred.username, password: cred.password)
+                ]
+                for extra in cred.additionalLogins {
+                    loadedLogins.append(
+                        EditableLogin(
+                            url: extra.url.trimmingCharacters(in: .whitespacesAndNewlines),
+                            username: extra.username,
+                            password: extra.password
+                        )
+                    )
+                }
+                initLogins = loadedLogins
+                let loginURLs = Set(loadedLogins.map { $0.url }.filter { !$0.isEmpty })
                 initExtraURLs = cred.urls.filter {
                     let t = $0.trimmingCharacters(in: .whitespacesAndNewlines)
-                    return !t.isEmpty && t != primary
+                    return !t.isEmpty && !loginURLs.contains(t)
                 }
                 initNotes = cred.notes
                 initCustomFields = cred.customFields
             } else {
-                initUsername = ""
-                initPassword = ""
-                initPrimaryURL = ""
+                initLogins = [EditableLogin()]
                 initExtraURLs = []
                 initNotes = item.noteText ?? ""
                 initCustomFields = []
@@ -113,9 +136,7 @@ struct VaultItemEditorView: View {
         }
 
         _title = State(initialValue: initTitle)
-        _username = State(initialValue: initUsername)
-        _password = State(initialValue: initPassword)
-        _primaryURL = State(initialValue: initPrimaryURL)
+        _logins = State(initialValue: initLogins)
         _extraURLs = State(initialValue: initExtraURLs)
         _notes = State(initialValue: initNotes)
         _favorite = State(initialValue: initFavorite)
@@ -124,9 +145,7 @@ struct VaultItemEditorView: View {
 
         self.initialFingerprint = Self.fingerprint(
             title: initTitle,
-            username: initUsername,
-            password: initPassword,
-            primaryURL: initPrimaryURL,
+            logins: initLogins,
             extraURLs: initExtraURLs,
             notes: initNotes,
             favorite: initFavorite
@@ -135,22 +154,21 @@ struct VaultItemEditorView: View {
 
     private static func fingerprint(
         title: String,
-        username: String,
-        password: String,
-        primaryURL: String,
+        logins: [EditableLogin],
         extraURLs: [String],
         notes: String,
         favorite: Bool
     ) -> String {
-        return [title, username, password, primaryURL, extraURLs.joined(separator: ","), notes, "\(favorite)"].joined(separator: "\u{1F}")
+        let loginSig = logins
+            .map { [$0.url, $0.username, $0.password].joined(separator: "\u{1E}") }
+            .joined(separator: "\u{1D}")
+        return [title, loginSig, extraURLs.joined(separator: ","), notes, "\(favorite)"].joined(separator: "\u{1F}")
     }
 
     private var hasUnsavedChanges: Bool {
         Self.fingerprint(
             title: title,
-            username: username,
-            password: password,
-            primaryURL: primaryURL,
+            logins: logins,
             extraURLs: extraURLs,
             notes: notes,
             favorite: favorite
@@ -158,7 +176,7 @@ struct VaultItemEditorView: View {
     }
 
     private var extractedDomains: [String] {
-        VaultCredentialCodec.extractDomains([primaryURL] + extraURLs)
+        VaultCredentialCodec.extractDomains(logins.map(\.url) + extraURLs)
     }
 
     static func canSubmit(isUnlocked: Bool, isSaving: Bool, title: String) -> Bool {
@@ -183,28 +201,33 @@ struct VaultItemEditorView: View {
         notes: String,
         customFields: [VaultCustomField],
         favorite: Bool,
-        tags: [String]
+        tags: [String],
+        additionalLogins: [VaultAdditionalLogin]? = nil
     ) -> VaultCredentialRecord {
         let cleanedExtraURLs = extraURLs
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         let trimmedPrimary = primaryURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        let additionalLogins: [VaultAdditionalLogin]
+        let resolvedAdditionalLogins: [VaultAdditionalLogin]
         let preservedTotp: String
         if case .edit(let item) = mode {
-            additionalLogins = item.credential?.additionalLogins ?? []
+            resolvedAdditionalLogins = additionalLogins ?? (item.credential?.additionalLogins ?? [])
             preservedTotp = item.credential?.totp ?? ""
         } else {
-            additionalLogins = []
+            resolvedAdditionalLogins = additionalLogins ?? []
             preservedTotp = ""
         }
+        let allURLs = ([trimmedPrimary] + resolvedAdditionalLogins.map { $0.url.trimmingCharacters(in: .whitespacesAndNewlines) } + cleanedExtraURLs)
+            .filter { !$0.isEmpty }
+        var seen = Set<String>()
+        let uniqueURLs = allURLs.filter { seen.insert($0).inserted }
         return VaultCredentialRecord(
             label: title.trimmingCharacters(in: .whitespacesAndNewlines),
             username: username.trimmingCharacters(in: .whitespacesAndNewlines),
             password: password,
             url: trimmedPrimary,
-            urls: ([trimmedPrimary] + cleanedExtraURLs).filter { !$0.isEmpty },
-            additionalLogins: additionalLogins,
+            urls: uniqueURLs,
+            additionalLogins: resolvedAdditionalLogins,
             totp: preservedTotp,
             notes: notes,
             customFields: customFields,
@@ -290,11 +313,6 @@ struct VaultItemEditorView: View {
                 Button("Keep Editing", role: .cancel) {}
                 Button("Discard", role: .destructive) { dismiss() }
             }
-            .sheet(isPresented: $isShowingGenerator) {
-                VaultPasswordGeneratorSheet { generated in
-                    password = generated
-                }
-            }
         }
         .overlay {
             if scenePhase != .active {
@@ -316,20 +334,38 @@ struct VaultItemEditorView: View {
 
     @ViewBuilder
     private var credentialFormSections: some View {
-        Section("Login") {
-            TextField("Username or email", text: $username)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .textContentType(.username)
+        ForEach($logins) { $login in
+            let canRemove = logins.count > 1
+            Section {
+                HStack {
+                    TextField("https://example.com", text: $login.url)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .textContentType(.URL)
+                    if canRemove {
+                        Button(role: .destructive) {
+                            logins.removeAll { $0.id == login.id }
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Remove login")
+                    }
+                }
 
-            VStack(alignment: .leading, spacing: 8) {
+                TextField("Username or email", text: $login.username)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .textContentType(.username)
+
                 HStack {
                     Group {
-                        if isPasswordVisible {
-                            TextField("Password", text: $password)
+                        if login.isPasswordVisible {
+                            TextField("Password", text: $login.password)
                                 .font(.system(.body, design: .monospaced))
                         } else {
-                            SecureField("Password", text: $password)
+                            SecureField("Password", text: $login.password)
                                 .font(.system(.body, design: .monospaced))
                         }
                     }
@@ -337,41 +373,26 @@ struct VaultItemEditorView: View {
                     .autocorrectionDisabled()
 
                     Button {
-                        isPasswordVisible.toggle()
+                        login.isPasswordVisible.toggle()
                     } label: {
-                        Image(systemName: isPasswordVisible ? "eye.slash" : "eye")
+                        Image(systemName: login.isPasswordVisible ? "eye.slash" : "eye")
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.borderless)
-                    .accessibilityLabel(isPasswordVisible ? "Hide password" : "Show password")
-                }
-
-                HStack {
-                    Spacer()
-                    Button {
-                        isShowingGenerator = true
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "wand.and.stars")
-                            Text("Generate")
-                        }
-                        .font(.caption.weight(.semibold))
-                    }
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.small)
-                    .tint(KinicDesign.hotPink)
+                    .accessibilityLabel(login.isPasswordVisible ? "Hide password" : "Show password")
                 }
             }
         }
 
         Section {
-            TextField("https://example.com", text: $primaryURL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-                .textContentType(.URL)
+            Button {
+                logins.append(EditableLogin())
+            } label: {
+                Label("Add Login", systemImage: "plus.circle")
+            }
+        }
 
+        Section {
             ForEach(extraURLs.indices, id: \.self) { index in
                 HStack {
                     TextField("Additional URL", text: $extraURLs[index])
@@ -392,10 +413,10 @@ struct VaultItemEditorView: View {
             Button {
                 extraURLs.append("")
             } label: {
-                Label("Add Website", systemImage: "plus.circle")
+                Label("Add Additional URL", systemImage: "plus.circle")
             }
         } header: {
-            Text("Websites")
+            Text("Additional Websites")
         } footer: {
             if !extractedDomains.isEmpty {
                 Text("AutoFill domains: " + extractedDomains.joined(separator: ", "))
@@ -430,17 +451,26 @@ struct VaultItemEditorView: View {
             let savedID: String
             switch mode.kind {
             case .credential:
+                let primary = logins.first ?? EditableLogin()
+                let additional = logins.dropFirst().map {
+                    VaultAdditionalLogin(
+                        username: $0.username.trimmingCharacters(in: .whitespacesAndNewlines),
+                        password: $0.password,
+                        url: $0.url.trimmingCharacters(in: .whitespacesAndNewlines)
+                    )
+                }.filter { !$0.username.isEmpty || !$0.password.isEmpty || !$0.url.isEmpty }
                 let record = Self.makeCredentialRecord(
                     mode: mode,
                     title: title,
-                    username: username,
-                    password: password,
-                    primaryURL: primaryURL,
+                    username: primary.username,
+                    password: primary.password,
+                    primaryURL: primary.url,
                     extraURLs: extraURLs,
                     notes: notes,
                     customFields: preservedCustomFields,
                     favorite: favorite,
-                    tags: preservedTags
+                    tags: preservedTags,
+                    additionalLogins: additional
                 )
                 savedID = try await model.saveCredential(
                     existing: mode.existingSummary,
