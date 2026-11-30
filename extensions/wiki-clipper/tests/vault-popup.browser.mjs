@@ -32,6 +32,13 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
         <form>
           <label>Username <input name="username" autocomplete="username"></label>
           <label>Password <input name="password" type="password" autocomplete="current-password"></label>
+          <label>Verification code <input name="otp" autocomplete="one-time-code" value="existing-code"></label>
+        </form>
+        <form>
+          <label>Masked verification code <input type="password" autocomplete="one-time-code"></label>
+        </form>
+        <form>
+          <label>OTP passcode <input type="password" name="otp"></label>
         </form>
       ` });
     });
@@ -51,7 +58,7 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
         assert.equal(url, loginUrl);
         const account = accounts[target.loginIndex];
         assert.ok(account);
-        return { ok: true, result: { ...account, totp: null } };
+        return { ok: true, result: { ...account, totp: { code: "123456" } } };
       },
       hasExistingOffscreen: async () => true,
       storage: {
@@ -65,14 +72,21 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
       notifyPopups: async (message) => {
         autoLockNotifications.push(message);
       },
-      sendToTab: (_tabId, message) => form.evaluate(async (payload) => {
-        const { handleContentFillMessage } = await import("/content.js");
-        return handleContentFillMessage(payload);
-      }, message),
+      sendToTab: (_tabId, message) => {
+        assert.ok(!("totp" in message));
+        return form.evaluate(async (payload) => {
+          const { handleContentFillMessage } = await import("/content.js");
+          return handleContentFillMessage({ ...payload, totp: "123456" });
+        }, message);
+      },
     });
 
     const page = await browser.newPage();
-    await page.exposeFunction("fillTestLogin", (message) => handleMessage(message, { id: "kinic-test" }));
+    await page.exposeFunction("fillTestLogin", async (message) => {
+      const response = await handleMessage(message, { id: "kinic-test" });
+      assert.deepEqual(response.result, { filled: true });
+      return response;
+    });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     // Keep the real HTML and popup code, replacing the Chrome messaging boundary.
@@ -92,7 +106,7 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
     await page.addInitScript(() => {
       const item = {
         objectIdHex: "abcd", vaultIdHex: "cafe", title: "Test login", username: "primary",
-        revision: "2", kind: "credential", domains: ["example.com"], hasTotp: true,
+        revision: "2", kind: "credential", domains: ["example.com"],
         favorite: false, tags: [], updatedAtMs: 0,
       };
       const vault = { idHex: "cafe", name: "Test Vault", isOwned: true, role: "Owner", canWrite: true };
@@ -100,6 +114,10 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
       let unlocked = true;
       window.testMessages = [];
       window.testCreatedTabs = [];
+      window.testClipboardWrites = [];
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: async (value) => window.testClipboardWrites.push(value) },
+      });
       window.emitRuntimeMessage = (message) => {
         if (message?.type === "vault-locked") unlocked = false;
         for (const listener of messageListeners) listener(message);
@@ -133,8 +151,10 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
                   domain: "example.com", items: [item],
                   matches: [{ ...item, loginIndex: 0 }, { ...item, username: "secondary", loginIndex: 1 }],
                 } };
-              case "fill-active-tab":
-                return window.fillTestLogin(message);
+              case "fill-active-tab": {
+                const response = await window.fillTestLogin(message);
+                return { ...response, result: { ...response.result, totp: { code: "123456" } } };
+              }
               case "save-credential":
                 return { ok: true, result: item };
               case "read-item":
@@ -142,9 +162,8 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
                   summary: item, label: item.title, username: item.username, password: "primary-password",
                   url: "https://example.com/login", urls: ["https://example.com/login", "https://extra.test"],
                   additionalLogins: [{ username: "secondary", password: "secondary-password", URL: "" }],
-                  totpSecret: "JBSWY3DPEHPK3PXP",
-                  totp: null, notes: "", customFields: [{ label: "PIN", value: "1234", hidden: true }],
-                  favorite: false, tags: ["work"], rawText: "",
+                  notes: "", customFields: [{ label: "PIN", value: "1234", hidden: true }],
+                  favorite: false, tags: ["work"],
                 } };
               default:
                 return { ok: false, error: message.type };
@@ -163,7 +182,29 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
       await suggestions.filter({ hasText: username }).getByRole("button", { name: "Fill", exact: true }).click();
       await expect(form.getByLabel("Username")).toHaveValue(username);
       await expect(form.getByLabel("Password")).toHaveValue(password);
+      await expect(form.getByLabel("Verification code", { exact: true })).toHaveValue("existing-code");
+      await expect(page.locator("#toast")).toHaveText("Login filled");
     }
+    assert.deepEqual(await page.evaluate(() => window.testClipboardWrites), []);
+    await form.getByLabel("Masked verification code").focus();
+    assert.deepEqual(await form.evaluate(async () => {
+      const { handleContentFillMessage } = await import("/content.js");
+      return handleContentFillMessage({
+        type: "fill-credentials", expectedOrigin: location.origin,
+        username: "unused", password: "unused", totp: "123456",
+      }).result;
+    }), { filledUsername: false, filledPassword: false });
+    await expect(form.getByLabel("Masked verification code")).toHaveValue("");
+    await form.getByLabel("OTP passcode").focus();
+    assert.deepEqual(await form.evaluate(async () => {
+      const { handleContentFillMessage } = await import("/content.js");
+      return handleContentFillMessage({
+        type: "fill-credentials", expectedOrigin: location.origin,
+        username: "unused", password: "unused", totp: "123456",
+      }).result;
+    }), { filledUsername: false, filledPassword: false });
+    await expect(form.getByLabel("OTP passcode")).toHaveValue("");
+    await form.getByLabel("Username").focus();
     assert.deepEqual(await page.evaluate(() => window.testMessages
       .filter(({ type }) => type === "fill-active-tab")
       .map(({ loginIndex, revision, expectedOrigin, objectIdHex }) => ({ loginIndex, revision, expectedOrigin, objectIdHex }))), [
@@ -205,10 +246,13 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
     const saved = await page.evaluate(() => window.testMessages.filter(({ type }) => type === "save-credential").at(-1).input);
     assert.equal(saved.url, "https://example.com/login");
     assert.deepEqual(saved.urls, ["https://example.com/login", "https://other.example/login"]);
+    assert.ok(!("totp" in saved));
 
-    // Detail view is open after save; verify multi-login editing preserves focus, drops deleted primary URL, and keeps legacy fields.
+    // Detail view is open after save; verify multi-login editing preserves focus, hides legacy tags/customFields UI, drops deleted primary URL, and keeps legacy fields.
     await expect(page.locator("#btn-detail-edit")).toBeVisible();
+    await expect(page.locator("#detail-content")).not.toContainText("PIN");
     await page.locator("#btn-detail-edit").click();
+    await expect(page.locator("#ed-tags")).toHaveCount(0);
     await expect(websites).toHaveValue("https://extra.test");
     const toggleBtn = page.getByRole("button", { name: "Show password for login 1" });
     await toggleBtn.focus();
@@ -223,7 +267,7 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
     assert.equal(afterRemovePrimary.url, "");
     assert.deepEqual(afterRemovePrimary.urls, ["https://extra.test"]);
     assert.deepEqual(afterRemovePrimary.additionalLogins, []);
-    assert.equal(afterRemovePrimary.totp, "JBSWY3DPEHPK3PXP");
+    assert.ok(!("totp" in afterRemovePrimary));
     assert.deepEqual(afterRemovePrimary.customFields, [{ label: "PIN", value: "1234", hidden: true }]);
     assert.deepEqual(afterRemovePrimary.tags, ["work"]);
 
@@ -238,7 +282,7 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
     assert.equal(afterRemoveSecondary.url, "https://example.com/login");
     assert.deepEqual(afterRemoveSecondary.urls, ["https://example.com/login", "https://extra.test"]);
     assert.deepEqual(afterRemoveSecondary.additionalLogins, []);
-    assert.equal(afterRemoveSecondary.totp, "JBSWY3DPEHPK3PXP");
+    assert.ok(!("totp" in afterRemoveSecondary));
     assert.deepEqual(afterRemoveSecondary.customFields, [{ label: "PIN", value: "1234", hidden: true }]);
     assert.deepEqual(afterRemoveSecondary.tags, ["work"]);
 

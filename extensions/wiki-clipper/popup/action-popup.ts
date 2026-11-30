@@ -1,15 +1,13 @@
 // Where: extensions/vault-autofill/popup/popup.ts
-// What: Interactive popup UI for Kinic Vault Chrome extension (auth, autofill, live TOTP, CRUD, generator, settings).
+// What: Interactive popup UI for Kinic Vault Chrome extension (auth, autofill, CRUD, generator, settings).
 // Why: Run Internet Identity login directly from user click activation and keep secrets out of persistent storage.
 import {
   matchesDomain,
-  normalizeDomain,
-  parseTagsInput
+  normalizeDomain
 } from "@kinic/vault-crypto/credential";
 import { logoutInternetIdentity } from "../src/vault/auth-client.ts";
 import { isWebOriginFillable } from "../src/vault/form-detector.ts";
 import { RUNTIME_CONFIG } from "../src/vault/runtime-config.ts";
-import { resolveFillToastMessage, type FillActiveTabResult } from "./fill-feedback.ts";
 import { AUTOFILL_ORIGINS } from "../src/vault/autofill-registration.ts";
 import {
   DEFAULT_EXTENSION_SETTINGS,
@@ -153,7 +151,7 @@ function clearSensitiveUiState(): void {
   const loginsList = document.getElementById("ed-logins-list");
   if (loginsList) loginsList.innerHTML = "";
 
-  for (const id of ["ed-title", "ed-urls", "ed-tags", "ed-notes"]) {
+  for (const id of ["ed-title", "ed-urls", "ed-notes"]) {
     const input = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null;
     if (input) input.value = "";
   }
@@ -365,7 +363,7 @@ async function handleFillItem(
   { allowCrossDomain = false, login }: { allowCrossDomain?: boolean; login?: VaultLoginMatch } = {}
 ): Promise<void> {
   try {
-    const result = await sendSw<FillActiveTabResult>({
+    await sendSw({
       type: "fill-active-tab",
       objectIdHex,
       expectedOrigin,
@@ -373,8 +371,7 @@ async function handleFillItem(
       revision: login?.revision,
       loginIndex: login?.loginIndex
     });
-    const toastMessage = await resolveFillToastMessage(result);
-    showToast(toastMessage);
+    showToast("Login filled");
     window.setTimeout(() => window.close(), 650);
   } catch (error) {
     showToast(error instanceof Error ? error.message : "Autofill failed");
@@ -586,16 +583,6 @@ function renderDetail(): void {
   if (item.notes) {
     addField("Notes", item.notes);
   }
-  for (const custom of item.customFields) {
-    const copyBtn = makeIconButton(SVG_COPY, `Copy ${custom.label || "Field"}`, () =>
-      void copyText(custom.value, custom.label || "Field")
-    );
-    addField(
-      custom.label || "Field",
-      custom.hidden ? "••••••••" : custom.value,
-      [copyBtn]
-    );
-  }
 
   if (hasExtraFields) {
     container.appendChild(fieldsCard);
@@ -687,7 +674,6 @@ function openEditor(existing: DecryptedItemView | null): void {
   const currentDomain = normalizeDomain(activeTabUrl);
   el<HTMLInputElement>("ed-title").value =
     existing?.label ?? (activeTabTitle && activeTabTitle.length <= 48 ? activeTabTitle : currentDomain ?? "");
-
   if (existing) {
     editorLogins = [
       {
@@ -730,7 +716,6 @@ function openEditor(existing: DecryptedItemView | null): void {
   } else {
     el<HTMLTextAreaElement>("ed-urls").value = "";
   }
-  el<HTMLInputElement>("ed-tags").value = existing?.tags.join(", ") ?? "";
   el<HTMLTextAreaElement>("ed-notes").value = existing?.notes ?? "";
   el<HTMLInputElement>("ed-favorite").checked = Boolean(existing?.favorite);
 
@@ -771,11 +756,10 @@ async function handleSaveEditor(): Promise<void> {
         url: primaryUrl,
         urls,
         additionalLogins,
-        totp: editingItem?.totpSecret ?? "",
         notes: el<HTMLTextAreaElement>("ed-notes").value,
         customFields: editingItem?.customFields ?? [],
         favorite: el<HTMLInputElement>("ed-favorite").checked,
-        tags: parseTagsInput(el<HTMLInputElement>("ed-tags").value)
+        tags: editingItem?.tags ?? []
       }
     });
     showToast(editingItem ? "Login updated" : "Login saved");
