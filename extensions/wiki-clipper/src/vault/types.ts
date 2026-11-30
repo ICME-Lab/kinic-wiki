@@ -30,6 +30,12 @@ export type VaultLoginTarget = Pick<VaultItemSummary, "objectIdHex" | "revision"
 
 export type VaultLoginMatch = VaultItemSummary & VaultLoginTarget;
 
+export type DecryptedLoginEntry = {
+  username: string;
+  password: string;
+  URL: string;
+};
+
 export type DecryptedItemView = {
   summary: VaultItemSummary;
   label: string;
@@ -37,6 +43,7 @@ export type DecryptedItemView = {
   password: string;
   url: string;
   urls: string[];
+  additionalLogins?: DecryptedLoginEntry[];
   notes: string;
   customFields: CredentialCustomField[];
   favorite: boolean;
@@ -65,6 +72,7 @@ export type SaveCredentialInput = {
   password: string;
   url: string;
   urls?: string[];
+  additionalLogins?: DecryptedLoginEntry[];
   notes?: string;
   customFields?: CredentialCustomField[];
   favorite?: boolean;

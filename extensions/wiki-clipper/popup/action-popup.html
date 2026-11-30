@@ -132,10 +132,16 @@
             <!-- Detail screen -->
             <div id="vault-detail-screen" class="screen" hidden>
               <div class="subbar">
-                <button id="btn-detail-back" class="btn ghost compact" type="button">← Back</button>
+                <button id="btn-detail-back" class="icon-btn" type="button" aria-label="Back" title="Back">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+                </button>
                 <div class="subbar-actions">
-                  <button id="btn-detail-edit" class="btn secondary compact" type="button">Edit</button>
-                  <button id="btn-detail-delete" class="btn danger compact" type="button">Delete</button>
+                  <button id="btn-detail-edit" class="icon-btn" type="button" aria-label="Edit" title="Edit">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+                  </button>
+                  <button id="btn-detail-delete" class="icon-btn danger" type="button" aria-label="Delete" title="Delete">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                  </button>
                 </div>
               </div>
               <div id="detail-content" class="scroll-body detail-body"></div>
@@ -153,26 +159,18 @@
                   <label for="ed-title">Title</label>
                   <input id="ed-title" type="text" required placeholder="e.g. GitHub" />
                 </div>
-                <div class="field">
-                  <label for="ed-username">Username / Email</label>
-                  <input id="ed-username" type="text" placeholder="you@example.com" />
-                </div>
-                <div class="field">
-                  <label for="ed-password">Password</label>
-                  <div class="input-with-action">
-                    <input id="ed-password" type="password" autocomplete="new-password" />
-                    <button id="btn-ed-toggle-pw" class="btn secondary compact" type="button">Show</button>
-                    <button id="btn-ed-gen-pw" class="btn secondary compact" type="button">Gen</button>
-                  </div>
+                <div id="ed-logins-list" class="ed-logins-list"></div>
+                <div class="ed-inline-actions">
+                  <button id="btn-ed-add-login" class="btn ghost compact" type="button">+ Add login</button>
+                  <label class="checkbox-row compact-check">
+                    <input id="ed-favorite" type="checkbox" />
+                    <span>Favorite</span>
+                  </label>
                 </div>
                 <div class="field">
                   <label for="ed-urls">Website URLs (one per line)</label>
                   <textarea id="ed-urls" rows="2" placeholder="https://github.com"></textarea>
                 </div>
-                <label class="checkbox-row">
-                  <input id="ed-favorite" type="checkbox" />
-                  <span>Mark as favorite</span>
-                </label>
                 <div class="field">
                   <label for="ed-notes">Notes</label>
                   <textarea id="ed-notes" rows="3" placeholder="Optional notes…"></textarea>
@@ -182,33 +180,7 @@
             </div>
           </main>
 
-          <!-- Panel 2: Password Generator -->
-          <main id="panel-generator" class="panel" hidden>
-            <div class="scroll-body generator-body">
-              <div class="gen-output-card">
-                <code id="gen-output" class="gen-output"></code>
-                <div class="gen-actions">
-                  <button id="btn-gen-refresh" class="btn secondary compact" type="button">Regenerate</button>
-                  <button id="btn-gen-copy" class="btn primary compact" type="button">Copy</button>
-                </div>
-              </div>
-
-              <div id="gen-password-opts" class="gen-opts">
-                <div class="range-row">
-                  <label for="gen-length">Length</label>
-                  <strong id="gen-length-val">20</strong>
-                </div>
-                <input id="gen-length" type="range" min="8" max="64" value="20" />
-                <label class="checkbox-row"><input id="gen-upper" type="checkbox" checked /><span>Uppercase (A–Z)</span></label>
-                <label class="checkbox-row"><input id="gen-lower" type="checkbox" checked /><span>Lowercase (a–z)</span></label>
-                <label class="checkbox-row"><input id="gen-digits" type="checkbox" checked /><span>Numbers (0–9)</span></label>
-                <label class="checkbox-row"><input id="gen-symbols" type="checkbox" checked /><span>Symbols (!@#$…)</span></label>
-                <label class="checkbox-row"><input id="gen-ambiguous" type="checkbox" /><span>Exclude ambiguous (Il1O0)</span></label>
-              </div>
-            </div>
-          </main>
-
-          <!-- Panel 3: Vault Settings -->
+          <!-- Panel 2: Vault Settings -->
           <main id="panel-settings" class="panel" hidden>
             <div class="scroll-body settings-body">
               <div class="field">
@@ -254,7 +226,6 @@
           <!-- Vault Bottom Navigation -->
           <nav class="bottom-nav" aria-label="Vault navigation">
             <button class="nav-btn active" data-tab="vault" type="button">Vault</button>
-            <button class="nav-btn" data-tab="generator" type="button">Generator</button>
             <button class="nav-btn" data-tab="settings" type="button">Settings</button>
           </nav>
         </div>

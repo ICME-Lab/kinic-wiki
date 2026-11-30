@@ -850,7 +850,7 @@ body {
 /* Bottom Navigation */
 .bottom-nav {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   border-top: 1px solid var(--kinic-line);
   background: var(--kinic-white);
   padding: 6px 8px;
@@ -900,4 +900,78 @@ body {
   font-weight: 600;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
   z-index: 20;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--kinic-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: var(--kinic-surface-2, rgba(0, 0, 0, 0.05));
+  color: var(--kinic-ink);
+}
+
+.icon-btn.danger:hover:not(:disabled),
+.icon-btn.danger.armed {
+  color: var(--kinic-error);
+  background: rgba(220, 38, 38, 0.1);
+}
+
+.ed-logins-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ed-login-card,
+.detail-login-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--kinic-border, rgba(0, 0, 0, 0.1));
+  border-radius: 10px;
+  background: var(--kinic-surface, #fff);
+}
+
+.ed-login-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ed-login-head input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ed-inline-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.compact-check {
+  margin: 0;
+}
+
+.detail-login-url {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--kinic-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

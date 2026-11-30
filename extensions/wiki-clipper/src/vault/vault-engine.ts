@@ -70,7 +70,8 @@ type DecryptedItem = { summary: VaultItemSummary; rawText: string };
 function serializeUpdatedCredential(
   record: CredentialRecord,
   previousText?: string,
-  updatedAdditionalLogin?: { index: number; username: string; password: string }
+  updatedAdditionalLogin?: { index: number; username: string; password: string },
+  replaceAdditionalLogins = false
 ): string {
   const serialized = serializeCredential(record);
   if (previousText === undefined) return serialized;
@@ -112,7 +113,10 @@ function serializeUpdatedCredential(
 
   const updated = JSON.parse(serialized) as Record<string, unknown>;
   const merged: Record<string, unknown> = { ...previous };
-  for (const key of ["label", "username", "password", "URL", "urls", "notes", "favorite"] as const) {
+  const editableKeys = replaceAdditionalLogins
+    ? (["label", "username", "password", "URL", "urls", "additionalLogins", "notes", "favorite"] as const)
+    : (["label", "username", "password", "URL", "urls", "notes", "favorite"] as const);
+  for (const key of editableKeys) {
     if (key in updated) {
       merged[key] = updated[key];
     } else {
@@ -735,6 +739,7 @@ export class VaultEngine {
       password: record.password,
       url: record.URL,
       urls: record.urls,
+      additionalLogins: record.additionalLogins ?? [],
       notes: record.notes,
       customFields: record.customFields,
       favorite: record.favorite,
@@ -782,7 +787,7 @@ export class VaultEngine {
       urls: input.urls ?? (input.url.trim() ? [input.url.trim()] : []),
       totp: existingRecord?.totp ?? "",
       notes: input.notes ?? "",
-      additionalLogins: existingRecord?.additionalLogins,
+      additionalLogins: input.additionalLogins ?? existingRecord?.additionalLogins,
       customFields: input.customFields ?? [],
       favorite: Boolean(input.favorite),
       tags: input.tags ?? []
@@ -809,7 +814,12 @@ export class VaultEngine {
 
     const metadata = buildCredentialMetadata(title, record);
     const plaintext = new TextEncoder().encode(
-      serializeUpdatedCredential(record, existingItem?.rawText, updatedAdditionalLogin)
+      serializeUpdatedCredential(
+        record,
+        existingItem?.rawText,
+        updatedAdditionalLogin,
+        input.additionalLogins !== undefined
+      )
     );
     const revision = await client.save(metadata, plaintext, existing);
     const updatedItem: Item = { revision, metadata };
