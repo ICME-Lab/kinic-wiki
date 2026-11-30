@@ -224,6 +224,7 @@ body {
 
 .vault-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   min-width: 0;
 }
@@ -924,12 +925,16 @@ body {
 /* Credential form */
 .vault-credential {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   max-width: 880px;
+  min-width: 0;
 }
 .vault-credential-logins {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
+  min-width: 0;
 }
 .vault-credential-login {
   display: grid;
@@ -1300,7 +1305,11 @@ body {
     display: none;
   }
   .vault-credential-url {
-    grid-column: 1 / 3;
+    grid-column: 1 / -1;
+  }
+  .vault-credential-remove {
+    grid-column: 3;
+    grid-row: 1;
   }
   .vault-credential-add {
     margin-left: 0;
