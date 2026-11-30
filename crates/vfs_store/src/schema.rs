@@ -48,6 +48,12 @@ pub fn run_fs_migrations_in_tx(tx: &Transaction<'_>) -> Result<(), String> {
     }
 
     apply_pending_migrations(tx)?;
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS fs_nodes_folders_path_idx
+         ON fs_nodes (path)
+         WHERE kind = 'folder';",
+    )
+    .map_err(|error| error.to_string())?;
     validate_current_schema_marker(tx)?;
     validate_current_schema_shape(tx)
 }

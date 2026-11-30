@@ -171,19 +171,27 @@ pub(crate) fn load_ranked_fts_candidates(
     Ok(candidates.into_values().collect())
 }
 
+fn push_path_fts_prefilter(
+    raw: &str,
+    seen: &mut std::collections::HashSet<String>,
+    fts_terms: &mut Vec<String>,
+) {
+    if raw.contains('\0') || raw.chars().count() < 3 {
+        return;
+    }
+    // Any >=3-char prefix of `raw` without NUL is a sound superset prefilter
+    // under FTS5 `trigram case_sensitive 0` for `instr(lower(path), raw) > 0`.
+    let snippet: String = raw.chars().take(FTS_TERM_MAX_CHARS).collect();
+    if seen.insert(snippet.clone()) {
+        fts_terms.push(format!("path : \"{}\"", snippet.replace('"', "\"\"")));
+    }
+}
+
 fn build_path_fts_prefilter(terms: &[String]) -> Option<String> {
     let mut fts_terms = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for term in terms {
-        if term.chars().count() < 3 {
-            continue;
-        }
-        // Any >=3-char prefix of `term` is a sound superset prefilter under
-        // FTS5 `trigram case_sensitive 0` for `instr(lower(path), term) > 0`.
-        let prefix: String = term.chars().take(FTS_TERM_MAX_CHARS).collect();
-        if seen.insert(prefix.clone()) {
-            fts_terms.push(format!("path : \"{}\"", prefix.replace('"', "\"\"")));
-        }
+        push_path_fts_prefilter(term, &mut seen, &mut fts_terms);
     }
     (!fts_terms.is_empty()).then(|| fts_terms.join(" "))
 }
@@ -194,43 +202,66 @@ pub(crate) fn build_path_candidates_query(
     limit: i64,
 ) -> (String, Vec<crate::sqlite::types::Value>) {
     let mut values = vec![crate::sqlite::types::Value::from(terms[0].clone())];
-    let mut sql = if let Some(fts_query) = build_path_fts_prefilter(terms) {
-        values.push(crate::sqlite::types::Value::from(fts_query));
-        String::from(
-            "SELECT fs_nodes.id,
-                    fs_nodes.path,
-                    fs_nodes.kind,
-                    instr(lower(fs_nodes.path), ?1) AS first_match_position,
-                    length(fs_nodes.path) AS path_length
-             FROM fs_nodes_fts
-             JOIN fs_nodes ON fs_nodes.id = fs_nodes_fts.rowid
-             WHERE fs_nodes_fts MATCH ?2",
+    let fts_query = build_path_fts_prefilter(terms);
+    if let Some(ref query) = fts_query {
+        values.push(crate::sqlite::types::Value::from(query.clone()));
+    }
+    let mut term_predicates = String::new();
+    for term in terms {
+        let index = values.len() + 1;
+        term_predicates.push_str(&format!(" AND instr(lower(fs_nodes.path), ?{index}) > 0"));
+        values.push(crate::sqlite::types::Value::from(term.clone()));
+    }
+    let scope_sql = if let Some(prefix) = non_root_prefix(prefix) {
+        let (sql, scope_values) =
+            prefix_filter_sql_for_column("fs_nodes.path", prefix, values.len() + 1);
+        values.extend(scope_values);
+        sql
+    } else {
+        String::new()
+    };
+    let sql = if fts_query.is_some() {
+        // Regular folders created via mkdir_node / write_node(Folder) / initial schema
+        // live only in fs_nodes (not fs_nodes_fts) so they do not skew BM25 scores.
+        // Union non-folder FTS hits with folder rows so path search preserves exact
+        // parity with the full-scan query while avoiding scanning file/source rows.
+        format!(
+            "SELECT id, path, kind, first_match_position, path_length
+             FROM (
+                 SELECT fs_nodes.id AS id,
+                        fs_nodes.path AS path,
+                        fs_nodes.kind AS kind,
+                        instr(lower(fs_nodes.path), ?1) AS first_match_position,
+                        length(fs_nodes.path) AS path_length
+                 FROM fs_nodes_fts
+                 JOIN fs_nodes ON fs_nodes.id = fs_nodes_fts.rowid
+                 WHERE fs_nodes_fts MATCH ?2
+                   AND fs_nodes.kind != 'folder'{term_predicates}{scope_sql}
+                 UNION ALL
+                 SELECT fs_nodes.id AS id,
+                        fs_nodes.path AS path,
+                        fs_nodes.kind AS kind,
+                        instr(lower(fs_nodes.path), ?1) AS first_match_position,
+                        length(fs_nodes.path) AS path_length
+                 FROM fs_nodes
+                 WHERE fs_nodes.kind = 'folder'{term_predicates}{scope_sql}
+             )
+             ORDER BY first_match_position ASC, path_length ASC, path ASC
+             LIMIT {limit}"
         )
     } else {
-        String::from(
+        format!(
             "SELECT fs_nodes.id,
                     fs_nodes.path,
                     fs_nodes.kind,
                     instr(lower(fs_nodes.path), ?1) AS first_match_position,
                     length(fs_nodes.path) AS path_length
              FROM fs_nodes
-             WHERE 1 = 1",
+             WHERE 1 = 1{term_predicates}{scope_sql}
+             ORDER BY first_match_position ASC, path_length ASC, fs_nodes.path ASC
+             LIMIT {limit}"
         )
     };
-    for term in terms {
-        let index = values.len() + 1;
-        sql.push_str(&format!(" AND instr(lower(fs_nodes.path), ?{index}) > 0"));
-        values.push(crate::sqlite::types::Value::from(term.clone()));
-    }
-    if let Some(prefix) = non_root_prefix(prefix) {
-        let (scope_sql, scope_values) =
-            prefix_filter_sql_for_column("fs_nodes.path", prefix, values.len() + 1);
-        sql.push_str(&scope_sql);
-        values.extend(scope_values);
-    }
-    sql.push_str(&format!(
-        " ORDER BY first_match_position ASC, path_length ASC, fs_nodes.path ASC LIMIT {limit}"
-    ));
     (sql, values)
 }
 
@@ -958,7 +989,84 @@ mod tests {
         use super::super::*;
         use proptest::prelude::*;
         use tempfile::tempdir;
-        use vfs_types::WriteNodeRequest;
+        use vfs_types::{
+            MkdirNodeRequest, SearchNodePathsRequest, SearchNodesRequest, WriteNodeRequest,
+        };
+
+        #[test]
+        fn path_search_returns_folders_and_handles_nul_terms_without_error() {
+            let dir = tempdir().unwrap();
+            let store = crate::FsStore::new(dir.path().join("wiki.sqlite3"));
+            store.run_fs_migrations().unwrap();
+            store
+                .mkdir_node(
+                    MkdirNodeRequest {
+                        database_id: "default".into(),
+                        path: "/Knowledge/Example".into(),
+                    },
+                    2,
+                )
+                .unwrap();
+            store
+                .write_node(
+                    WriteNodeRequest {
+                        database_id: "default".into(),
+                        path: "/Knowledge/Example/note.md".into(),
+                        kind: NodeKind::File,
+                        content: "body".into(),
+                        metadata_json: "{}".into(),
+                        expected_etag: None,
+                    },
+                    3,
+                )
+                .unwrap();
+
+            // Both search_node_paths and search_nodes must return the folder AND the file.
+            let path_hits = store
+                .search_node_paths(SearchNodePathsRequest {
+                    database_id: "default".into(),
+                    query_text: "example".into(),
+                    prefix: None,
+                    top_k: 10,
+                    preview_mode: None,
+                })
+                .unwrap();
+            let paths: Vec<&str> = path_hits.iter().map(|h| h.path.as_str()).collect();
+            assert_eq!(
+                paths,
+                vec!["/Knowledge/Example", "/Knowledge/Example/note.md"]
+            );
+
+            let search_hits = store
+                .search_nodes(SearchNodesRequest {
+                    database_id: "default".into(),
+                    query_text: "example".into(),
+                    prefix: None,
+                    top_k: 10,
+                    preview_mode: Some(SearchPreviewMode::None),
+                })
+                .unwrap();
+            let search_paths: Vec<&str> = search_hits.iter().map(|h| h.path.as_str()).collect();
+            assert!(search_paths.contains(&"/Knowledge/Example"));
+            assert!(search_paths.contains(&"/Knowledge/Example/note.md"));
+
+            // NUL-containing terms must return empty results rather than an FTS5 syntax error.
+            let nul_path_hits = store
+                .search_node_paths(SearchNodePathsRequest {
+                    database_id: "default".into(),
+                    query_text: "ab\0c".into(),
+                    prefix: None,
+                    top_k: 10,
+                    preview_mode: None,
+                })
+                .unwrap();
+            assert!(nul_path_hits.is_empty());
+
+            let nul_conn = rusqlite::Connection::open(dir.path().join("wiki.sqlite3")).unwrap();
+            let nul_candidates =
+                load_path_candidates(&nul_conn, &["ab\0c".to_string()], None, 10).unwrap();
+            assert!(nul_candidates.is_empty());
+        }
 
         fn full_scan_path_candidates_reference(
             conn: &Connection,
@@ -1007,7 +1115,7 @@ mod tests {
         }
 
         proptest! {
-            #![proptest_config(ProptestConfig::with_cases(48))]
+            #![proptest_config(ProptestConfig::with_cases(64))]
 
             #[test]
             fn fts_path_prefilter_matches_full_scan_reference_exactly(
@@ -1015,51 +1123,67 @@ mod tests {
                     prop_oneof![
                         Just("alpha".to_string()),
                         Just("Beta".to_string()),
+                        Just("example".to_string()),
+                        Just("knowledge".to_string()),
+                        Just("sub".to_string()),
                         Just("node".to_string()),
                         Just("ai".to_string()),
                         Just("日本語".to_string()),
                         Just("doc\"q".to_string()),
                         Just("01".to_string()),
+                        Just("ab\0c".to_string()),
+                        Just(format!("{}-tail-a", "longsegment".repeat(7))),
+                        Just(format!("{}-tail-b", "longsegment".repeat(7))),
                         Just("missing-term".to_string()),
                     ],
                     1..=3,
                 ),
                 use_prefix in any::<bool>(),
-                top_k in 1i64..=10,
+                top_k in 1i64..=3,
             ) {
                 let dir = tempdir().unwrap();
                 let store = crate::FsStore::new(dir.path().join("wiki.sqlite3"));
                 store.run_fs_migrations().unwrap();
-                for folder in ["/Knowledge", "/Knowledge/Sub", "/Knowledge/Sub/Deep"] {
+                for folder in [
+                    "/Knowledge/Sub",
+                    "/Knowledge/Sub/Example",
+                    "/Knowledge/Sub/Example/Deep",
+                    "/Sources/Example",
+                ] {
                     store
-                        .write_node(
-                            WriteNodeRequest {
+                        .mkdir_node(
+                            MkdirNodeRequest {
                                 database_id: "default".into(),
                                 path: folder.into(),
-                                kind: NodeKind::Folder,
-                                content: String::new(),
-                                metadata_json: "{}".into(),
-                                expected_etag: None,
                             },
                             1,
                         )
                         .unwrap();
                 }
-                let sample_paths = [
-                    "/Knowledge/Alpha-01.md",
-                    "/Knowledge/Sub/beta-node-01.md",
-                    "/Knowledge/Sub/Deep/alpha-Beta-ai.md",
-                    "/Knowledge/Sub/日本語ノート.md",
-                    "/Knowledge/doc\"quote-alpha.md",
-                    "/Knowledge/other.md",
+                let long_prefix = "longsegment".repeat(7);
+                let long_a = format!("/Knowledge/Sub/{long_prefix}-tail-a.md");
+                let long_b = format!("/Knowledge/Sub/{long_prefix}-tail-b.md");
+                let sample_files = [
+                    ("/Knowledge/Alpha-01.md", NodeKind::File),
+                    ("/Knowledge/Sub/beta-node-01.md", NodeKind::File),
+                    ("/Knowledge/Sub/beta-node-02.md", NodeKind::File),
+                    ("/Knowledge/Sub/beta-node-03.md", NodeKind::File),
+                    ("/Knowledge/Sub/beta-node-04.md", NodeKind::File),
+                    ("/Knowledge/Sub/beta-node-05.md", NodeKind::File),
+                    ("/Knowledge/Sub/Example/Deep/alpha-Beta-ai.md", NodeKind::File),
+                    ("/Knowledge/Sub/日本語ノート.md", NodeKind::File),
+                    ("/Knowledge/doc\"quote-alpha.md", NodeKind::File),
+                    ("/Sources/Example/source-alpha.md", NodeKind::Source),
+                    (long_a.as_str(), NodeKind::File),
+                    (long_b.as_str(), NodeKind::File),
                 ];
-                for (idx, path) in sample_paths.iter().enumerate() {
+                for (idx, (path, kind)) in sample_files.iter().enumerate() {
                     store
                         .write_node(
                             WriteNodeRequest {
                                 database_id: "default".into(),
                                 path: (*path).into(),
-                                kind: NodeKind::File,
+                                kind: kind.clone(),
                                 content: format!("body {idx}"),
                                 metadata_json: "{}".into(),
                                 expected_etag: None,

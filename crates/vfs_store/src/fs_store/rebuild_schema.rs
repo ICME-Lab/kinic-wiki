@@ -9,6 +9,8 @@ struct Catalog {
     shared: Vec<Object>,
     optional_statistics: Vec<Object>,
     optional_archive_refs: Vec<Object>,
+    #[serde(default)]
+    optional_indexes: Vec<Object>,
 }
 // Generated only from checked-in migrations; never learned from the source DB.
 const CATALOG: &str = include_str!("../../migrations/005_rebuild_schema.json");
@@ -41,6 +43,14 @@ pub(super) fn validate(conn: &Connection) -> Result<Vec<Object>, String> {
         if let Some(index) = objects.iter().position(|r| r.1 == statistics.1) {
             if normalized(&objects[index])? != normalized(statistics)? {
                 return Err("unknown rebuild source schema: statistics definition".into());
+            }
+            objects.remove(index);
+        }
+    }
+    for optional_index in &expected.optional_indexes {
+        if let Some(index) = objects.iter().position(|r| r.1 == optional_index.1) {
+            if normalized(&objects[index])? != normalized(optional_index)? {
+                return Err("unknown rebuild source schema: optional index definition".into());
             }
             objects.remove(index);
         }
