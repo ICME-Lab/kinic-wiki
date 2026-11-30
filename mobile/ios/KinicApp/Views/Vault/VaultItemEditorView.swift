@@ -58,7 +58,6 @@ struct VaultItemEditorView: View {
     @State private var customFields: [EditableCustomField]
 
     @State private var isPasswordVisible = false
-    @State private var isTotpVisible = false
     @State private var isShowingGenerator = false
     @State private var isSaving = false
     @State private var saveError: String?
@@ -201,29 +200,14 @@ struct VaultItemEditorView: View {
         )
     }
 
-    private var totpValidationError: String? {
-        let trimmed = totp.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        do {
-            _ = try VaultTOTP.parse(trimmed)
-            return nil
-        } catch {
-            return "Enter a valid Base32 secret or otpauth://totp/ URI."
-        }
-    }
-
     private var canSubmit: Bool {
         model.isUnlocked && !isSaving
             && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && (mode.kind != .credential || totpValidationError == nil)
     }
 
     private var validationHint: String? {
         if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "Enter a title to enable Save."
-        }
-        if mode.kind == .credential, let totpValidationError {
-            return totpValidationError
         }
         return nil
     }
@@ -518,7 +502,7 @@ struct VaultItemEditorView: View {
                     url: trimmedPrimary,
                     urls: ([trimmedPrimary] + cleanedExtraURLs).filter { !$0.isEmpty },
                     additionalLogins: additionalLogins,
-                    totp: totp.trimmingCharacters(in: .whitespacesAndNewlines),
+                    totp: totp,
                     notes: notes,
                     customFields: cleanedFields,
                     favorite: favorite,

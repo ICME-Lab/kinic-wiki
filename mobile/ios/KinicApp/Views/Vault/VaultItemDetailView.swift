@@ -297,7 +297,6 @@ struct VaultItemDetailView: View {
                                     if isRevealed {
                                         Text(login.password)
                                             .font(.system(.body, design: .monospaced))
-                                            .textSelection(.enabled)
                                     } else {
                                         Text(String(repeating: "•", count: min(20, max(8, login.password.count))))
                                             .font(.system(.body, design: .monospaced))
