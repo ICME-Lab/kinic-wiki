@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Item, VaultClient } from "@kinic/vault-client";
 import type { Metadata } from "@kinic/vault-crypto/documents";
 import { VaultDocuments } from "./documents";
-import { PasswordGeneratorPanel } from "./credential-tools";
 
 vi.mock("@kinic/ui/editor", () => ({ MarkdownEditor: () => <div /> }));
 
