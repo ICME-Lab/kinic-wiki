@@ -1346,16 +1346,25 @@ body {
     padding: 6px 0;
     border-bottom: 1px solid rgb(var(--line));
   }
+  .vault-credential-login:not(:has(button.vault-credential-remove)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .vault-credential-login:not(:has(button.vault-credential-remove)) > .vault-credential-remove {
+    display: none;
+  }
   .vault-credential-index {
     display: none;
   }
+  .vault-credential-login > .vault-input-with-action,
   .vault-credential-login > .vault-password,
   .vault-credential-url {
-    grid-column: 1 / -1;
+    grid-column: 1;
   }
   .vault-credential-remove {
     grid-column: 2;
-    grid-row: 1;
+    grid-row: 1 / 4;
+    align-self: center;
+    margin-block-start: 0;
   }
   .vault-credential-add {
     margin-left: 0;
