@@ -141,14 +141,12 @@ struct VaultWorkspaceModelTests {
                 url: "https://dash.cloudflare.com",
                 urls: ["https://dash.cloudflare.com"],
                 notes: "DNS admin",
-                customFields: [VaultCustomField(label: "Account ID", value: "acc-123", hidden: false)],
-                favorite: true,
-                tags: ["infra"]
+                favorite: true
             )
         )
         #expect(model.items.count == 4)
         let decrypted = try #require(try model.decryptItem(objectId: newID))
-        #expect(decrypted.credential?.customFields.first?.value == "acc-123")
+        #expect(decrypted.credential?.notes == "DNS admin")
         #expect(decrypted.summary.domains == ["dash.cloudflare.com"])
 
         // Delete it and verify count drops.

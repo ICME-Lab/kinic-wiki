@@ -7,24 +7,8 @@ import SwiftUI
 
 struct VaultAutoFillSettingsSection: View {
     @Bindable var model: VaultWorkspaceModel
-    @State private var autoCopyTOTP: Bool = Self.loadAutoCopyTOTP()
     @State private var showsVaultSignOutConfirmation = false
     @State private var pendingVaultSelection: Data?? = nil
-
-    private static let autoCopyTOTPKey = "vault.autofill.autoCopyTOTP"
-    private static var sharedDefaults: UserDefaults? {
-        let appGroupID = (Bundle.main.object(forInfoDictionaryKey: "APP_GROUP_ID") as? String)
-            ?? "group.xyz.kinic.ios.KinicWiki"
-        return UserDefaults(suiteName: appGroupID)
-    }
-
-    private static func loadAutoCopyTOTP() -> Bool {
-        guard let defaults = sharedDefaults else { return true }
-        if defaults.object(forKey: autoCopyTOTPKey) == nil {
-            return true
-        }
-        return defaults.bool(forKey: autoCopyTOTPKey)
-    }
 
     private var sectionTitle: String {
         guard let mode = model.connectionMode else { return "Vault AutoFill" }

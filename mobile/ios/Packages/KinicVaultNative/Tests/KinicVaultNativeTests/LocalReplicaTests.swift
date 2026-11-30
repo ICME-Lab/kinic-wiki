@@ -77,7 +77,6 @@ func localReplicaRoundTrip() async throws {
     let credential = try store.decryptCredential(recordIdentifier: candidate.recordIdentifier, rootKey: keys.load(context: payload.snapshot.context))
     #expect(credential?.username == "native-user")
     #expect(credential?.password == "local-only-password")
-    #expect(credential?.totpCode?.count == 6)
     #expect(!(try String(contentsOf: url, encoding: .utf8)).contains("local-only-password"))
     // Verify Swift write mutations (RenameVault, SaveInline create & update, DeleteObject) against the real canister.
     let selected = try #require(headers.first)
@@ -92,11 +91,8 @@ func localReplicaRoundTrip() async throws {
         password: "initial-swift-password",
         url: "https://swift.example.com/login",
         urls: ["https://swift.example.com/login"],
-        totp: "JBSWY3DPEHPK3PXP",
         notes: "Created from iOS",
-        customFields: [VaultCustomField(label: "PIN", value: "1234", hidden: true)],
-        favorite: true,
-        tags: ["ios", String(repeating: "🗝", count: 40)]
+        favorite: true
     )
     let created = try await client.saveInline(
         header: renamed,
@@ -111,7 +107,7 @@ func localReplicaRoundTrip() async throws {
 
     var updatedRecord = createdRecord
     updatedRecord.password = "updated-swift-password"
-    updatedRecord.customFields = [VaultCustomField(label: "PIN", value: "5678", hidden: true)]
+    updatedRecord.notes = "Updated from iOS"
     let updated = try await client.saveInline(
         header: renamed,
         metadata: VaultCredentialCodec.buildMetadata(title: "Swift Created Login", record: updatedRecord),

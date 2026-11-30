@@ -3,20 +3,9 @@
 // Why: Run Internet Identity login directly from user click activation and keep secrets out of persistent storage.
 import {
   matchesDomain,
-  normalizeDomain,
-  parseTagsInput
+  normalizeDomain
 } from "@kinic/vault-crypto/credential";
-import {
-  estimatePassphraseStrength,
-  estimatePasswordStrength,
-  generatePassphrase,
-  generatePassword
-} from "@kinic/vault-crypto/password";
-import {
-  formatTotpCode,
-  generateTotp,
-  parseTotpInput
-} from "@kinic/vault-crypto/totp";
+import { generatePassword } from "@kinic/vault-crypto/password";
 import { logoutInternetIdentity } from "../src/vault/auth-client.ts";
 import { isWebOriginFillable } from "../src/vault/form-detector.ts";
 import { RUNTIME_CONFIG } from "../src/vault/runtime-config.ts";
@@ -47,12 +36,10 @@ let searchQuery = "";
 let detailItem: DecryptedItemView | null = null;
 let editingItem: DecryptedItemView | null = null;
 let detailPasswordVisible = false;
-let totpTimer: number | null = null;
 let toastTimer: number | null = null;
 let deleteConfirmTimer: number | null = null;
 let deleteConfirmArmed = false;
 let listRequestSeq = 0;
-let generatorMode: "password" | "passphrase" = "password";
 
 const el = <T extends HTMLElement>(id: string): T => {
   const node = document.getElementById(id);
@@ -83,13 +70,6 @@ async function copyText(text: string, label: string): Promise<void> {
   showToast(`${label} copied`);
 }
 
-function stopTotpTimer(): void {
-  if (totpTimer !== null) {
-    window.clearInterval(totpTimer);
-    totpTimer = null;
-  }
-}
-
 function setRootView(mode: "loading" | "signed-out" | "locked" | "unlocked"): void {
   el("view-loading").hidden = mode !== "loading";
   el("view-signed-out").hidden = mode !== "signed-out";
@@ -114,7 +94,6 @@ function setVaultSubScreen(screen: "list" | "detail" | "editor"): void {
   el("vault-detail-screen").hidden = screen !== "detail";
   el("vault-editor-screen").hidden = screen !== "editor";
   if (screen !== "detail") {
-    stopTotpTimer();
     resetDeleteConfirmation();
   }
 }
@@ -126,9 +105,6 @@ function switchMainTab(tab: PopupTab): void {
   el("panel-settings").hidden = tab !== "settings";
   for (const btn of document.querySelectorAll<HTMLButtonElement>(".tab-btn")) {
     btn.classList.toggle("active", btn.dataset.tab === tab);
-  }
-  if (tab !== "vault") {
-    stopTotpTimer();
   }
   if (tab === "generator") {
     refreshGenerator();
@@ -222,12 +198,6 @@ function createItemCard(
     star.style.color = "#f59e0b";
     titleRow.appendChild(star);
   }
-  if (item.hasTotp) {
-    const badge = document.createElement("span");
-    badge.className = "mini-badge";
-    badge.textContent = "2FA";
-    titleRow.appendChild(badge);
-  }
 
   const sub = document.createElement("div");
   sub.className = "item-sub";
@@ -253,19 +223,6 @@ function createItemCard(
         void handleFillItem(item.objectIdHex, targetOrigin, { login: suggestedLogin });
       });
       actions.appendChild(fillBtn);
-    }
-
-    if (item.hasTotp) {
-      const totpBtn = document.createElement("button");
-      totpBtn.className = "chip-btn";
-      totpBtn.type = "button";
-      totpBtn.textContent = "2FA";
-      totpBtn.title = "Copy 2FA code";
-      totpBtn.addEventListener("click", (event) => {
-        event.stopPropagation();
-        void handleQuickCopyTotp(item.objectIdHex);
-      });
-      actions.appendChild(totpBtn);
     }
 
     if (!suggestedLogin || suggestedLogin.loginIndex === 0) {
@@ -334,10 +291,7 @@ async function handleFillItem(
   { allowCrossDomain = false, login }: { allowCrossDomain?: boolean; login?: VaultLoginMatch } = {}
 ): Promise<void> {
   try {
-    const result = await sendSw<{
-      filled: boolean;
-      totp: { code: string } | null;
-    }>({
+    await sendSw<{ filled: boolean }>({
       type: "fill-active-tab",
       objectIdHex,
       expectedOrigin,
@@ -345,12 +299,7 @@ async function handleFillItem(
       revision: login?.revision,
       loginIndex: login?.loginIndex
     });
-    if (result.totp?.code) {
-      await navigator.clipboard.writeText(result.totp.code).catch(() => {});
-      showToast("Login filled • 2FA code copied");
-    } else {
-      showToast("Login filled");
-    }
+    showToast("Login filled");
     window.setTimeout(() => window.close(), 650);
   } catch (error) {
     showToast(error instanceof Error ? error.message : "Autofill failed");
@@ -373,22 +322,6 @@ async function handleQuickCopyPassword(objectIdHex: string): Promise<void> {
   }
 }
 
-async function handleQuickCopyTotp(objectIdHex: string): Promise<void> {
-  try {
-    const item = await sendSw<DecryptedItemView>({
-      type: "read-item",
-      objectIdHex
-    });
-    if (!item.totp?.code) {
-      showToast("No 2FA code available");
-      return;
-    }
-    await copyText(item.totp.code, "2FA code");
-  } catch (error) {
-    showToast(error instanceof Error ? error.message : "Could not read 2FA code");
-  }
-}
-
 async function openDetail(objectIdHex: string): Promise<void> {
   try {
     detailItem = await sendSw<DecryptedItemView>({
@@ -404,7 +337,6 @@ async function openDetail(objectIdHex: string): Promise<void> {
 }
 
 function renderDetail(): void {
-  stopTotpTimer();
   resetDeleteConfirmation();
   const item = detailItem;
   if (!item) return;
@@ -520,70 +452,11 @@ function renderDetail(): void {
     );
   }
 
-  if (item.totpSecret) {
-    const field = document.createElement("div");
-    field.className = "detail-field";
-    const lbl = document.createElement("span");
-    lbl.className = "detail-field-label";
-    lbl.textContent = "One-Time Password (2FA)";
-    const row = document.createElement("div");
-    row.className = "detail-field-row";
-    const codeWrap = document.createElement("div");
-    const codeEl = document.createElement("div");
-    codeEl.className = "totp-code mono";
-    const metaEl = document.createElement("div");
-    metaEl.className = "totp-meta";
-    codeWrap.append(codeEl, metaEl);
-
-    let latestCode = item.totp?.code ?? "";
-    const copyBtn = document.createElement("button");
-    copyBtn.className = "chip-btn primary";
-    copyBtn.type = "button";
-    copyBtn.textContent = "Copy";
-    copyBtn.addEventListener("click", () => {
-      if (latestCode) void copyText(latestCode, "2FA code");
-    });
-    row.append(codeWrap, copyBtn);
-    field.append(lbl, row);
-    fieldsCard.appendChild(field);
-
-    const updateTotp = async () => {
-      try {
-        const res = await generateTotp(item.totpSecret, Date.now());
-        latestCode = res.code;
-        codeEl.textContent = formatTotpCode(res.code);
-        metaEl.textContent = `Refreshes in ${res.remainingSeconds}s`;
-      } catch {
-        codeEl.textContent = "Invalid secret";
-        metaEl.textContent = "";
-      }
-    };
-    void updateTotp();
-    totpTimer = window.setInterval(() => void updateTotp(), 1000);
-  }
-
   if (item.urls.length > 0) {
     addField("Websites", item.urls.join("\n"));
   }
-  if (item.tags.length > 0) {
-    addField("Tags", item.tags.join(", "));
-  }
   if (item.notes) {
     addField("Notes", item.notes);
-  }
-  for (const custom of item.customFields) {
-    const copyBtn = document.createElement("button");
-    copyBtn.className = "chip-btn";
-    copyBtn.type = "button";
-    copyBtn.textContent = "Copy";
-    copyBtn.addEventListener("click", () =>
-      void copyText(custom.value, custom.label || "Field")
-    );
-    addField(
-      custom.label || "Field",
-      custom.hidden ? "••••••••" : custom.value,
-      [copyBtn]
-    );
   }
 
   container.appendChild(fieldsCard);
@@ -604,8 +477,6 @@ function openEditor(existing: DecryptedItemView | null): void {
   el("btn-ed-toggle-pw").textContent = "Show";
   el<HTMLInputElement>("ed-url").value =
     existing?.url ?? (isWebOriginFillable(activeTabUrl) ? activeTabUrl : "");
-  el<HTMLInputElement>("ed-totp").value = existing?.totpSecret ?? "";
-  el<HTMLInputElement>("ed-tags").value = existing?.tags.join(", ") ?? "";
   el<HTMLTextAreaElement>("ed-notes").value = existing?.notes ?? "";
   el<HTMLInputElement>("ed-favorite").checked = Boolean(existing?.favorite);
 
@@ -619,16 +490,6 @@ async function handleSaveEditor(): Promise<void> {
   saveBtn.disabled = true;
 
   try {
-    const totpRaw = el<HTMLInputElement>("ed-totp").value.trim();
-    if (totpRaw) {
-      try {
-        parseTotpInput(totpRaw);
-      } catch {
-        throw new Error(
-          "Invalid 2FA secret. Enter a valid Base32 key or otpauth://totp/... URI."
-        );
-      }
-    }
     const urlValue = el<HTMLInputElement>("ed-url").value.trim();
     const extraUrls = editingItem?.urls.filter((u) => u !== urlValue) ?? [];
     const saved = await sendSw<VaultItemSummary>({
@@ -640,11 +501,8 @@ async function handleSaveEditor(): Promise<void> {
         password: el<HTMLInputElement>("ed-password").value,
         url: urlValue,
         urls: urlValue ? [urlValue, ...extraUrls] : extraUrls,
-        totp: totpRaw,
         notes: el<HTMLTextAreaElement>("ed-notes").value,
-        customFields: editingItem?.customFields ?? [],
-        favorite: el<HTMLInputElement>("ed-favorite").checked,
-        tags: parseTagsInput(el<HTMLInputElement>("ed-tags").value)
+        favorite: el<HTMLInputElement>("ed-favorite").checked
       }
     });
     showToast(editingItem ? "Login updated" : "Login saved");
@@ -661,59 +519,17 @@ async function handleSaveEditor(): Promise<void> {
 
 function refreshGenerator(): void {
   const out = el("gen-output");
-  const bar = el("gen-strength-bar");
-  const lbl = el("gen-strength-label");
-
-  let value = "";
-  let strength: { level: string; entropyBits: number };
-
-  if (generatorMode === "password") {
-    const length = Number(el<HTMLInputElement>("gen-length").value);
-    el("gen-len-val").textContent = String(length);
-    value = generatePassword({
-      length,
-      uppercase: el<HTMLInputElement>("gen-upper").checked,
-      lowercase: el<HTMLInputElement>("gen-lower").checked,
-      digits: el<HTMLInputElement>("gen-digits").checked,
-      symbols: el<HTMLInputElement>("gen-symbols").checked,
-      excludeAmbiguous: el<HTMLInputElement>("gen-ambiguous").checked
-    });
-    strength = estimatePasswordStrength(value);
-  } else {
-    const words = Number(el<HTMLInputElement>("gen-words").value);
-    el("gen-words-val").textContent = String(words);
-    const opts = {
-      words,
-      separator: el<HTMLSelectElement>("gen-separator").value,
-      capitalize: el<HTMLInputElement>("gen-cap").checked,
-      includeNumber: el<HTMLInputElement>("gen-num").checked
-    };
-    value = generatePassphrase(opts);
-    strength = estimatePassphraseStrength(opts);
-  }
-
+  const length = Number(el<HTMLInputElement>("gen-length").value);
+  el("gen-len-val").textContent = String(length);
+  const value = generatePassword({
+    length,
+    uppercase: el<HTMLInputElement>("gen-upper").checked,
+    lowercase: el<HTMLInputElement>("gen-lower").checked,
+    digits: el<HTMLInputElement>("gen-digits").checked,
+    symbols: el<HTMLInputElement>("gen-symbols").checked,
+    excludeAmbiguous: el<HTMLInputElement>("gen-ambiguous").checked
+  });
   out.textContent = value;
-  const pct =
-    strength.level === "weak"
-      ? 25
-      : strength.level === "fair"
-        ? 50
-        : strength.level === "strong"
-          ? 78
-          : 100;
-  const color =
-    strength.level === "weak"
-      ? "var(--danger)"
-      : strength.level === "fair"
-        ? "var(--warn)"
-        : "var(--success)";
-  bar.style.width = `${pct}%`;
-  bar.style.background = color;
-  const readable =
-    strength.level === "very-strong"
-      ? "Very strong"
-      : strength.level[0].toUpperCase() + strength.level.slice(1);
-  lbl.textContent = `${readable} (${Math.round(strength.entropyBits)} bits)`;
   el<HTMLButtonElement>("btn-gen-fill").disabled = !isWebOriginFillable(activeTabUrl);
 }
 
@@ -973,33 +789,13 @@ function wireEvents(): void {
   });
 
   // Generator controls
-  el("gen-mode-password").addEventListener("click", () => {
-    generatorMode = "password";
-    el("gen-mode-password").classList.add("active");
-    el("gen-mode-passphrase").classList.remove("active");
-    el("gen-password-options").hidden = false;
-    el("gen-passphrase-options").hidden = true;
-    refreshGenerator();
-  });
-  el("gen-mode-passphrase").addEventListener("click", () => {
-    generatorMode = "passphrase";
-    el("gen-mode-passphrase").classList.add("active");
-    el("gen-mode-password").classList.remove("active");
-    el("gen-password-options").hidden = true;
-    el("gen-passphrase-options").hidden = false;
-    refreshGenerator();
-  });
   for (const id of [
     "gen-length",
     "gen-upper",
     "gen-lower",
     "gen-digits",
     "gen-symbols",
-    "gen-ambiguous",
-    "gen-words",
-    "gen-separator",
-    "gen-cap",
-    "gen-num"
+    "gen-ambiguous"
   ]) {
     el(id).addEventListener("input", refreshGenerator);
     el(id).addEventListener("change", refreshGenerator);

@@ -79,7 +79,7 @@ test("autofill offers each account for the site and fills only the selected acco
   assert.deepEqual(result.matches.map(item => item.username), ["secondary", "another"]);
   assert.ok(result.matches.every(item => !("password" in item)));
   assert.deepEqual(await engine.readLoginForUrl(result.matches[1], additionalUrl),
-    { username: "another", password: "another-value", totp: null });
+    { username: "another", password: "another-value" });
   await assert.rejects(engine.readLoginForUrl(result.matches[1], mainUrl), /CREDENTIAL_DOMAIN_MISMATCH/);
   await assert.rejects(engine.readLoginForUrl({ ...result.matches[1], revision: "0" }, additionalUrl), /ITEM_CHANGED/);
 });
