@@ -7,7 +7,6 @@ import { type CredentialLogin } from "./credential";
 import {
   CopyValueButton,
   PasswordGeneratorPanel,
-  PasswordStrengthBadge,
 } from "./credential-tools";
 import { VaultButton, VaultField } from "./ui";
 
@@ -86,7 +85,6 @@ export function CredentialLoginFields({
             {reveal ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
           </VaultButton>
           <CopyPasswordButton value={login.password} disabled={disabled} />
-          <PasswordStrengthBadge password={login.password} />
         </div>
         {client ? (
           <PasswordGeneratorPanel

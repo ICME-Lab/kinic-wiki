@@ -534,7 +534,7 @@ function Documents({
                   label="Search this Vault locally"
                   labelHidden
                   type="search"
-                  placeholder="Search titles, domains, usernames, tags…"
+                  placeholder="Search titles, domains, usernames…"
                   value={query}
                   disabled={disabled}
                   onChange={(event) => setQuery(event.target.value)}
@@ -955,17 +955,6 @@ function Documents({
                       ))}
                     </div>
                   ) : null}
-                  <VaultField
-                    fieldClassName="vault-credential-wide"
-                    label="Tags (comma-separated)"
-                    placeholder="work, finance, dev"
-                    value={tagsText}
-                    disabled={readOnly}
-                    onChange={(e) => {
-                      setTagsText(e.target.value);
-                      changed();
-                    }}
-                  />
                   {showNotes ? (
                     <label className="vault-field vault-credential-wide">
                       <span>Credential notes</span>

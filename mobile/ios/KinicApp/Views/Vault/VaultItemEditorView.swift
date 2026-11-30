@@ -32,13 +32,6 @@ struct VaultItemEditorView: View {
         }
     }
 
-    private struct EditableCustomField: Identifiable, Equatable {
-        let id = UUID()
-        var label: String
-        var value: String
-        var hidden: Bool
-    }
-
     @Bindable var model: VaultWorkspaceModel
     let mode: Mode
     let onSaved: (String) -> Void
@@ -53,17 +46,16 @@ struct VaultItemEditorView: View {
     @State private var extraURLs: [String]
     @State private var notes: String
     @State private var favorite: Bool
-    @State private var tagsText: String
-    @State private var customFields: [EditableCustomField]
 
     @State private var isPasswordVisible = false
     @State private var isShowingGenerator = false
     @State private var isSaving = false
     @State private var saveError: String?
     @State private var confirmsDiscard = false
-    @State private var isAdvancedExpanded = false
 
     private let initialFingerprint: String
+    private let preservedTags: [String]
+    private let preservedCustomFields: [VaultCustomField]
 
     init(
         model: VaultWorkspaceModel,
@@ -82,7 +74,7 @@ struct VaultItemEditorView: View {
         let initNotes: String
         let initFavorite: Bool
         let initTags: [String]
-        let initCustomFields: [EditableCustomField]
+        let initCustomFields: [VaultCustomField]
 
         switch mode {
         case .create:
@@ -109,9 +101,7 @@ struct VaultItemEditorView: View {
                     return !t.isEmpty && t != primary
                 }
                 initNotes = cred.notes
-                initCustomFields = cred.customFields.map {
-                    EditableCustomField(label: $0.label, value: $0.value, hidden: $0.hidden ?? false)
-                }
+                initCustomFields = cred.customFields
             } else {
                 initUsername = ""
                 initPassword = ""
@@ -122,7 +112,6 @@ struct VaultItemEditorView: View {
             }
         }
 
-        let initTagsText = initTags.joined(separator: ", ")
         _title = State(initialValue: initTitle)
         _username = State(initialValue: initUsername)
         _password = State(initialValue: initPassword)
@@ -130,9 +119,8 @@ struct VaultItemEditorView: View {
         _extraURLs = State(initialValue: initExtraURLs)
         _notes = State(initialValue: initNotes)
         _favorite = State(initialValue: initFavorite)
-        _tagsText = State(initialValue: initTagsText)
-        _customFields = State(initialValue: initCustomFields)
-        _isAdvancedExpanded = State(initialValue: !initCustomFields.isEmpty || !initNotes.isEmpty || !initTagsText.isEmpty)
+        self.preservedTags = initTags
+        self.preservedCustomFields = initCustomFields
 
         self.initialFingerprint = Self.fingerprint(
             title: initTitle,
@@ -141,9 +129,7 @@ struct VaultItemEditorView: View {
             primaryURL: initPrimaryURL,
             extraURLs: initExtraURLs,
             notes: initNotes,
-            favorite: initFavorite,
-            tagsText: initTagsText,
-            customFields: initCustomFields
+            favorite: initFavorite
         )
     }
 
@@ -154,12 +140,9 @@ struct VaultItemEditorView: View {
         primaryURL: String,
         extraURLs: [String],
         notes: String,
-        favorite: Bool,
-        tagsText: String,
-        customFields: [EditableCustomField]
+        favorite: Bool
     ) -> String {
-        let fields = customFields.map { "\($0.label)|\($0.value)|\($0.hidden)" }.joined(separator: ";")
-        return [title, username, password, primaryURL, extraURLs.joined(separator: ","), notes, "\(favorite)", tagsText, fields].joined(separator: "\u{1F}")
+        return [title, username, password, primaryURL, extraURLs.joined(separator: ","), notes, "\(favorite)"].joined(separator: "\u{1F}")
     }
 
     private var hasUnsavedChanges: Bool {
@@ -170,25 +153,12 @@ struct VaultItemEditorView: View {
             primaryURL: primaryURL,
             extraURLs: extraURLs,
             notes: notes,
-            favorite: favorite,
-            tagsText: tagsText,
-            customFields: customFields
+            favorite: favorite
         ) != initialFingerprint
     }
 
     private var extractedDomains: [String] {
         VaultCredentialCodec.extractDomains([primaryURL] + extraURLs)
-    }
-
-    private var parsedTags: [String] {
-        var seen = Set<String>()
-        return Array(
-            tagsText
-                .split(separator: ",")
-                .map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64)) }
-                .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
-                .prefix(32)
-        )
     }
 
     static func canSubmit(isUnlocked: Bool, isSaving: Bool, title: String) -> Bool {
@@ -286,18 +256,6 @@ struct VaultItemEditorView: View {
                 } else {
                     noteFormSection
                 }
-
-                Section {
-                    TextField("Tags (comma separated, e.g. work, finance)", text: $tagsText)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                } header: {
-                    Text("Tags")
-                } footer: {
-                    if !parsedTags.isEmpty {
-                        Text("Tags: " + parsedTags.map { "#\($0)" }.joined(separator: " "))
-                    }
-                }
             }
             .navigationTitle(mode.navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
@@ -389,9 +347,6 @@ struct VaultItemEditorView: View {
                 }
 
                 HStack {
-                    if !password.isEmpty {
-                        VaultPasswordStrengthBadge(password: password)
-                    }
                     Spacer()
                     Button {
                         isShowingGenerator = true
@@ -450,50 +405,10 @@ struct VaultItemEditorView: View {
         }
 
         Section {
-            DisclosureGroup("Custom Fields & Notes", isExpanded: $isAdvancedExpanded) {
-                ForEach($customFields) { $field in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            TextField("Field label", text: $field.label)
-                                .font(.subheadline.weight(.medium))
-                            Button(role: .destructive) {
-                                customFields.removeAll { $0.id == field.id }
-                            } label: {
-                                Image(systemName: "trash")
-                                    .font(.caption)
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("Remove custom field")
-                        }
-                        if field.hidden {
-                            SecureField("Secret value", text: $field.value)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                        } else {
-                            TextField("Value", text: $field.value)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                        }
-                        Toggle("Hide value", isOn: $field.hidden)
-                            .font(.caption)
-                    }
-                    .padding(.vertical, 2)
-                }
-
-                Button {
-                    customFields.append(EditableCustomField(label: "", value: "", hidden: false))
-                } label: {
-                    Label("Add Custom Field", systemImage: "plus.circle")
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Notes")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    TextEditor(text: $notes)
-                        .frame(minHeight: 88)
-                }
-            }
+            TextEditor(text: $notes)
+                .frame(minHeight: 88)
+        } header: {
+            Text("Notes")
         } footer: {
             Text("Leaving the app locks the Vault and closes unsaved edits to protect your secrets.")
         }
@@ -515,15 +430,6 @@ struct VaultItemEditorView: View {
             let savedID: String
             switch mode.kind {
             case .credential:
-                let cleanedFields = customFields
-                    .map { field in
-                        VaultCustomField(
-                            label: field.label.trimmingCharacters(in: .whitespacesAndNewlines),
-                            value: field.value,
-                            hidden: field.hidden ? true : nil
-                        )
-                    }
-                    .filter { !$0.label.isEmpty || !$0.value.isEmpty }
                 let record = Self.makeCredentialRecord(
                     mode: mode,
                     title: title,
@@ -532,9 +438,9 @@ struct VaultItemEditorView: View {
                     primaryURL: primaryURL,
                     extraURLs: extraURLs,
                     notes: notes,
-                    customFields: cleanedFields,
+                    customFields: preservedCustomFields,
                     favorite: favorite,
-                    tags: parsedTags
+                    tags: preservedTags
                 )
                 savedID = try await model.saveCredential(
                     existing: mode.existingSummary,
@@ -547,7 +453,7 @@ struct VaultItemEditorView: View {
                     title: title,
                     body: notes,
                     favorite: favorite,
-                    tags: parsedTags
+                    tags: preservedTags
                 )
             case .attachment:
                 throw VaultWorkspaceError.invalidInput("Attachments cannot be edited inline.")

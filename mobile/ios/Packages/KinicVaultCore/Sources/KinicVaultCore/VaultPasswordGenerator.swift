@@ -26,60 +26,12 @@ public struct VaultPasswordOptions: Equatable, Sendable {
     }
 }
 
-public struct VaultPassphraseOptions: Equatable, Sendable {
-    public var words: Int
-    public var separator: String
-    public var capitalize: Bool
-    public var includeNumber: Bool
-
-    public init(
-        words: Int = 5,
-        separator: String = "-",
-        capitalize: Bool = true,
-        includeNumber: Bool = true
-    ) {
-        self.words = words
-        self.separator = separator
-        self.capitalize = capitalize
-        self.includeNumber = includeNumber
-    }
-}
-
-public enum VaultPasswordStrengthLevel: String, Equatable, Sendable {
-    case weak
-    case fair
-    case strong
-    case veryStrong = "very-strong"
-
-    public var displayName: String {
-        switch self {
-        case .weak: "Weak"
-        case .fair: "Fair"
-        case .strong: "Strong"
-        case .veryStrong: "Very strong"
-        }
-    }
-}
-
-public struct VaultPasswordStrength: Equatable, Sendable {
-    public let level: VaultPasswordStrengthLevel
-    public let entropyBits: Double
-
-    public init(level: VaultPasswordStrengthLevel, entropyBits: Double) {
-        self.level = level
-        self.entropyBits = entropyBits
-    }
-}
-
 public enum VaultPasswordGenerator {
     private static let upper = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
     private static let lower = Array("abcdefghijklmnopqrstuvwxyz")
     private static let digits = Array("0123456789")
     private static let symbols = Array("!@#$%^&*()-_=+[]{}|;:,.<>?")
     private static let ambiguous: Set<Character> = ["0", "O", "o", "1", "l", "I"]
-
-    private static let wordlist = VaultPassphraseWordlist.words
-    private static let wordlistSet = Set(wordlist)
 
     public static func generate(_ options: VaultPasswordOptions = VaultPasswordOptions()) throws -> String {
         let length = min(128, max(8, options.length))
@@ -107,113 +59,6 @@ public enum VaultPasswordGenerator {
             chars.swapAt(i, j)
         }
         return String(chars)
-    }
-
-    public static func generatePassphrase(_ options: VaultPassphraseOptions = VaultPassphraseOptions()) throws -> String {
-        let count = min(10, max(3, options.words))
-        var picked: [String] = []
-        picked.reserveCapacity(count)
-        for _ in 0..<count {
-            var word = wordlist[try randomIndex(wordlist.count)]
-            if options.capitalize, let first = word.first {
-                word = first.uppercased() + word.dropFirst()
-            }
-            picked.append(word)
-        }
-        if options.includeNumber {
-            let idx = try randomIndex(picked.count)
-            let number = try randomIndex(100)
-            picked[idx] = "\(picked[idx])\(number)"
-        }
-        return picked.joined(separator: options.separator)
-    }
-
-    /// Entropy of the generator's random choices. Formatting adds no randomness.
-    public static func estimatePassphraseStrength(_ options: VaultPassphraseOptions = VaultPassphraseOptions()) -> VaultPasswordStrength {
-        let count = min(10, max(3, options.words))
-        let wordEntropy = Double(count) * log2(Double(wordlist.count))
-        let numberEntropy = options.includeNumber ? log2(Double(count * 100)) : 0
-        return strengthFromEntropy(wordEntropy + numberEntropy)
-    }
-
-    public static func estimateStrength(_ password: String) -> VaultPasswordStrength {
-        guard !password.isEmpty else {
-            return VaultPasswordStrength(level: .weak, entropyBits: 0)
-        }
-
-        // Recognize phrases produced by the generator (with common separators) even after saving.
-        for separator in ["-", ".", "_", " "] {
-            let parts = password.components(separatedBy: separator)
-            if parts.count >= 3 && parts.count <= 10 {
-                var numbered = 0
-                var allWordsValid = true
-                for part in parts {
-                    guard let (word, hasNumber) = splitWordAndOptionalSuffix(part),
-                          wordlistSet.contains(word.lowercased())
-                    else {
-                        allWordsValid = false
-                        break
-                    }
-                    if hasNumber { numbered += 1 }
-                }
-                if allWordsValid && numbered <= 1 {
-                    return estimatePassphraseStrength(
-                        VaultPassphraseOptions(words: parts.count, separator: separator, includeNumber: numbered == 1)
-                    )
-                }
-            }
-        }
-
-        var hasLower = false
-        var hasUpper = false
-        var hasDigit = false
-        var hasSymbol = false
-        for scalar in password.unicodeScalars {
-            if ("a"..."z").contains(scalar) { hasLower = true }
-            else if ("A"..."Z").contains(scalar) { hasUpper = true }
-            else if ("0"..."9").contains(scalar) { hasDigit = true }
-            else { hasSymbol = true }
-        }
-        var poolSize = 0
-        if hasLower { poolSize += 26 }
-        if hasUpper { poolSize += 26 }
-        if hasDigit { poolSize += 10 }
-        if hasSymbol { poolSize += 32 }
-        if poolSize == 0 { poolSize = 1 }
-
-        let uniqueRatio = Double(Set(password).count) / Double(password.count)
-        let effectiveLength = Double(password.count) * (0.5 + 0.5 * uniqueRatio)
-        let entropyBits = (effectiveLength * log2(Double(poolSize))).rounded()
-        let strength = strengthFromEntropy(entropyBits)
-        if password.count < 8 {
-            return VaultPasswordStrength(level: .weak, entropyBits: strength.entropyBits)
-        }
-        return strength
-    }
-
-    private static func splitWordAndOptionalSuffix(_ part: String) -> (String, Bool)? {
-        guard !part.isEmpty else { return nil }
-        var letters = ""
-        var digits = ""
-        for ch in part {
-            if ch.isASCII && ch.isLetter && digits.isEmpty {
-                letters.append(ch)
-            } else if ch.isASCII && ch.isNumber && !letters.isEmpty {
-                digits.append(ch)
-            } else {
-                return nil
-            }
-        }
-        guard !letters.isEmpty, digits.count <= 2 else { return nil }
-        return (letters, !digits.isEmpty)
-    }
-
-    private static func strengthFromEntropy(_ entropyBits: Double) -> VaultPasswordStrength {
-        let level: VaultPasswordStrengthLevel =
-            entropyBits < 40 ? .weak :
-            entropyBits < 60 ? .fair :
-            entropyBits < 85 ? .strong : .veryStrong
-        return VaultPasswordStrength(level: level, entropyBits: entropyBits)
     }
 
     private static func randomIndex(_ upperBound: Int) throws -> Int {

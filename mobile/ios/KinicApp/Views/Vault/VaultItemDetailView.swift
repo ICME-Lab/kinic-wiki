@@ -14,7 +14,6 @@ struct VaultItemDetailView: View {
     @State private var decrypted: VaultDecryptedItem?
     @State private var loadError: String?
     @State private var isPasswordVisible = false
-    @State private var revealedCustomFieldIndices: Set<Int> = []
     @State private var isShowingEditor = false
     @State private var confirmsDelete = false
     @State private var isDeleting = false
@@ -83,7 +82,6 @@ struct VaultItemDetailView: View {
         .onDisappear {
             decrypted = nil
             isPasswordVisible = false
-            revealedCustomFieldIndices.removeAll()
             revealedAdditionalLoginIndices.removeAll()
         }
         .onChange(of: model.isUnlocked) { _, unlocked in
@@ -103,22 +101,6 @@ struct VaultItemDetailView: View {
                 credentialSections(credential)
             } else if let noteText = item.noteText {
                 noteSections(noteText)
-            }
-
-            if !item.summary.tags.isEmpty {
-                Section("Tags") {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(item.summary.tags, id: \.self) { tag in
-                                Text("#\(tag)")
-                                    .font(.caption.weight(.medium))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(KinicDesign.cardBackground, in: Capsule())
-                            }
-                        }
-                    }
-                }
             }
 
             Section {
@@ -237,8 +219,6 @@ struct VaultItemDetailView: View {
                         .tint(KinicDesign.hotPink)
                         .accessibilityLabel("Copy password")
                     }
-
-                    VaultPasswordStrengthBadge(password: credential.password)
                 }
             }
         }
@@ -372,56 +352,6 @@ struct VaultItemDetailView: View {
                         .buttonStyle(.borderless)
                         .foregroundStyle(.secondary)
                         .accessibilityLabel("Copy URL")
-                    }
-                }
-            }
-        }
-
-        if !credential.customFields.isEmpty {
-            Section("Custom Fields") {
-                ForEach(Array(credential.customFields.enumerated()), id: \.offset) { index, field in
-                    let isHidden = field.hidden == true
-                    let revealed = !isHidden || revealedCustomFieldIndices.contains(index)
-                    HStack {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(field.label.isEmpty ? "Field" : field.label)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            if revealed {
-                                Text(field.value)
-                                    .font(isHidden ? .system(.body, design: .monospaced) : .body)
-                                    .textSelection(.enabled)
-                            } else {
-                                Text(String(repeating: "•", count: min(16, max(6, field.value.count))))
-                                    .font(.system(.body, design: .monospaced))
-                            }
-                        }
-                        Spacer()
-                        if isHidden {
-                            Button {
-                                if revealedCustomFieldIndices.contains(index) {
-                                    revealedCustomFieldIndices.remove(index)
-                                } else {
-                                    revealedCustomFieldIndices.insert(index)
-                                }
-                            } label: {
-                                Image(systemName: revealed ? "eye.slash" : "eye")
-                                    .frame(width: 44, height: 44)
-                            }
-                            .buttonStyle(.borderless)
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel(revealed ? "Hide \(field.label.isEmpty ? "field" : field.label)" : "Show \(field.label.isEmpty ? "field" : field.label)")
-                        }
-                        Button {
-                            VaultClipboardHelper.copy(field.value, kind: isHidden ? .secretField : .plain)
-                            showToast(isHidden ? "\(field.label) copied · clears in 60s" : "\(field.label) copied")
-                        } label: {
-                            Image(systemName: "doc.on.doc")
-                                .frame(width: 44, height: 44)
-                        }
-                        .buttonStyle(.borderless)
-                        .tint(KinicDesign.hotPink)
-                        .accessibilityLabel("Copy \(field.label.isEmpty ? "field" : field.label)")
                     }
                 }
             }

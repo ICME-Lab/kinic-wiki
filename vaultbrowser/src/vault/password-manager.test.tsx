@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Item, VaultClient } from "@kinic/vault-client";
 import type { Metadata } from "@kinic/vault-crypto/documents";
 import { VaultDocuments } from "./documents";
-import { PasswordGeneratorPanel } from "./credential-tools";
 
 vi.mock("@kinic/ui/editor", () => ({ MarkdownEditor: () => <div /> }));
 
@@ -207,9 +206,6 @@ describe("VaultDocuments password manager features", () => {
     fireEvent.change(screen.getByLabelText("Additional URLs (one per line)"), {
       target: { value: "https://gist.github.com" },
     });
-    fireEvent.change(screen.getByLabelText("Tags (comma-separated)"), {
-      target: { value: "work, dev" },
-    });
 
     fireEvent.click(screen.getByRole("button", { name: "Save document" }));
 
@@ -223,7 +219,6 @@ describe("VaultDocuments password manager features", () => {
       username: "alice@example.com",
       domains: ["github.com", "gist.github.com"],
       favorite: true,
-      tags: ["work", "dev"],
     });
   });
 
@@ -306,16 +301,85 @@ describe("VaultDocuments password manager features", () => {
     // Verify decrypted plaintext buffer was zeroed in finally!
     expect(decryptedBuffers[0].every((b) => b === 0)).toBe(true);
   });
-});
 
-it("shows the entropy of generated word choices in the passphrase preview", () => {
-  const { client } = makeClient();
-  render(<PasswordGeneratorPanel client={client} disabled={false} onUse={() => {}} />);
-  fireEvent.click(screen.getByRole("button", { name: "Generate password" }));
-  fireEvent.click(screen.getByRole("button", { name: "Passphrase" }));
-  fireEvent.change(screen.getByRole("slider"), { target: { value: "3" } });
-  fireEvent.click(screen.getByLabelText("Include number"));
-  expect(screen.getByTitle("Estimated 33 bits of entropy").textContent).toBe("Weak");
-  fireEvent.click(screen.getByLabelText("Capitalize"));
-  expect(screen.getByTitle("Estimated 33 bits of entropy").textContent).toBe("Weak");
+  it("preserves existing customFields, tags, and totp when editing and saving a legacy credential", async () => {
+    const existingItem: Item = {
+      metadata: {
+        kind: "credential",
+        title: "Legacy Account",
+        username: "alice@example.com",
+        domains: ["legacy.example"],
+        tags: ["work", "legacy"],
+        hasTotp: true,
+      },
+      revision: { object: new Uint8Array(16).fill(7), revision: 1n, deleted: false } as Item["revision"],
+    };
+    const { client, save, read } = makeClient();
+    const savedPayloads: string[] = [];
+    save.mockImplementation(async (metadata, plaintext) => {
+      savedPayloads.push(new TextDecoder().decode(plaintext));
+      return {
+        object: new Uint8Array(existingItem.revision.object),
+        revision: 2n,
+        deleted: false,
+        manifest: new Uint8Array(32),
+        chunk_count: 1,
+        total_size: BigInt(plaintext.byteLength),
+        created_at: 2n,
+        metadata,
+      };
+    });
+    read.mockImplementation(async () => ({
+      metadata: existingItem.metadata,
+      plaintext: new TextEncoder().encode(
+        JSON.stringify({
+          label: "Legacy Account",
+          username: "alice@example.com",
+          password: "s3cr3t-password",
+          URL: "https://legacy.example/login",
+          totp: "JBSWY3DPEHPK3PXP",
+          customFields: [{ label: "Recovery PIN", value: "4242", hidden: true }],
+          tags: ["work", "legacy"],
+          notes: "keep me",
+          favorite: true,
+        }),
+      ),
+    }));
+
+    render(
+      <VaultDocuments
+        onCommitted={vi.fn()}
+        client={client}
+        items={[existingItem]}
+        disabled={false}
+        writesDisabled={false}
+        refresh={vi.fn(async () => {})}
+        run={(f) => {
+          void f();
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByText("Legacy Account"));
+    const titleInput = await screen.findByDisplayValue("Legacy Account");
+    fireEvent.change(titleInput, { target: { value: "Legacy Account Renamed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save document" }));
+
+    await waitFor(() => {
+      expect(save).toHaveBeenCalledTimes(1);
+    });
+    expect(save.mock.calls[0][0]).toEqual({
+      kind: "credential",
+      title: "Legacy Account Renamed",
+      username: "alice@example.com",
+      domains: ["legacy.example"],
+      favorite: true,
+      tags: ["work", "legacy"],
+      hasTotp: true,
+    });
+    const saved = JSON.parse(savedPayloads[0]);
+    expect(saved.totp).toBe("JBSWY3DPEHPK3PXP");
+    expect(saved.customFields).toEqual([{ label: "Recovery PIN", value: "4242", hidden: true }]);
+    expect(saved.tags).toEqual(["work", "legacy"]);
+  });
 });
