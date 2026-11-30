@@ -913,8 +913,11 @@ function Documents({
                       </VaultButton>
                     ) : null}
                     <VaultButton
-                      size="sm"
-                      tone={favorite ? "primary" : "default"}
+                      size="icon"
+                      tone="ghost"
+                      className={favorite ? "vault-icon-button vault-meta-star" : "vault-icon-button"}
+                      aria-label={favorite ? "Favorited" : "Favorite"}
+                      title={favorite ? "Favorited" : "Favorite"}
                       aria-pressed={favorite}
                       disabled={readOnly}
                       onClick={() => {
@@ -922,8 +925,7 @@ function Documents({
                         changed();
                       }}
                     >
-                      <Star size={14} aria-hidden />
-                      {favorite ? "Favorited" : "Favorite"}
+                      <Star size={14} fill={favorite ? "currentColor" : "none"} aria-hidden />
                     </VaultButton>
                   </div>
                   {dirty && loginProblem ? <output className="vault-field-hint vault-credential-wide">{loginProblem}</output> : null}

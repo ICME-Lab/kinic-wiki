@@ -954,13 +954,21 @@ body {
   height: 32px;
   font-size: 13px;
 }
+.vault-input-with-action,
 .vault-password {
   position: relative;
   min-width: 0;
 }
+.vault-input-with-action .vault-input {
+  padding-right: 34px;
+}
 .vault-password .vault-input {
   padding-right: 60px;
 }
+.vault-password--with-generator .vault-input {
+  padding-right: 88px;
+}
+.vault-input-actions,
 .vault-password-actions {
   position: absolute;
   top: 50%;
@@ -1679,6 +1687,7 @@ body {
 }
 
 .vault-generator {
+  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;

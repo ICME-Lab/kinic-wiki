@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { Eye, EyeOff, Trash2 } from "lucide-react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { Eye, EyeOff, Trash2, Wand2 } from "lucide-react";
 import type { VaultClient } from "@kinic/vault-client";
 import { CopyPasswordButton } from "../copy-button";
 import { useConfirm } from "./confirm";
@@ -11,9 +11,10 @@ import {
 import { VaultButton, VaultField } from "./ui";
 
 /**
- * One login as a single compact row: username, password (with reveal and copy
- * inside the field), URL, and remove. Labels stay for assistive technology;
- * placeholders carry them visually so many logins fit on one screen.
+ * One login as a single compact row: username, password (with reveal, copy,
+ * and optional generator trigger inside the field), URL, and remove. Labels
+ * stay for assistive technology; placeholders carry them visually so many
+ * logins fit on one screen.
  */
 export function CredentialLoginFields({
   client, login, number, focusUsername, readOnly, disabled, onChange, onRemove,
@@ -28,6 +29,7 @@ export function CredentialLoginFields({
   onRemove?: () => void;
 }) {
   const [reveal, setReveal] = useState(false);
+  const [generatorOpen, setGeneratorOpen] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
   const usernameInput = useRef<HTMLInputElement>(null);
   // The dialog can outlive the click: re-check edit access when it is answered.
@@ -38,12 +40,15 @@ export function CredentialLoginFields({
   useLayoutEffect(() => {
     if (focusUsername) usernameInput.current?.focus();
   }, [focusUsername]);
+  const closeGenerator = useCallback(() => setGeneratorOpen(false), []);
+  const canGenerate = Boolean(client) && !readOnly;
   const revealLabel = reveal ? "Hide password" : "Show password";
+  const generatorLabel = generatorOpen ? "Close generator" : "Generate password";
   return (
     <fieldset className="vault-credential-login">
       <legend className="sr-only">Login {number}</legend>
       <span className="vault-credential-index" aria-hidden>{number}</span>
-      <div className="vault-credential-row">
+      <div className="vault-input-with-action">
         <VaultField
           ref={usernameInput}
           label="Username"
@@ -53,7 +58,7 @@ export function CredentialLoginFields({
           disabled={readOnly}
           onChange={(e) => onChange({ ...login, username: e.target.value })}
         />
-        <div className="vault-inline-actions">
+        <div className="vault-input-actions">
           <CopyValueButton
             value={login.username}
             label="Copy username"
@@ -61,40 +66,45 @@ export function CredentialLoginFields({
           />
         </div>
       </div>
-      <div className="vault-credential-row">
-        <div className="vault-password">
-          <VaultField
-            label="Password"
-            labelHidden
-            placeholder="Password"
-            type={reveal ? "text" : "password"}
-            value={login.password}
-            disabled={readOnly}
-            onChange={(e) => onChange({ ...login, password: e.target.value })}
-          />
-          <div className="vault-password-actions">
+      <div className={canGenerate ? "vault-password vault-password--with-generator" : "vault-password"}>
+        <VaultField
+          label="Password"
+          labelHidden
+          placeholder="Password"
+          type={reveal ? "text" : "password"}
+          value={login.password}
+          disabled={readOnly}
+          onChange={(e) => onChange({ ...login, password: e.target.value })}
+        />
+        <div className="vault-password-actions">
+          <VaultButton
+            size="icon"
+            tone="ghost"
+            className="vault-icon-button"
+            aria-label={revealLabel}
+            title={revealLabel}
+            aria-pressed={reveal}
+            disabled={disabled}
+            onClick={() => setReveal(!reveal)}
+          >
+            {reveal ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+          </VaultButton>
+          <CopyPasswordButton value={login.password} disabled={disabled} />
+          {canGenerate ? (
             <VaultButton
               size="icon"
               tone="ghost"
               className="vault-icon-button"
-              aria-label={revealLabel}
-              title={revealLabel}
-              aria-pressed={reveal}
-              disabled={disabled}
-              onClick={() => setReveal(!reveal)}
+              aria-label={generatorLabel}
+              title={generatorLabel}
+              aria-expanded={generatorOpen}
+              disabled={readOnly}
+              onClick={() => setGeneratorOpen((open) => !open)}
             >
-              {reveal ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+              <Wand2 aria-hidden />
             </VaultButton>
-            <CopyPasswordButton value={login.password} disabled={disabled} />
-          </div>
+          ) : null}
         </div>
-        {client ? (
-          <PasswordGeneratorPanel
-            client={client}
-            disabled={readOnly}
-            onUse={(generated) => onChange({ ...login, password: generated })}
-          />
-        ) : null}
       </div>
       <VaultField
         fieldClassName="vault-credential-url"
@@ -128,6 +138,14 @@ export function CredentialLoginFields({
           <Trash2 aria-hidden />
         </VaultButton>
       ) : <span className="vault-credential-remove" aria-hidden />}
+      {client && generatorOpen && !readOnly ? (
+        <PasswordGeneratorPanel
+          client={client}
+          disabled={readOnly}
+          onUse={(generated) => onChange({ ...login, password: generated })}
+          onClose={closeGenerator}
+        />
+      ) : null}
       {confirmDialog}
     </fieldset>
   );
