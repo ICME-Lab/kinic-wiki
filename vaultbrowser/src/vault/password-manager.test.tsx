@@ -194,11 +194,9 @@ describe("VaultDocuments password manager features", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Favorite" }));
 
-    // Use password generator
-    fireEvent.click(screen.getByRole("button", { name: "Generate password" }));
-    fireEvent.click(screen.getByRole("button", { name: "Use password" }));
-    const pwInput = screen.getByLabelText("Password") as HTMLInputElement;
-    expect(pwInput.value.length).toBeGreaterThanOrEqual(12);
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "CorrectHorseBatteryStaple!2026" },
+    });
 
     fireEvent.change(screen.getByLabelText("URL (stored as text)"), {
       target: { value: "https://github.com/login" },

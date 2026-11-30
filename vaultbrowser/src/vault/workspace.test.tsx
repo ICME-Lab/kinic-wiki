@@ -296,7 +296,13 @@ it("adds another login to an existing credential and reloads both encrypted logi
   fireEvent.click(screen.getByRole("button", { name: "New document" }));
   fireEvent.click(screen.getByRole("button", { name: "Logins" }));
   await waitFor(() => expect(screen.getAllByLabelText("Password").map(input => (input as HTMLInputElement).value)).toEqual(["first", "second"]));
-  expect(screen.getAllByLabelText("URL (stored as text)").map(input => (input as HTMLInputElement).value)).toEqual(["https://first.test", "https://second.test"]);
+  const firstReloaded = within(screen.getByRole("group", { name: "Login 1" }));
+  const secondReloaded = within(screen.getByRole("group", { name: "Login 2" }));
+  expect(firstReloaded.getByText("https://first.test")).toBeTruthy();
+  expect(secondReloaded.getByText("https://second.test")).toBeTruthy();
+  fireEvent.click(firstReloaded.getByRole("button", { name: "Edit login" }));
+  expect(firstReloaded.getByLabelText("URL (stored as text)")).toHaveProperty("value", "https://first.test");
+  fireEvent.click(firstReloaded.getByRole("button", { name: "Done editing login" }));
   expect(screen.getByLabelText("Credential notes")).toHaveProperty("value", "memo");
   const removeFirst = () => fireEvent.click(within(screen.getByRole("group", { name: "Login 1" })).getByRole("button", { name: "Remove login" }));
   removeFirst();

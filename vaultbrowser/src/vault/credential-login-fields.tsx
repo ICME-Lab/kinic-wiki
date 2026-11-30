@@ -1,24 +1,19 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Eye, EyeOff, Trash2 } from "lucide-react";
-import type { VaultClient } from "@kinic/vault-client";
+import { Check, Eye, EyeOff, Pencil, Trash2 } from "lucide-react";
 import { CopyPasswordButton } from "../copy-button";
 import { useConfirm } from "./confirm";
-import { type CredentialLogin } from "./credential";
-import {
-  CopyValueButton,
-  PasswordGeneratorPanel,
-} from "./credential-tools";
+import { isBlankLogin, type CredentialLogin } from "./credential";
+import { CopyValueButton } from "./credential-tools";
 import { VaultButton, VaultField } from "./ui";
 
 /**
- * One login as a single compact row: username, password (with reveal and copy
- * inside the field), URL, and remove. Labels stay for assistive technology;
- * placeholders carry them visually so many logins fit on one screen.
+ * One login set: read-only URL header on top with an edit toggle (and optional
+ * remove button), followed by username and password fields. Existing logins
+ * open in compact view mode and enter edit mode per set on demand.
  */
 export function CredentialLoginFields({
-  client, login, number, focusUsername, readOnly, disabled, onChange, onRemove,
+  login, number, focusUsername, readOnly, disabled, onChange, onRemove,
 }: {
-  client?: VaultClient;
   login: CredentialLogin;
   number: number;
   focusUsername?: boolean;
@@ -28,6 +23,7 @@ export function CredentialLoginFields({
   onRemove?: () => void;
 }) {
   const [reveal, setReveal] = useState(false);
+  const [editing, setEditing] = useState(() => !readOnly && (Boolean(focusUsername) || isBlankLogin(login)));
   const [confirm, confirmDialog] = useConfirm();
   const usernameInput = useRef<HTMLInputElement>(null);
   // The dialog can outlive the click: re-check edit access when it is answered.
@@ -38,94 +34,122 @@ export function CredentialLoginFields({
   useLayoutEffect(() => {
     if (focusUsername) usernameInput.current?.focus();
   }, [focusUsername]);
+  const isEditing = !readOnly && editing;
   const revealLabel = reveal ? "Hide password" : "Show password";
+  const headerText = login.url.trim() || "No URL";
   return (
-    <fieldset className="vault-credential-login">
+    <fieldset className={isEditing ? "vault-credential-login vault-credential-login--editing" : "vault-credential-login"}>
       <legend className="sr-only">Login {number}</legend>
-      <span className="vault-credential-index" aria-hidden>{number}</span>
-      <div className="vault-credential-row">
-        <VaultField
-          ref={usernameInput}
-          label="Username"
-          labelHidden
-          placeholder="Username"
-          value={login.username}
-          disabled={readOnly}
-          onChange={(e) => onChange({ ...login, username: e.target.value })}
-        />
-        <div className="vault-inline-actions">
-          <CopyValueButton
-            value={login.username}
-            label="Copy username"
-            disabled={disabled}
-          />
-        </div>
-      </div>
-      <div className="vault-password">
-        <VaultField
-          label="Password"
-          labelHidden
-          placeholder="Password"
-          type={reveal ? "text" : "password"}
-          value={login.password}
-          disabled={readOnly}
-          onChange={(e) => onChange({ ...login, password: e.target.value })}
-        />
-        <div className="vault-password-actions">
-          <VaultButton
-            size="icon"
-            tone="ghost"
-            className="vault-icon-button"
-            aria-label={revealLabel}
-            title={revealLabel}
-            aria-pressed={reveal}
-            disabled={disabled}
-            onClick={() => setReveal(!reveal)}
-          >
-            {reveal ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
-          </VaultButton>
-          <CopyPasswordButton value={login.password} disabled={disabled} />
-        </div>
-        {client ? (
-          <PasswordGeneratorPanel
-            client={client}
+      <div className="vault-credential-login-head">
+        {isEditing ? (
+          <VaultField
+            fieldClassName="vault-credential-url"
+            label="URL (stored as text)"
+            labelHidden
+            placeholder="URL"
+            value={login.url}
             disabled={readOnly}
-            onUse={(generated) => onChange({ ...login, password: generated })}
+            onChange={(e) => onChange({ ...login, url: e.target.value })}
           />
-        ) : null}
+        ) : (
+          <span className="vault-credential-url-text" title={headerText}>
+            {headerText}
+          </span>
+        )}
+        <div className="vault-credential-login-actions">
+          {!readOnly ? (
+            <VaultButton
+              size="icon"
+              tone={isEditing ? "primary" : "ghost"}
+              className={isEditing ? "vault-icon-button vault-credential-edit-done" : "vault-icon-button"}
+              aria-label={isEditing ? "Done editing login" : "Edit login"}
+              title={isEditing ? "Done" : "Edit login"}
+              aria-pressed={isEditing}
+              disabled={disabled}
+              onClick={() => {
+                const next = !isEditing;
+                setEditing(next);
+                if (next) {
+                  requestAnimationFrame(() => usernameInput.current?.focus());
+                }
+              }}
+            >
+              {isEditing ? <Check aria-hidden /> : <Pencil aria-hidden />}
+            </VaultButton>
+          ) : null}
+          {onRemove ? (
+            <VaultButton
+              size="icon"
+              tone="ghost"
+              className="vault-icon-button vault-credential-remove"
+              aria-label="Remove login"
+              title="Remove login"
+              disabled={readOnly}
+              onClick={() => {
+                void confirm({
+                  title: "Remove this login?",
+                  description: login.username
+                    ? `Login ${number} (${login.username}) is removed from this credential when you save.`
+                    : `Login ${number} is removed from this credential when you save.`,
+                  confirmLabel: "Remove",
+                }).then((confirmed) => {
+                  if (confirmed && editable.current) onRemove();
+                });
+              }}
+            >
+              <Trash2 aria-hidden />
+            </VaultButton>
+          ) : null}
+        </div>
       </div>
-      <VaultField
-        fieldClassName="vault-credential-url"
-        label="URL (stored as text)"
-        labelHidden
-        placeholder="URL"
-        value={login.url}
-        disabled={readOnly}
-        onChange={(e) => onChange({ ...login, url: e.target.value })}
-      />
-      {onRemove ? (
-        <VaultButton
-          size="icon"
-          tone="ghost"
-          className="vault-icon-button vault-credential-remove"
-          aria-label="Remove login"
-          title="Remove login"
-          disabled={readOnly}
-          onClick={() => {
-            void confirm({
-              title: "Remove this login?",
-              description: login.username
-                ? `Login ${number} (${login.username}) is removed from this credential when you save.`
-                : `Login ${number} is removed from this credential when you save.`,
-              confirmLabel: "Remove",
-            }).then((confirmed) => {
-              if (confirmed && editable.current) onRemove();
-            });
-          }}
-        >
-          <Trash2 aria-hidden />
-        </VaultButton>
-      ) : <span className="vault-credential-remove" aria-hidden />}
+      <div className="vault-credential-login-fields">
+        <div className="vault-input-with-action">
+          <VaultField
+            ref={usernameInput}
+            label="Username"
+            labelHidden
+            placeholder="Username"
+            value={login.username}
+            disabled={readOnly}
+            readOnly={!isEditing}
+            onChange={(e) => onChange({ ...login, username: e.target.value })}
+          />
+          <div className="vault-input-actions">
+            <CopyValueButton
+              value={login.username}
+              label="Copy username"
+              disabled={disabled}
+            />
+          </div>
+        </div>
+        <div className="vault-password">
+          <VaultField
+            label="Password"
+            labelHidden
+            placeholder="Password"
+            type={reveal ? "text" : "password"}
+            value={login.password}
+            disabled={readOnly}
+            readOnly={!isEditing}
+            onChange={(e) => onChange({ ...login, password: e.target.value })}
+          />
+          <div className="vault-password-actions">
+            <VaultButton
+              size="icon"
+              tone="ghost"
+              className="vault-icon-button"
+              aria-label={revealLabel}
+              title={revealLabel}
+              aria-pressed={reveal}
+              disabled={disabled}
+              onClick={() => setReveal(!reveal)}
+            >
+              {reveal ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+            </VaultButton>
+            <CopyPasswordButton value={login.password} disabled={disabled} />
+          </div>
+        </div>
+      </div>
       {confirmDialog}
     </fieldset>
   );

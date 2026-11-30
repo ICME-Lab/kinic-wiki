@@ -224,6 +224,7 @@ body {
 
 .vault-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   min-width: 0;
 }
@@ -658,14 +659,14 @@ body {
 .vault-rename-item { color: rgb(var(--ink)); }
 .vault-rename-item[data-highlighted] { background: rgb(var(--line) / 0.5); }
 .vault-document-card .vault-document-item {
-  padding-right: 48px;
+  padding-right: 40px;
 }
 .vault-document-more {
   position: absolute;
-  right: 6px;
-  top: 8px;
-  width: 36px;
-  min-height: 36px;
+  right: 4px;
+  top: 2px;
+  width: 32px;
+  min-height: 32px;
   padding: 0;
 }
 .vault-document-menu {
@@ -695,15 +696,15 @@ body {
 .vault-document-item {
   justify-content: flex-start;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  min-height: 52px;
-  padding: 8px 10px;
+  min-height: 36px;
+  padding: 4px 8px;
   border-color: transparent;
   background: transparent;
   box-shadow: none;
   text-align: left;
-  white-space: normal;
+  white-space: nowrap;
 }
 .vault-document-item:hover:not(:disabled) {
   background: rgb(var(--line) / 0.45);
@@ -721,9 +722,9 @@ body {
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
   background: rgb(var(--surface));
   border: 1px solid rgb(var(--line));
   color: hsl(var(--muted));
@@ -734,22 +735,30 @@ body {
   color: rgb(var(--accent-text));
 }
 .vault-document-text {
-  display: grid;
-  gap: 1px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
   min-width: 0;
+  flex: 1;
 }
 .vault-document-text > span:first-child {
   overflow: hidden;
   color: rgb(var(--ink));
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 550;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex-shrink: 0;
+  max-width: 100%;
 }
-.vault-document-text > span:last-child {
+.vault-document-text > span:last-child:not(:first-child) {
+  overflow: hidden;
   color: hsl(var(--muted));
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 450;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 .vault-document-empty {
   margin: 0;
@@ -924,37 +933,96 @@ body {
 /* Credential form */
 .vault-credential {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   max-width: 880px;
+  min-width: 0;
 }
 .vault-credential-logins {
   display: grid;
-  gap: 6px;
-}
-.vault-credential-login {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr) 32px;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   min-width: 0;
 }
-.vault-credential-index {
+.vault-credential-login {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid rgb(var(--line));
+  border-radius: var(--vault-radius);
+  background: rgb(var(--paper) / 0.55);
+}
+.vault-credential-login--editing {
+  background: rgb(var(--surface));
+  border-color: rgb(var(--accent-line));
+}
+.vault-credential-login-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.vault-credential-login-head > .vault-credential-url {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.vault-credential-url-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: hsl(var(--muted));
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
+  font-size: 12.5px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vault-credential-login-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+}
+.vault-credential-edit-done {
+  color: rgb(var(--surface));
+}
+.vault-credential-edit-done:hover:not(:disabled) {
+  color: rgb(var(--surface));
+}
+.vault-credential-login-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
 }
 .vault-credential-login .vault-input {
   height: 32px;
   font-size: 13px;
 }
+.vault-credential-login .vault-input[readonly] {
+  border-color: transparent;
+  background: rgb(var(--surface));
+  box-shadow: none;
+  cursor: default;
+}
+.vault-credential-login .vault-input[readonly]:focus-visible {
+  outline: 2px solid rgb(var(--brand-accent) / 0.6);
+  outline-offset: -2px;
+}
+.vault-input-with-action,
 .vault-password {
   position: relative;
   min-width: 0;
 }
+.vault-input-with-action .vault-input {
+  padding-right: 34px;
+}
 .vault-password .vault-input {
   padding-right: 60px;
 }
+.vault-input-actions,
 .vault-password-actions {
   position: absolute;
   top: 50%;
@@ -980,7 +1048,6 @@ body {
 }
 .vault-credential-add {
   justify-self: start;
-  margin-left: 20px;
 }
 
 /* Attachment */
@@ -1242,9 +1309,33 @@ body {
     grid-template-columns: minmax(0, 1fr);
   }
   .vault-document-list {
-    max-height: 170px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    max-height: 150px;
+    padding: 4px 6px;
     border-right: 0;
     border-bottom: 1px solid rgb(var(--line));
+  }
+  .vault-document-list .vault-document-items {
+    order: 1;
+    flex: 1 1 160px;
+    max-height: 92px;
+    padding: 0;
+  }
+  .vault-document-list .vault-list-actions {
+    order: 2;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+    padding: 0;
+  }
+  .vault-document-list .vault-search {
+    order: 3;
+    flex-basis: 100%;
+    padding: 4px 0 2px;
   }
   .vault-editor-body {
     overflow: visible;
@@ -1268,6 +1359,9 @@ body {
 }
 
 @media (max-width: 560px) {
+  .vault-page {
+    padding: 6px 6px 14px;
+  }
   .vault-chrome-actions a {
     min-width: 36px;
     min-height: 36px;
@@ -1277,32 +1371,29 @@ body {
   .vault-back-label {
     display: none;
   }
+  .vault-workspace-grid {
+    gap: 8px;
+  }
   .vault-workspace-heading h1 {
     font-size: 20px;
   }
   .vault-editor-head {
     flex-wrap: wrap;
-    padding: 8px 12px;
+    gap: 6px;
+    min-height: 44px;
+    padding: 6px 10px;
   }
   .vault-editor-body {
-    padding: 12px 14px 14px;
+    padding: 10px 10px 12px;
   }
-  .vault-credential-login {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 28px;
-    padding: 6px 0;
-    border-bottom: 1px solid rgb(var(--line));
-  }
-  .vault-credential-index {
-    display: none;
-  }
-  .vault-credential-url {
-    grid-column: 1 / 3;
+  .vault-credential-login-fields {
+    grid-template-columns: minmax(0, 1fr);
   }
   .vault-credential-add {
     margin-left: 0;
   }
   .vault-editor-bar-title {
-    flex-basis: 100%;
+    flex: 1 1 110px;
   }
   .vault-editor-kind {
     width: auto;
@@ -1638,77 +1729,18 @@ body {
   flex-shrink: 0;
 }
 
-.vault-credential-row {
-  display: grid;
-  gap: 8px;
-}
-
 .vault-inline-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
 
-.vault-generator-wrap {
-  display: grid;
-  gap: 8px;
-  justify-items: start;
-}
-
-.vault-generator {
-  display: grid;
-  gap: 10px;
-  width: 100%;
-  padding: 12px;
-  border: 1px solid rgb(var(--line));
-  border-radius: var(--vault-radius);
-  background: rgb(var(--paper));
-}
-
-.vault-generator-actions,
-.vault-generator-checks {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.vault-generator-preview {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid rgb(var(--line));
-  border-radius: var(--vault-radius-sm);
-  background: rgb(var(--surface));
-}
-
-.vault-generator-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 13px;
+.vault-inline-actions .vault-button {
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
   overflow-wrap: anywhere;
-}
-
-.vault-generator-options {
-  display: grid;
-  gap: 8px;
-}
-
-.vault-generator-range {
-  display: grid;
-  gap: 4px;
-  font-size: 12.5px;
-  font-weight: 550;
-}
-
-.vault-generator-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  cursor: pointer;
 }
 
 .vault-totp-section {
