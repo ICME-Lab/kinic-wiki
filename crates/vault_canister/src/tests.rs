@@ -641,13 +641,13 @@ fn execution_checkpoints_refunds_and_storage_are_exact() {
     assert_eq!(s.balance(&owner.to_text()).unwrap(), 1_800_000_000);
     s.vault_checkpoint_execution(&owner.to_text(), "derive:1", 5_000_000)
         .unwrap();
-    s.vault_settle_cycles(&owner.to_text(), "derive:1", 100_000_000, 1)
+    s.vault_settle_cycles_pending(&owner.to_text(), "derive:1", 100_000_000, 1)
         .unwrap();
     s.vault_finish_execution(&owner.to_text(), "derive:1", 7_000_000, 1)
         .unwrap();
     let once = s.balance(&owner.to_text()).unwrap();
     assert_eq!(once, 1_893_000_000);
-    s.vault_settle_cycles(&owner.to_text(), "derive:1", 100_000_000, 1)
+    s.vault_settle_cycles_pending(&owner.to_text(), "derive:1", 100_000_000, 1)
         .unwrap();
     s.vault_finish_execution(&owner.to_text(), "derive:1", 7_000_000, 1)
         .unwrap();
@@ -655,6 +655,13 @@ fn execution_checkpoints_refunds_and_storage_are_exact() {
     s.vault_reconcile_refunded_cycles(&owner.to_text(), "derive:1", 80_000_000, 2)
         .unwrap();
     assert_eq!(s.balance(&owner.to_text()).unwrap(), once + 20_000_000);
+    // Once reconciled (in_flight=0), exact replay succeeds but further downward refund is rejected.
+    s.vault_reconcile_refunded_cycles(&owner.to_text(), "derive:1", 80_000_000, 2)
+        .unwrap();
+    assert!(
+        s.vault_reconcile_refunded_cycles(&owner.to_text(), "derive:1", 60_000_000, 3)
+            .is_err()
+    );
     s.vault_track_storage(&owner.to_text(), 1024 * 1024, 0)
         .unwrap();
     s.vault_settle_storage_timer_batch(86400000).unwrap();

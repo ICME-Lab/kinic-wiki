@@ -70,6 +70,21 @@ mod tests {
     }
 
     fn seed_search_nodes(store: &FsStore, payload_size_bytes: usize) {
+        for dir_path in ["/Knowledge", "/Knowledge/bench"] {
+            store
+                .write_node(
+                    WriteNodeRequest {
+                        database_id: "default".to_string(),
+                        path: dir_path.to_string(),
+                        kind: NodeKind::Folder,
+                        content: String::new(),
+                        metadata_json: "{}".to_string(),
+                        expected_etag: None,
+                    },
+                    10,
+                )
+                .expect("seed folder should succeed");
+        }
         for index in 0..100 {
             store
                 .write_node(

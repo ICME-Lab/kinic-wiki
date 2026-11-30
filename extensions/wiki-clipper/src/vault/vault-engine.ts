@@ -5,17 +5,20 @@
 import { Actor, HttpAgent, type Identity } from "@icp-sdk/core/agent";
 import { idlFactory } from "@kinic/vault-candid";
 import { VaultClient, bytes, type Item } from "@kinic/vault-client";
+import { bytesToHex as encodeHex } from "@kinic/vault-client/hex";
 import type { Header, VaultActor } from "@kinic/vault-client/contracts";
 import {
   MAX_CREDENTIAL_DOMAINS,
   buildCredentialMetadata,
+  createDomainIndex,
   credentialLogins,
   extractDomains,
   matchesDomain,
   matchesMetadataQuery,
   normalizeDomain,
   parseCredential,
-  serializeCredential
+  serializeCredential,
+  type DomainIndex
 } from "@kinic/vault-crypto/credential";
 import { formatTotpCode, generateTotp } from "@kinic/vault-crypto/totp";
 import {
@@ -115,12 +118,7 @@ async function defaultCreateVaultClient(
 }
 
 export function bytesToHex(input: Uint8Array | number[]): string {
-  const view = bytes(input);
-  let out = "";
-  for (let i = 0; i < view.length; i++) {
-    out += view[i].toString(16).padStart(2, "0");
-  }
-  return out;
+  return encodeHex(bytes(input));
 }
 
 export function hexToBytes(hex: string): Uint8Array {
@@ -169,6 +167,8 @@ export class VaultEngine {
   private vaults = new Map<string, VaultEntry>();
   private activeVaultIdHex: string | null = null;
   private cachedItems = new Map<string, Item>();
+  private cachedSummaries: VaultItemSummary[] | null = null;
+  private cachedDomainIndex: DomainIndex<VaultItemSummary> | null = null;
   private unlockedAtMs: number | null = null;
 
   constructor(deps: Partial<EngineDeps> = {}) {
@@ -183,8 +183,33 @@ export class VaultEngine {
     };
   }
 
+  private invalidateItemIndex(): void {
+    this.cachedSummaries = null;
+    this.cachedDomainIndex = null;
+  }
+
+  private getItemSummaries(): VaultItemSummary[] {
+    if (!this.cachedSummaries) {
+      this.cachedSummaries = [...this.cachedItems.values()].map((item) =>
+        this.toItemSummary(item)
+      );
+    }
+    return this.cachedSummaries;
+  }
+
+  private getCredentialDomainIndex(): DomainIndex<VaultItemSummary> {
+    if (!this.cachedDomainIndex) {
+      const credentials = this.getItemSummaries().filter(
+        (item) => item.kind === "credential"
+      );
+      this.cachedDomainIndex = createDomainIndex(credentials, (item) => item.domains);
+    }
+    return this.cachedDomainIndex;
+  }
+
   private clearUnlockedState(): void {
     this.cachedItems.clear();
+    this.invalidateItemIndex();
     this.unlockedAtMs = null;
   }
 
@@ -434,7 +459,8 @@ export class VaultEngine {
       nextMap.set(bytesToHex(item.revision.object), item);
     }
     this.cachedItems = nextMap;
-    return [...this.cachedItems.values()].map((item) => this.toItemSummary(item));
+    this.invalidateItemIndex();
+    return this.getItemSummaries();
   }
 
   lockVault(): VaultEngineState {
@@ -497,16 +523,11 @@ export class VaultEngine {
     const query = options.query?.trim() ?? "";
     const filter: ItemCategoryFilter = options.filter ?? "all";
 
-    const allSummaries = [...this.cachedItems.values()].map((item) =>
-      this.toItemSummary(item)
-    );
+    const allSummaries = this.getItemSummaries();
 
     const matches: VaultItemSummary[] = domain
-      ? allSummaries
-          .filter(
-            (item) =>
-              item.kind === "credential" && matchesDomain(item.domains, domain)
-          )
+      ? this.getCredentialDomainIndex()
+          .match(domain)
           .sort((a, b) => {
             const scoreDiff =
               domainMatchScore(b.domains, domain) -
@@ -747,6 +768,7 @@ export class VaultEngine {
     const revision = await client.save(metadata, plaintext, existing);
     const updatedItem: Item = { revision, metadata };
     this.cachedItems.set(bytesToHex(revision.object), updatedItem);
+    this.invalidateItemIndex();
     return this.toItemSummary(updatedItem);
   }
 
@@ -761,6 +783,7 @@ export class VaultEngine {
     }
     await client.deleteObject(existing.revision);
     this.cachedItems.delete(objectIdHex);
+    this.invalidateItemIndex();
     return { deleted: true };
   }
 

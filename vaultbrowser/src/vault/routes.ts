@@ -19,9 +19,7 @@ export function decodeId(id: string) {
   if (!validId(id)) throw Error("InvalidId");
   return Uint8Array.from(id.match(/../g)!, (value) => parseInt(value, 16));
 }
-export function encodeId(id: ArrayLike<number>) {
-  return Array.from(id, (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
+export { bytesToHex as encodeId } from "@kinic/vault-client/hex";
 
 export type WikiOpener = { source: Window; origin: string };
 export function connectWikiPicker(

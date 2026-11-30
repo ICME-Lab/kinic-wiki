@@ -336,7 +336,7 @@ pub(crate) async fn record_skill_run_evidence_with_override(
         .ok_or_else(|| anyhow!("manifest.md not found for skill: {id}"))?;
     let run_id = resolve_run_id(run_id_override, evidence.run_id.as_deref())?;
     let recorded_by = evidence.recorded_by.as_deref().unwrap_or("cli");
-    if !valid_id_segment(recorded_by) {
+    if !model::valid_segment(recorded_by) {
         return Err(anyhow!("recorded_by must use a single path-safe name"));
     }
     let recorded_at = now_rfc3339();
@@ -368,14 +368,14 @@ pub(crate) async fn record_skill_run_evidence_with_override(
             "## Evidence JSON\n\n{evidence_block}\n"
         ),
         id = skill_id,
-        skill_etag = yaml_quote(&skill.etag),
+        skill_etag = model::yaml_scalar(&skill.etag),
         skill_hash = sha256_hex(&skill.content),
         manifest_hash = sha256_hex(&manifest.content),
-        task_id = yaml_quote(evidence.task_id.as_deref().unwrap_or("")),
-        task = yaml_quote(evidence.task.as_deref().unwrap_or("")),
-        task_outcome = yaml_quote(evidence.task_outcome.as_deref().unwrap_or("")),
-        agent_outcome = yaml_quote(evidence.agent_outcome.as_deref().unwrap_or("")),
-        agent = yaml_quote(evidence.agent.as_deref().unwrap_or("hermes")),
+        task_id = model::yaml_scalar(evidence.task_id.as_deref().unwrap_or("")),
+        task = model::yaml_scalar(evidence.task.as_deref().unwrap_or("")),
+        task_outcome = model::yaml_scalar(evidence.task_outcome.as_deref().unwrap_or("")),
+        agent_outcome = model::yaml_scalar(evidence.agent_outcome.as_deref().unwrap_or("")),
+        agent = model::yaml_scalar(evidence.agent.as_deref().unwrap_or("hermes")),
         recorded_by = recorded_by,
         recorded_at = recorded_at,
         summary = evidence.summary.as_deref().unwrap_or(""),
@@ -557,7 +557,7 @@ pub(crate) async fn record_correction(
     notes_file: &Path,
 ) -> Result<serde_json::Value> {
     let skill_id = SkillId::parse(id)?;
-    if !valid_id_segment(run_id) {
+    if !model::valid_segment(run_id) {
         return Err(anyhow!("run id must use a single path-safe name"));
     }
     let run_path = format!("{RUN_ROOT}/{skill_id}/{run_id}.md");
@@ -1234,12 +1234,12 @@ fn validate_outcome(value: Option<&str>, field: &str) -> Result<()> {
 
 fn resolve_run_id(run_id_override: Option<&str>, evidence_run_id: Option<&str>) -> Result<String> {
     if let Some(value) = run_id_override
-        && !valid_id_segment(value)
+        && !model::valid_segment(value)
     {
         return Err(anyhow!("run_id must use a single path-safe name"));
     }
     if let Some(value) = evidence_run_id
-        && !valid_id_segment(value)
+        && !model::valid_segment(value)
     {
         return Err(anyhow!("run_id must use a single path-safe name"));
     }
@@ -1247,14 +1247,6 @@ fn resolve_run_id(run_id_override: Option<&str>, evidence_run_id: Option<&str>) 
         .or(evidence_run_id)
         .map(str::to_string)
         .unwrap_or_else(|| now_millis().to_string()))
-}
-
-fn valid_id_segment(value: &str) -> bool {
-    let mut chars = value.chars();
-    matches!(chars.next(), Some(ch) if ch.is_ascii_alphanumeric())
-        && value.len() <= 128
-        && !value.contains("..")
-        && chars.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
 }
 
 fn markdown_code_block(info: &str, content: &str) -> String {
@@ -1268,17 +1260,6 @@ fn markdown_fence_delimiter(content: &str) -> String {
         fence.push('`');
     }
     fence
-}
-
-fn yaml_quote(value: &str) -> String {
-    if value
-        .chars()
-        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | ':' | '/'))
-    {
-        value.to_string()
-    } else {
-        serde_json::to_string(value).expect("string should serialize")
-    }
 }
 
 fn is_runtime_export_file(relative_path: &str) -> bool {
@@ -1457,8 +1438,7 @@ fn base64_encode(bytes: &[u8]) -> String {
 }
 
 fn sha256_hex(content: &str) -> String {
-    let digest = Sha256::digest(content.as_bytes());
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+    format!("{:x}", Sha256::digest(content.as_bytes()))
 }
 
 impl SkillStatusArg {

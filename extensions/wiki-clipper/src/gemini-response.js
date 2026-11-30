@@ -1,6 +1,7 @@
 // Where: extensions/wiki-clipper/src/gemini-response.js
 // What: Capture the current Gemini conversation from the rendered DOM.
 // Why: Gemini's web conversation API is private and unstable, so current-chat capture stays in the page.
+import { normalizeText } from "./conversation-text.js";
 import { appendLimitedMessage } from "./conversation-limits.js";
 
 const GEMINI_CONVERSATION_PATH = /^\/(?:u\/\d+\/)?app\/([^/]+)\/?$/;
@@ -77,14 +78,6 @@ function extractTurnText(element, role) {
     : ".model-response-text, .markdown, .markdown-main-panel, .response-content, message-content, [data-message-content]";
   const content = element.querySelector?.(selector);
   return normalizeText(content?.innerText || content?.textContent || element.innerText || element.textContent || "");
-}
-
-function normalizeText(value) {
-  return String(value || "")
-    .replace(/\u00a0/g, " ")
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
 }
 
 function titleFromDocument(doc) {

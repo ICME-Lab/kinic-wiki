@@ -209,4 +209,5 @@ mod uploads;
 
 mod inline;
 
+mod invariants_pbt;
 mod sharing;

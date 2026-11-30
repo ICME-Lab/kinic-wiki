@@ -27,3 +27,6 @@ sha2 = "0.10.9"
 url = "2.5.7"
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 ic-sqlite-vfs = { workspace = true, features = ["sqlite-precompiled"] }
+
+[dev-dependencies]
+proptest = "1.11.0"

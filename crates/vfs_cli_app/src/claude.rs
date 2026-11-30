@@ -42,7 +42,7 @@ pub fn run_claude_command(command: ClaudeCommand) -> Result<()> {
 }
 
 fn claude_setup() -> Result<Value> {
-    let home = home_dir()?;
+    let home = required_home_dir("Claude setup")?;
     claude_setup_at_home(&home)
 }
 
@@ -214,10 +214,6 @@ fn print_result(value: Value, json_output: bool) -> Result<()> {
         );
     }
     Ok(())
-}
-
-fn home_dir() -> Result<PathBuf> {
-    required_home_dir("Claude setup")
 }
 
 #[cfg(test)]

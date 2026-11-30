@@ -55,12 +55,12 @@ pub async fn run_hermes_command(
 ) -> Result<()> {
     match command {
         HermesCommand::Setup { json } => {
-            let database_id = require_database_id(database_id)?;
+            let database_id = crate::commands::require_database_id(database_id)?;
             let result = hermes_setup(client, database_id).await?;
             print_result(result, json)?;
         }
         HermesCommand::Pull { json } => {
-            let database_id = require_database_id(database_id)?;
+            let database_id = crate::commands::require_database_id(database_id)?;
             let result = hermes_pull(client, database_id).await?;
             print_result(result, json)?;
         }
@@ -69,7 +69,7 @@ pub async fn run_hermes_command(
             print_result(result, json)?;
         }
         HermesCommand::FlushPending { json } => {
-            let database_id = require_database_id(database_id)?;
+            let database_id = crate::commands::require_database_id(database_id)?;
             let result = flush_pending_runs(client, database_id).await?;
             print_result(result, json)?;
         }
@@ -462,8 +462,10 @@ fn local_status(paths: &HermesPaths) -> Result<HermesLocalStatus> {
 
 impl HermesPaths {
     fn resolve() -> Result<Self> {
-        let kinic_home = env_path("KINIC_HOME")?.unwrap_or(home_dir()?.join(".kinic"));
-        let hermes_home = env_path("HERMES_HOME")?.unwrap_or(home_dir()?.join(".hermes"));
+        let kinic_home =
+            env_path("KINIC_HOME")?.unwrap_or(required_home_dir("Hermes setup")?.join(".kinic"));
+        let hermes_home =
+            env_path("HERMES_HOME")?.unwrap_or(required_home_dir("Hermes setup")?.join(".hermes"));
         let projection_dir = kinic_home.join("hermes-current").join("skills");
         Ok(Self {
             hermes_config: hermes_home.join("config.yaml"),
@@ -481,10 +483,6 @@ fn env_path(name: &str) -> Result<Option<PathBuf>> {
         Some(value) if !value.is_empty() => Ok(Some(PathBuf::from(value))),
         _ => Ok(None),
     }
-}
-
-fn home_dir() -> Result<PathBuf> {
-    required_home_dir("Hermes setup")
 }
 
 fn approved_manifest(content: &str) -> Result<bool> {
@@ -629,12 +627,6 @@ fn print_result(value: serde_json::Value, json_output: bool) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&value)?);
     }
     Ok(())
-}
-
-fn require_database_id(database_id: Option<&str>) -> Result<&str> {
-    database_id
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| anyhow!("database id is required; set --database-id, VFS_DATABASE_ID, or run database link <database-id>"))
 }
 
 #[cfg(test)]

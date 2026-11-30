@@ -6,12 +6,7 @@ import {
   normalizeDomain,
   parseTagsInput
 } from "@kinic/vault-crypto/credential";
-import {
-  estimatePassphraseStrength,
-  estimatePasswordStrength,
-  generatePassphrase,
-  generatePassword
-} from "@kinic/vault-crypto/password";
+import { generatePassword } from "@kinic/vault-crypto/password";
 import { logoutInternetIdentity } from "../src/vault/auth-client.ts";
 import { isWebOriginFillable } from "../src/vault/form-detector.ts";
 import { RUNTIME_CONFIG } from "../src/vault/runtime-config.ts";
@@ -48,7 +43,6 @@ let deleteConfirmTimer: number | null = null;
 let deleteConfirmArmed = false;
 let listRequestSeq = 0;
 let detailRequestSeq = 0;
-let generatorMode: "password" | "passphrase" = "password";
 
 const el = <T extends HTMLElement>(id: string): T => {
   const node = document.getElementById(id);
@@ -609,42 +603,16 @@ async function handleSaveEditor(): Promise<void> {
 
 function refreshGenerator(): void {
   const out = el("gen-output");
-  const lbl = el("gen-strength");
-
-  let value = "";
-  let strength: { level: string; entropyBits: number };
-
-  if (generatorMode === "password") {
-    const length = Number(el<HTMLInputElement>("gen-length").value);
-    el("gen-length-val").textContent = String(length);
-    value = generatePassword({
-      length,
-      uppercase: el<HTMLInputElement>("gen-upper").checked,
-      lowercase: el<HTMLInputElement>("gen-lower").checked,
-      digits: el<HTMLInputElement>("gen-digits").checked,
-      symbols: el<HTMLInputElement>("gen-symbols").checked,
-      excludeAmbiguous: el<HTMLInputElement>("gen-ambiguous").checked
-    });
-    strength = estimatePasswordStrength(value);
-  } else {
-    const words = Number(el<HTMLInputElement>("gen-words").value);
-    el("gen-words-val").textContent = String(words);
-    const opts = {
-      words,
-      separator: el<HTMLInputElement>("gen-separator").value,
-      capitalize: el<HTMLInputElement>("gen-capitalize").checked,
-      includeNumber: el<HTMLInputElement>("gen-include-number").checked
-    };
-    value = generatePassphrase(opts);
-    strength = estimatePassphraseStrength(opts);
-  }
-
-  out.textContent = value;
-  const readable =
-    strength.level === "very-strong"
-      ? "Very strong"
-      : strength.level[0].toUpperCase() + strength.level.slice(1);
-  lbl.textContent = `${readable} (${Math.round(strength.entropyBits)} bits)`;
+  const length = Number(el<HTMLInputElement>("gen-length").value);
+  el("gen-length-val").textContent = String(length);
+  out.textContent = generatePassword({
+    length,
+    uppercase: el<HTMLInputElement>("gen-upper").checked,
+    lowercase: el<HTMLInputElement>("gen-lower").checked,
+    digits: el<HTMLInputElement>("gen-digits").checked,
+    symbols: el<HTMLInputElement>("gen-symbols").checked,
+    excludeAmbiguous: el<HTMLInputElement>("gen-ambiguous").checked
+  });
 }
 
 async function syncUiFromState(): Promise<void> {
@@ -914,27 +882,13 @@ function wireEvents(): void {
   });
 
   // Generator controls
-  const generatorButtons = document.querySelectorAll<HTMLButtonElement>(".seg-btn[data-gen-mode]");
-  for (const button of generatorButtons) {
-    button.addEventListener("click", () => {
-      generatorMode = button.dataset.genMode === "passphrase" ? "passphrase" : "password";
-      for (const option of generatorButtons) option.classList.toggle("active", option === button);
-      el("gen-password-opts").hidden = generatorMode !== "password";
-      el("gen-passphrase-opts").hidden = generatorMode !== "passphrase";
-      refreshGenerator();
-    });
-  }
   for (const id of [
     "gen-length",
     "gen-upper",
     "gen-lower",
     "gen-digits",
     "gen-symbols",
-    "gen-ambiguous",
-    "gen-words",
-    "gen-separator",
-    "gen-capitalize",
-    "gen-include-number"
+    "gen-ambiguous"
   ]) {
     el(id).addEventListener("input", refreshGenerator);
     el(id).addEventListener("change", refreshGenerator);

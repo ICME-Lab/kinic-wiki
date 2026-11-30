@@ -153,7 +153,7 @@ fn parse_path(path: &str) -> Option<(String, String)> {
     {
         return None;
     }
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(encoded.len());
     let mut input = encoded.bytes();
     while let Some(byte) = input.next() {
         if byte == b'%' {
@@ -300,6 +300,32 @@ mod tests {
             assert!(serde_json::to_vec(&value).unwrap().len() <= budget);
             assert!(text.starts_with(&value));
             assert!(value.chars().count() <= MAX_TEXT);
+        }
+    }
+}
+
+#[cfg(test)]
+mod path_properties {
+    use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn encoded_separators_preserve_hierarchy(
+            database in "[a-zA-Z0-9_-]{1,20}",
+            segments in prop::collection::vec("[a-z0-9_-]{1,12}", 1..10),
+        ) {
+            let url = format!("{PREFIX}{database}/{}", segments.join("%2F"));
+            prop_assert_eq!(parse_path(&url), Some((database, format!("/{}", segments.join("/")))));
+        }
+
+        #[test]
+        fn decoded_invalid_segments_are_rejected(
+            left in "[a-z]{1,12}", right in "[a-z]{1,12}",
+            invalid in prop::sample::select(vec!["", "%2e", ".%2E", "%2e.", "%00"]),
+        ) {
+            let url = format!("{PREFIX}db/{left}%2f{invalid}%2F{right}");
+            prop_assert_eq!(parse_path(&url), None);
         }
     }
 }

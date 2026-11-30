@@ -320,7 +320,10 @@ impl JobQueue {
         Ok(())
     }
     pub fn acquire(&self) -> Result<Option<JobLease<'_>>> {
-        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
         let owner = self
             .conn
             .query_row("SELECT pid FROM owner WHERE singleton=1", [], |r| {
@@ -328,20 +331,14 @@ impl JobQueue {
             })
             .ok();
         if owner.is_some_and(process_alive) {
-            self.conn.execute_batch("ROLLBACK")?;
+            tx.rollback()?;
             return Ok(None);
         }
-        let result = self.conn.execute(
+        tx.execute(
             "INSERT OR REPLACE INTO owner(singleton,pid) VALUES(1,?1)",
             [std::process::id()],
-        );
-        match result {
-            Ok(_) => self.conn.execute_batch("COMMIT")?,
-            Err(e) => {
-                self.conn.execute_batch("ROLLBACK")?;
-                return Err(e.into());
-            }
-        }
+        )?;
+        tx.commit()?;
         Ok(Some(JobLease { queue: self }))
     }
 }
