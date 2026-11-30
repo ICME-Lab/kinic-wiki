@@ -23,14 +23,6 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         Bundle.main.object(forInfoDictionaryKey: "KINIC_VAULT_KEYCHAIN_ACCESS_GROUP") as? String
     }
 
-    private var autoCopyTOTPOnFill: Bool {
-        guard let defaults = UserDefaults(suiteName: appGroupID) else { return true }
-        if defaults.object(forKey: "vault.autofill.autoCopyTOTP") == nil {
-            return true
-        }
-        return defaults.bool(forKey: "vault.autofill.autoCopyTOTP")
-    }
-
     private func makeSnapshotStore() -> VaultAutoFillSnapshotStore? {
         guard let container = FileManager.default.containerURL(
             forSecurityApplicationGroupIdentifier: appGroupID
@@ -197,17 +189,6 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
                 logger.error("AutoFill failed: credential record not found in snapshot")
                 embedError("This login is no longer in your cached Vault. Open KinicWiki to refresh AutoFill.")
                 return
-            }
-
-            if autoCopyTOTPOnFill, let totpCode = decrypted.totpCode {
-                let expiry = Date().addingTimeInterval(90)
-                UIPasteboard.general.setItems(
-                    [[UIPasteboard.typeAutomatic: totpCode]],
-                    options: [
-                        .localOnly: true,
-                        .expirationDate: expiry,
-                    ]
-                )
             }
 
             let credential = ASPasswordCredential(
@@ -391,11 +372,6 @@ private struct AutoFillRootView: View {
                     }
                 }
                 Spacer()
-                if item.hasTotp {
-                    Label("2FA", systemImage: "key.fill")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                }
             }
         }
     }
