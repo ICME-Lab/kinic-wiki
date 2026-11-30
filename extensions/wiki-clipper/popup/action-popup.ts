@@ -169,6 +169,9 @@ function clearSensitiveUiState(): void {
 }
 
 function switchMainTab(tab: PopupTab): void {
+  if (tab !== "vault") {
+    resetDeleteConfirmation();
+  }
   el("panel-vault").hidden = tab !== "vault";
   el("panel-settings").hidden = tab !== "settings";
   for (const btn of document.querySelectorAll<HTMLButtonElement>(".nav-btn[data-tab]")) {
@@ -623,7 +626,7 @@ function renderEditorLogins(): void {
       head.appendChild(
         makeIconButton(
           SVG_TRASH,
-          "Remove login",
+          `Remove login ${index + 1}`,
           () => {
             editorLogins.splice(index, 1);
             renderEditorLogins();
@@ -655,12 +658,18 @@ function renderEditorLogins(): void {
     pwInput.addEventListener("input", () => {
       entry.password = pwInput.value;
     });
+    const toggleLabel = (revealed: boolean) =>
+      `${revealed ? "Hide" : "Show"} password for login ${index + 1}`;
     const toggleBtn = makeIconButton(
       entry.revealed ? SVG_EYE_OFF : SVG_EYE,
-      entry.revealed ? "Hide password" : "Show password",
+      toggleLabel(entry.revealed),
       () => {
         entry.revealed = !entry.revealed;
-        renderEditorLogins();
+        pwInput.type = entry.revealed ? "text" : "password";
+        const label = toggleLabel(entry.revealed);
+        toggleBtn.innerHTML = entry.revealed ? SVG_EYE_OFF : SVG_EYE;
+        toggleBtn.setAttribute("aria-label", label);
+        toggleBtn.title = label;
       }
     );
     pwWrap.append(pwInput, toggleBtn);
@@ -706,9 +715,21 @@ function openEditor(existing: DecryptedItemView | null): void {
   }
   renderEditorLogins();
 
-  el<HTMLTextAreaElement>("ed-urls").value = existing
-    ? [...new Set([existing.url, ...existing.urls].filter(Boolean))].join("\n")
-    : isWebOriginFillable(activeTabUrl) ? activeTabUrl : "";
+  if (existing) {
+    const loginUrls = new Set(
+      [existing.url, ...(existing.additionalLogins ?? []).map((entry) => entry.URL)]
+        .map((url) => (url ?? "").trim())
+        .filter(Boolean)
+    );
+    const extraUrls = [...new Set(
+      existing.urls
+        .map((url) => url.trim())
+        .filter((url) => url && !loginUrls.has(url))
+    )];
+    el<HTMLTextAreaElement>("ed-urls").value = extraUrls.join("\n");
+  } else {
+    el<HTMLTextAreaElement>("ed-urls").value = "";
+  }
   el<HTMLInputElement>("ed-tags").value = existing?.tags.join(", ") ?? "";
   el<HTMLTextAreaElement>("ed-notes").value = existing?.notes ?? "";
   el<HTMLInputElement>("ed-favorite").checked = Boolean(existing?.favorite);
@@ -737,7 +758,7 @@ async function handleSaveEditor(): Promise<void> {
       .split(/\r?\n/)
       .map((url) => url.trim())
       .filter(Boolean);
-    const primaryUrl = primary.url.trim() || textareaUrls[0] || "";
+    const primaryUrl = primary.url.trim();
     const urls = [...new Set([primaryUrl, ...additionalLogins.map((e) => e.URL), ...textareaUrls].filter(Boolean))];
 
     const saved = await sendSw<VaultItemSummary>({
