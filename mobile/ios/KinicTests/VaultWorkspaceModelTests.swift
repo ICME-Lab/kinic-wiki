@@ -162,13 +162,41 @@ struct VaultWorkspaceModelTests {
         #expect(model.editorPresentation == nil)
     }
 
-    private func emptyPersonalVault() throws -> VaultAutoFillSyncPayload {
+    @MainActor
+    @Test func unmodifiedEditDraftAndWrongKeyDoNotResumeAfterLock() throws {
+        let model = VaultWorkspaceModel.preview()
+        let firstItem = try #require(model.items.first)
+        try model.beginEditingItem(objectId: firstItem.objectIdBase64URL)
+        #expect(model.editorPresentation != nil)
+
+        // Locking without editing drops the draft completely so no secrets are retained while locked.
+        model.lock()
+        model.showWorkspace(try emptyPersonalVault(), items: [], unlockTicket: model.unlockRevision)
+        #expect(model.editorPresentation == nil)
+
+        // A modified draft cannot be restored if unlocked with a different root key.
+        model.beginCreatingItem(.credential)
+        let presentation = try #require(model.editorPresentation)
+        let draft = try #require(model.editorDraft(for: presentation))
+        draft.fields.password = "unsaved-secret"
+        model.lock()
+        model.showWorkspace(
+            try emptyPersonalVault(rootKey: SymmetricKey(size: .bits256)),
+            items: [],
+            unlockTicket: model.unlockRevision
+        )
+        #expect(model.editorPresentation == nil)
+    }
+
+    private func emptyPersonalVault(
+        rootKey: SymmetricKey = SymmetricKey(data: Data(repeating: 9, count: 32))
+    ) throws -> VaultAutoFillSyncPayload {
         let context = try VaultContext(
             canister: "rrkah-fqaaa-aaaaa-aaaaq-cai", owner: "rrkah-fqaaa-aaaaa-aaaaq-cai",
             vault: Data(repeating: 1, count: 16), nonce: Data(repeating: 2, count: 32), keyName: "test_key_1"
         )
         return VaultAutoFillSyncPayload(
-            snapshot: VaultAutoFillSnapshot(context: context, records: []), rootKey: SymmetricKey(size: .bits256)
+            snapshot: VaultAutoFillSnapshot(context: context, records: []), rootKey: rootKey
         )
     }
 

@@ -84,11 +84,11 @@ final class VaultWorkspaceModel {
     private(set) var connectionMode: VaultEnvironment?
     private(set) var configurationError: String?
     private(set) var principal: String? {
-        didSet { if oldValue != principal { storedEditorDraft = nil } }
+        didSet { if oldValue != principal { clearEditorDrafts() } }
     }
     private(set) var vaults: [VaultNativeHeader] = []
     private(set) var selectedVault: Data? {
-        didSet { if oldValue != selectedVault { storedEditorDraft = nil } }
+        didSet { if oldValue != selectedVault { clearEditorDrafts() } }
     }
     private(set) var offlineAutoFillVault: Data?
     private(set) var vaultListError: String?
@@ -99,8 +99,30 @@ final class VaultWorkspaceModel {
     private(set) var lastSyncedAt: Date?
     private(set) var items: [VaultItemSummary] = []
 
-    // Kept only in this workspace's memory. The presentation token invalidates old sheets on lock.
+    private struct SealedEditorDraftPayload: Codable {
+        enum Target: Codable {
+            case create(VaultDocumentKind)
+            case edit(objectId: String)
+        }
+        let id: UUID
+        let target: Target
+        let fields: VaultItemEditorDraft.Fields
+    }
+
+    private struct SealedEditorDraft {
+        let context: VaultContext
+        let draftID: UUID
+        let sealedData: Data
+    }
+
+    // Active plaintext draft exists only while unlocked; on lock, unsaved edits are AES-GCM sealed under activeRootKey.
     private var storedEditorDraft: (context: VaultContext, draft: VaultItemEditorDraft)?
+    @ObservationIgnored private var sealedEditorDraft: SealedEditorDraft?
+
+    private func clearEditorDrafts() {
+        storedEditorDraft = nil
+        sealedEditorDraft = nil
+    }
 
     var searchQuery = ""
     var selectedCategory: VaultCategoryFilter = .all
@@ -325,6 +347,7 @@ final class VaultWorkspaceModel {
     }
 
     func lock() {
+        sealAndReleaseActiveEditorDraft()
         unlockRevision += 1
         activeRootKey = nil
         activeSnapshot = nil
@@ -332,6 +355,29 @@ final class VaultWorkspaceModel {
         isUnlocked = false
         if status == "Vault unlocked." || status == "Viewing offline Vault. Sign in to sync or edit items." {
             status = ""
+        }
+    }
+
+    private func sealAndReleaseActiveEditorDraft() {
+        guard let stored = storedEditorDraft else { return }
+        defer { storedEditorDraft = nil }
+        guard stored.draft.hasUnsavedChanges, let rootKey = activeRootKey else {
+            sealedEditorDraft = nil
+            return
+        }
+        let target: SealedEditorDraftPayload.Target
+        switch stored.draft.mode {
+        case .create(let kind):
+            target = .create(kind)
+        case .edit(let item):
+            target = .edit(objectId: item.summary.objectIdBase64URL)
+        }
+        let payload = SealedEditorDraftPayload(id: stored.draft.id, target: target, fields: stored.draft.fields)
+        if let encoded = try? JSONEncoder().encode(payload),
+           let sealed = try? AES.GCM.seal(encoded, using: rootKey).combined {
+            sealedEditorDraft = SealedEditorDraft(context: stored.context, draftID: stored.draft.id, sealedData: sealed)
+        } else {
+            sealedEditorDraft = nil
         }
     }
 
@@ -413,6 +459,9 @@ final class VaultWorkspaceModel {
             vaults = list
             if let storedEditorDraft, !list.contains(where: { $0.id == storedEditorDraft.context.vault }) {
                 self.storedEditorDraft = nil
+            }
+            if let sealedEditorDraft, !list.contains(where: { $0.id == sealedEditorDraft.context.vault }) {
+                self.sealedEditorDraft = nil
             }
             let cachedVault = cache?.offlineSnapshotVaultId()
             if let cachedVault, !list.contains(where: { $0.id == cachedVault }) {
@@ -686,10 +735,40 @@ final class VaultWorkspaceModel {
         if let storedEditorDraft, storedEditorDraft.context != payload.snapshot.context {
             self.storedEditorDraft = nil
         }
+        if let sealedEditorDraft, sealedEditorDraft.context != payload.snapshot.context {
+            self.sealedEditorDraft = nil
+        }
         activeSnapshot = payload.snapshot
         activeRootKey = payload.rootKey
         self.items = items
         isUnlocked = true
+        restoreSealedEditorDraftIfPresent(payload: payload)
+    }
+
+    private func restoreSealedEditorDraftIfPresent(payload: VaultAutoFillSyncPayload) {
+        guard storedEditorDraft == nil, let sealed = sealedEditorDraft else { return }
+        sealedEditorDraft = nil
+        guard sealed.context == payload.snapshot.context,
+              let box = try? AES.GCM.SealedBox(combined: sealed.sealedData),
+              let plaintext = try? AES.GCM.open(box, using: payload.rootKey),
+              let decoded = try? JSONDecoder().decode(SealedEditorDraftPayload.self, from: plaintext) else {
+            return
+        }
+        switch decoded.target {
+        case .create(let kind):
+            guard kind != .attachment else { return }
+            storedEditorDraft = (
+                payload.snapshot.context,
+                VaultItemEditorDraft(id: decoded.id, mode: .create(kind), restoredFields: decoded.fields)
+            )
+        case .edit(let objectId):
+            guard let item = try? payload.snapshot.decryptItem(objectIdBase64URL: objectId, rootKey: payload.rootKey),
+                  item.summary.kind != .attachment else { return }
+            storedEditorDraft = (
+                payload.snapshot.context,
+                VaultItemEditorDraft(id: decoded.id, mode: .edit(item), restoredFields: decoded.fields)
+            )
+        }
     }
 
     private func updateCachedStatus(
@@ -812,7 +891,7 @@ final class VaultWorkspaceModel {
 
     func discardEditorDraft(_ presentation: VaultEditorPresentation) {
         guard editorPresentation == presentation else { return }
-        storedEditorDraft = nil
+        clearEditorDrafts()
     }
 
     func saveEditorDraft(_ presentation: VaultEditorPresentation) async throws {
@@ -832,9 +911,12 @@ final class VaultWorkspaceModel {
         case .attachment:
             throw VaultWorkspaceError.invalidInput("Attachments cannot be edited inline.")
         }
-        // A save may complete after the app has locked. Clear only the draft it saved.
-        if storedEditorDraft?.draft.id == presentation.draftID {
+        // A save may complete after the app has locked or after newer edits; clear only the exact draft that was saved.
+        if storedEditorDraft?.draft.id == presentation.draftID, storedEditorDraft?.draft.fields == fields {
             storedEditorDraft = nil
+        }
+        if sealedEditorDraft?.draftID == presentation.draftID {
+            sealedEditorDraft = nil
         }
     }
 
@@ -1080,7 +1162,7 @@ final class VaultWorkspaceModel {
         busy = true
         isSaving = false
         isAuthenticating = false
-        storedEditorDraft = nil
+        clearEditorDrafts()
         lock()
         if clearOffline {
             hasOfflineSnapshot = false

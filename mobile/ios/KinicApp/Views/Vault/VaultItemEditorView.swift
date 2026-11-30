@@ -33,7 +33,7 @@ final class VaultItemEditorDraft {
         }
     }
 
-    struct Fields: Equatable {
+    struct Fields: Equatable, Codable {
         var title = ""
         var username = ""
         var password = ""
@@ -43,34 +43,35 @@ final class VaultItemEditorDraft {
         var favorite = false
     }
 
-    let id = UUID()
+    let id: UUID
     let mode: Mode
     var fields: Fields
 
     private let initialFields: Fields
 
-    init(mode: Mode) {
+    init(id: UUID = UUID(), mode: Mode, restoredFields: Fields? = nil) {
+        self.id = id
         self.mode = mode
-        var fields = Fields()
+        var initial = Fields()
         if case .edit(let item) = mode {
-            fields.title = item.summary.title
-            fields.favorite = item.summary.favorite
+            initial.title = item.summary.title
+            initial.favorite = item.summary.favorite
             if let credential = item.credential {
-                fields.username = credential.username
-                fields.password = credential.password
+                initial.username = credential.username
+                initial.password = credential.password
                 let primary = credential.url.trimmingCharacters(in: .whitespacesAndNewlines)
-                fields.primaryURL = primary
-                fields.extraURLs = credential.urls.filter {
+                initial.primaryURL = primary
+                initial.extraURLs = credential.urls.filter {
                     let url = $0.trimmingCharacters(in: .whitespacesAndNewlines)
                     return !url.isEmpty && url != primary
                 }
-                fields.notes = credential.notes
+                initial.notes = credential.notes
             } else {
-                fields.notes = item.noteText ?? ""
+                initial.notes = item.noteText ?? ""
             }
         }
-        self.fields = fields
-        initialFields = fields
+        self.fields = restoredFields ?? initial
+        self.initialFields = initial
     }
 
     var hasUnsavedChanges: Bool { fields != initialFields }
@@ -222,6 +223,7 @@ private struct VaultItemEditorForm: View {
                     noteFormSection
                 }
             }
+            .disabled(isSaving)
             .navigationTitle(mode.navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
