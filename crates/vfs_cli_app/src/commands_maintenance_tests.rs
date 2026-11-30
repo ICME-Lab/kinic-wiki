@@ -3,9 +3,8 @@ use vfs_types::{Node, NodeKind};
 
 use crate::cli::{Cli, Command, ConnectionArgs, IdentityModeArg};
 use crate::commands::run_command;
-use crate::commands_fs_tests::MockClient;
+use crate::commands_fs_tests::{MockClient, test_connection};
 use crate::maintenance::{rebuild_index, rebuild_scope_index};
-use vfs_cli::connection::ResolvedConnection;
 
 fn node(path: &str, kind: NodeKind, content: &str) -> Node {
     Node {
@@ -30,17 +29,6 @@ fn test_cli(command: Command) -> Cli {
             canister_id: Some("aaaaa-aa".to_string()),
         },
         command,
-    }
-}
-
-fn test_connection() -> ResolvedConnection {
-    ResolvedConnection {
-        replica_host: "http://127.0.0.1:8000".to_string(),
-        canister_id: "aaaaa-aa".to_string(),
-        database_id: Some("default".to_string()),
-        replica_host_source: "test".to_string(),
-        canister_id_source: "test".to_string(),
-        database_id_source: Some("test".to_string()),
     }
 }
 

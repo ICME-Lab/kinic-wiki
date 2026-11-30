@@ -1,6 +1,7 @@
 // Where: extensions/wiki-clipper/src/content-ui.tsx
 // What: Inject export controls and opt-in Recall cards into supported AI chat pages.
 // Why: Users can save explicitly and bring relevant Kinic memories back into ChatGPT.
+import { databaseNameCounts, databaseNameKey } from "./database-names.js";
 import { computed, signal } from "@preact/signals";
 import { render } from "preact";
 import {
@@ -470,19 +471,6 @@ function databaseOptions() {
       {databaseOptionLabel(database, counts.get(databaseNameKey(database.name)) || 1)}
     </option>
   ));
-}
-
-function databaseNameCounts(values) {
-  const counts = new Map();
-  for (const database of values) {
-    const key = databaseNameKey(database.name);
-    counts.set(key, (counts.get(key) || 0) + 1);
-  }
-  return counts;
-}
-
-function databaseNameKey(name) {
-  return String(name || "").trim().toLowerCase();
 }
 
 function configWithDefaults(value) {

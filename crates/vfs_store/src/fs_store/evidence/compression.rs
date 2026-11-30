@@ -109,4 +109,91 @@ mod tests {
             assert!(unpack_blob(stored).is_err());
         }
     }
+
+    mod pbt {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(128))]
+
+            #[test]
+            fn json_blob_pack_unpack_is_lossless_and_never_expands(
+                body in "[\\x20-\\x7e\\n\\tあいう]{0,512}",
+                repeat in 1usize..=32,
+            ) {
+                let raw = serde_json::json!({ "text": body.repeat(repeat) }).to_string();
+                let packed = pack_blob(&raw);
+                prop_assert!(packed.len() <= raw.len());
+                prop_assert_eq!(unpack_blob(&packed).unwrap(), raw);
+            }
+
+            #[test]
+            fn unpack_blob_rejects_arbitrary_prefixed_payloads_without_panicking(
+                declared_len in prop_oneof![
+                    Just("0".to_string()),
+                    Just("4".to_string()),
+                    Just(MAX_ENCODED_EVIDENCE_BYTES.to_string()),
+                    Just((MAX_ENCODED_EVIDENCE_BYTES + 1).to_string()),
+                    Just("99999999999999999999".to_string()),
+                    Just("-1".to_string()),
+                    "[0-9a-zA-Z]{0,12}",
+                ],
+                payload in prop::collection::vec(any::<u8>(), 0..128),
+                use_raw_payload in any::<bool>(),
+            ) {
+                let encoded = if use_raw_payload {
+                    String::from_utf8_lossy(&payload).into_owned()
+                } else {
+                    STANDARD.encode(&payload)
+                };
+                let stored = format!("{PREFIX}{declared_len}:{encoded}");
+                if let Ok(decoded) = unpack_blob(&stored) {
+                    prop_assert!(decoded.len() <= MAX_ENCODED_EVIDENCE_BYTES);
+                }
+            }
+
+            #[test]
+            fn non_utf8_zlib_payload_is_always_rejected(
+                invalid_tail in prop::collection::vec(0x80u8..=0xffu8, 1..64),
+            ) {
+                let mut bytes = vec![0xffu8, 0xfeu8];
+                bytes.extend_from_slice(&invalid_tail);
+                let compressed = compress_to_vec_zlib(&bytes, 6);
+                let stored = format!("{PREFIX}{}:{}", bytes.len(), STANDARD.encode(compressed));
+                prop_assert!(unpack_blob(&stored).is_err());
+            }
+
+            #[test]
+            fn manifest_pack_unpack_is_lossless_and_detects_length_tampering(
+                original_len in 0u64..10_000_000,
+                piece_count in 0usize..=16,
+            ) {
+                let pieces: Vec<crate::evidence_codec::EvidencePiece> = (0..piece_count)
+                    .map(|i| crate::evidence_codec::EvidencePiece::Blob {
+                        run_id: format!("run-{i:04}"),
+                        sha256: format!("{i:064x}"),
+                        len: 100,
+                    })
+                    .collect();
+                let manifest = EncodedEvidence {
+                    version: 1,
+                    original_sha256: "a".repeat(64),
+                    original_len,
+                    pieces,
+                };
+                let packed = pack_manifest(&manifest).unwrap();
+                let unpacked = unpack_manifest(&packed).unwrap();
+                prop_assert_eq!(unpacked.original_len, manifest.original_len);
+                prop_assert_eq!(unpacked.original_sha256, manifest.original_sha256);
+                prop_assert_eq!(unpacked.pieces.len(), manifest.pieces.len());
+
+                if packed.contains("\"storage_codec\":\"zlib-v1\"") {
+                    let mut val: serde_json::Value = serde_json::from_str(&packed).unwrap();
+                    val["original_len"] = serde_json::json!(original_len.wrapping_add(1));
+                    prop_assert!(unpack_manifest(&val.to_string()).is_err());
+                }
+            }
+        }
+    }
 }

@@ -101,7 +101,14 @@ export function createRecoveryStore(storage: Pick<Storage, "getItem" | "setItem"
       for (let index = 0; index < (storage.length ?? 0); index++) {
         const key = storage.key!(index);
         if (!key?.startsWith(prefix)) continue;
-        const [otherOrigin, otherHost, otherLedger, otherSpender, otherTarget] = JSON.parse(key.slice(prefix.length));
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(key.slice(prefix.length));
+        } catch {
+          continue;
+        }
+        if (!Array.isArray(parsed) || parsed.length !== 5) continue;
+        const [otherOrigin, otherHost, otherLedger, otherSpender, otherTarget] = parsed;
         if (otherOrigin === origin && otherHost === host && otherSpender === spender && otherLedger !== ledger
           && otherTarget?.kind === "vault" && target.kind === "vault" && otherTarget.beneficiary === target.beneficiary)
           return true;

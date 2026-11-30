@@ -4,15 +4,26 @@ use super::*;
 use crate::learning::integration_tests::StoreClient;
 use crate::learning::project::{CONFIG_FILE, handle_project_command, load_project};
 
-fn connection() -> ResolvedConnection {
-    ResolvedConnection {
-        replica_host: "http://local".into(),
-        canister_id: "canister".into(),
-        database_id: Some("db".into()),
-        replica_host_source: "test".into(),
-        canister_id_source: "test".into(),
-        database_id_source: None,
-    }
+use crate::learning::integration_tests::connection;
+
+#[cfg(unix)]
+async fn codex_stop(
+    client: &StoreClient,
+    c: &ResolvedConnection,
+    state: &StateArgs,
+    cwd: &Path,
+    session: &str,
+) {
+    hooks::handle(
+        client,
+        c,
+        "codex",
+        None,
+        state,
+        json!({"event":"Stop","cwd":cwd,"session_id":session,"turn_id":"1"}),
+    )
+    .await
+    .unwrap();
 }
 
 #[cfg(unix)]
@@ -891,16 +902,7 @@ async fn status_and_drain_use_target_project_state_outside_project() {
             json: true,
         };
         hooks::handle(&client,&c,"codex",None,&state,json!({"event":"UserPromptSubmit","cwd":root,"session_id":"target-job","turn_id":"1","prompt":"portable advice"})).await.unwrap();
-        hooks::handle(
-            &client,
-            &c,
-            "codex",
-            None,
-            &state,
-            json!({"event":"Stop","cwd":root,"session_id":"target-job","turn_id":"1"}),
-        )
-        .await
-        .unwrap();
+        codex_stop(&client, &c, &state, root, "target-job").await;
     }
     let state = StateArgs {
         state_dir: None,
@@ -1051,16 +1053,7 @@ async fn delivery_gate_does_not_start_proposal_while_outbox_is_owned() {
     let c = connection();
     let r = hooks::handle(&client,&c,"codex",None,&state,json!({"event":"UserPromptSubmit","cwd":a,"session_id":"gate","turn_id":"1","prompt":"portable advice"})).await.unwrap();
     let run = r["run_id"].as_str().unwrap();
-    hooks::handle(
-        &client,
-        &c,
-        "codex",
-        None,
-        &state,
-        json!({"event":"Stop","cwd":a,"session_id":"gate","turn_id":"1"}),
-    )
-    .await
-    .unwrap();
+    codex_stop(&client, &c, &state, &a, "gate").await;
     let outbox = open_outbox(&client, &c, &state).unwrap();
     let db = rusqlite::Connection::open(
         state
@@ -1215,16 +1208,7 @@ async fn intake_publication_never_exposes_partial_json() {
 async fn delivery_review_plain_flush_never_launches_learning() {
     let (_dir, client, state, a, _) = fixture().await;
     let c = connection();
-    hooks::handle(
-        &client,
-        &c,
-        "codex",
-        None,
-        &state,
-        json!({"event":"Stop","cwd":a,"session_id":"plain","turn_id":"1"}),
-    )
-    .await
-    .unwrap();
+    codex_stop(&client, &c, &state, &a, "plain").await;
     open_outbox(&client, &c, &state)
         .unwrap()
         .flush(&client, "db")
@@ -1241,16 +1225,7 @@ async fn delivery_review_plain_flush_never_launches_learning() {
 async fn delivery_review_busy_background_preserves_its_project_wakeup() {
     let (_dir, client, state, a, b) = fixture().await;
     let c = connection();
-    hooks::handle(
-        &client,
-        &c,
-        "codex",
-        None,
-        &state,
-        json!({"event":"Stop","cwd":b,"session_id":"busy","turn_id":"1"}),
-    )
-    .await
-    .unwrap();
+    codex_stop(&client, &c, &state, &b, "busy").await;
     let owner = open_outbox(&client, &c, &state).unwrap();
     let lease = owner.acquire().unwrap().unwrap();
     job_driver::TEST_LAUNCHES.with(|calls| calls.borrow_mut().clear());
@@ -1296,16 +1271,7 @@ async fn drain_rechecks_delivery_after_sender_replacement_exits_busy() {
     let (dir, client, state, a, _) = fixture().await;
     let c = connection();
     hooks::handle(&client, &c, "codex", None, &state, json!({"event":"UserPromptSubmit","cwd":a,"session_id":"handoff","turn_id":"1","prompt":"portable advice"})).await.unwrap();
-    hooks::handle(
-        &client,
-        &c,
-        "codex",
-        None,
-        &state,
-        json!({"event":"Stop","cwd":a,"session_id":"handoff","turn_id":"1"}),
-    )
-    .await
-    .unwrap();
+    codex_stop(&client, &c, &state, &a, "handoff").await;
     let db_path = state
         .state_dir
         .as_ref()
@@ -1426,16 +1392,7 @@ async fn tool_delivery_wakes_learning_for_replayed_terminal() {
 async fn terminal_wakeup_survives_failed_delivery_until_later_tool_event() {
     let (_dir, client, state, a, _) = fixture().await;
     let c = connection();
-    hooks::handle(
-        &client,
-        &c,
-        "codex",
-        None,
-        &state,
-        json!({"event":"Stop","cwd":a,"session_id":"persist-wake","turn_id":"1"}),
-    )
-    .await
-    .unwrap();
+    codex_stop(&client, &c, &state, &a, "persist-wake").await;
     // A delivery attempt fails after the terminal event has been enqueued.
     client.deny.store(true, std::sync::atomic::Ordering::SeqCst);
     job_driver::TEST_LAUNCHES.with(|calls| calls.borrow_mut().clear());
@@ -1486,16 +1443,7 @@ async fn recall_wakeup_survives_delivery_failure() {
 async fn wakeup_remains_pending_when_drain_owner_is_busy() {
     let (_dir, client, state, a, _) = fixture().await;
     let c = connection();
-    hooks::handle(
-        &client,
-        &c,
-        "codex",
-        None,
-        &state,
-        json!({"event":"Stop","cwd":a,"session_id":"busy-owner","turn_id":"1"}),
-    )
-    .await
-    .unwrap();
+    codex_stop(&client, &c, &state, &a, "busy-owner").await;
     let project = load_project(&a.join(CONFIG_FILE)).unwrap();
     let queue = job_driver::queue(&client, &c, &state, &project).unwrap();
     let lease = queue.acquire().unwrap().unwrap();

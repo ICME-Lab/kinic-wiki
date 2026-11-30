@@ -8,7 +8,14 @@
       "types": "./index.d.ts",
       "default": "./index.js"
     },
-    "./api-guidance": "./api-guidance.json"
+    "./api-guidance": "./api-guidance.json",
+    "./candid-codecs": "./candid-codecs.ts",
+    "./markdown-frontmatter": "./markdown-frontmatter.ts",
+    "./search-normalizer": "./search-normalizer.ts",
+    "./skill-manifest": "./skill-manifest.ts",
+    "./skill-registry-operations": "./skill-registry-operations.ts",
+    "./skill-registry-package": "./skill-registry-package.ts",
+    "./vfs-folders": "./vfs-folders.ts"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs"

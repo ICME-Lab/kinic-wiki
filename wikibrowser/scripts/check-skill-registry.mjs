@@ -8,14 +8,15 @@ const adminHeader = readFileSync(new URL("../components/admin-header.tsx", impor
 const ui = readFileSync(new URL("../app/skills/skill-registry-ui.tsx", import.meta.url), "utf8");
 const catalog = readFileSync(new URL("../lib/skill-registry-catalog.ts", import.meta.url), "utf8");
 const details = readFileSync(new URL("../lib/skill-registry-details.ts", import.meta.url), "utf8");
-const operations = readFileSync(new URL("../lib/skill-registry-operations.ts", import.meta.url), "utf8");
-const packages = readFileSync(new URL("../lib/skill-registry-package.ts", import.meta.url), "utf8");
+const operations = readFileSync(new URL("../../packages/vfs-client-core/skill-registry-operations.ts", import.meta.url), "utf8");
+const packages = readFileSync(new URL("../../packages/vfs-client-core/skill-registry-package.ts", import.meta.url), "utf8");
 const folders = readFileSync(new URL("../lib/vfs-folders.ts", import.meta.url), "utf8");
+const sharedFolders = readFileSync(new URL("../../packages/vfs-client-core/vfs-folders.ts", import.meta.url), "utf8");
 const homeUi = readFileSync(new URL("../app/home-ui.tsx", import.meta.url), "utf8");
 const dashboardHomeClient = readFileSync(new URL("../app/dashboard/dashboard-home-client.tsx", import.meta.url), "utf8");
 const dashboardClient = readFileSync(new URL("../app/dashboard/dashboard-client.tsx", import.meta.url), "utf8");
 const inspector = readFileSync(new URL("../components/inspector.tsx", import.meta.url), "utf8");
-const skillManifest = readFileSync(new URL("../lib/skill-manifest.ts", import.meta.url), "utf8");
+const skillManifest = readFileSync(new URL("../../packages/vfs-client-core/skill-manifest.ts", import.meta.url), "utf8");
 const packageJson = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
 assert.match(route, /createFileRoute\("\/skills\/\$databaseId"\)/);
@@ -62,8 +63,8 @@ assert.match(packages, /setRootFrontmatterField/);
 assert.match(packages, /insertBeforeFrontmatterTerminator/);
 assert.doesNotMatch(packages, /replace\(\s*\/\\n---\//);
 assert.match(packages, /raw\.githubusercontent\.com/);
-const packageParser = await importSkillRegistryPackageForTest("../lib/skill-registry-package.ts");
-const manifestParser = await importSkillManifestForTest("../lib/skill-manifest.ts");
+const packageParser = await importSkillRegistryPackageForTest("../../packages/vfs-client-core/skill-registry-package.ts");
+const manifestParser = await importSkillManifestForTest("../../packages/vfs-client-core/skill-manifest.ts");
 const normalizedManifest = packageParser.normalizeManifestForSkill(
   "Skill.v1",
   "---\nkind: kinic.skill\nschema_version: 1\nid: Skill.v1\nversion: 0.1.0\nentry: SKILL.md\ntitle: Existing\ntags:\n  - Existing\nprovenance:\n  license: Existing-License\n---\n# Manifest\n",
@@ -113,7 +114,7 @@ assert.equal(
   null
 );
 assert.match(folders, /mkdirNodeAuthenticated/);
-assert.match(folders, /segments\.slice\(0, -1\)/);
+assert.match(sharedFolders, /segments\.slice\(0, -1\)/);
 assert.doesNotMatch(details, /improvement-proposals|kinic\.skill_improvement_proposal/);
 assert.match(client, /statusFilter/);
 assert.match(client, /RoleBanner/);

@@ -1,12 +1,11 @@
 import { Actor, HttpAgent, type Identity } from "@icp-sdk/core/agent";
 import { Principal } from "@icp-sdk/core/principal";
+import { normalizeDatabaseMetadata, normalizeDatabaseRole } from "@kinic/vfs-client-core/candid-codecs";
 import { candidOptional, isLocalReplicaHost } from "@kinic/vfs-client-core";
 import { classifyApiError, classifyCanisterError, invalidCanisterIdError } from "@/lib/api-errors";
 import { idlFactory } from "@kinic/vfs-candid";
 import type {
   CanisterHealth,
-  DatabaseMetadata,
-  DatabaseRole,
   DatabaseStatus,
   DatabaseSummary,
   IndexSqlJsonQueryResult,
@@ -131,7 +130,6 @@ function mutationErrorMetadata(code: Variant): {
   throw new ApiError("Unknown node mutation error code.", 502, "The browser and canister mutation contracts may be out of sync.", "wiki_api_version_mismatch");
 }
 
-
 export function rawDatabaseCycleCursor(cursor: string | null): [] | [bigint] {
   if (!cursor) return [];
   if (!/^[0-9]+$/.test(cursor)) {
@@ -171,15 +169,6 @@ export function databaseMetadataOrFallback(raw: RawDatabaseSummary): RawDatabase
   };
 }
 
-export function normalizeDatabaseMetadata(raw: RawDatabaseMetadata): DatabaseMetadata {
-  return {
-    name: raw.name,
-    description: raw.description,
-    llmSummary: raw.llm_summary[0] ?? null,
-    tagsJson: raw.tags_json
-  };
-}
-
 export function normalizeIndexSqlJsonQueryResult(raw: RawIndexSqlJsonQueryResult): IndexSqlJsonQueryResult {
   return {
     rows: raw.rows,
@@ -210,17 +199,8 @@ export function normalizeWikiMetricsPoint(raw: RawWikiMetricsPoint): WikiMetrics
   };
 }
 
+export { normalizeDatabaseMetadata, normalizeDatabaseRole } from "@kinic/vfs-client-core/candid-codecs";
 export { isLocalReplicaHost as isLocalHost };
-
-export function normalizeDatabaseRole(role: Variant): DatabaseRole {
-  if ("Owner" in role) {
-    return "owner";
-  }
-  if ("Writer" in role) {
-    return "writer";
-  }
-  return "reader";
-}
 
 export function normalizeDatabaseStatus(status: Variant): DatabaseStatus {
   if ("Active" in status) {

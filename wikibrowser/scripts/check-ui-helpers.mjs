@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { importStrippedTsForTest } from "../../scripts/strip-ts-for-test.mjs";
 
 const { collectLintHints, provenancePathFor, rawSourceLinksFor } = await importTs("../lib/lint-hints.ts");
-const { normalizeSearchHit } = await importTs("../lib/search-normalizer.ts");
+const { normalizeSearchHit } = await importTs("../../packages/vfs-client-core/search-normalizer.ts");
 const { readBrowserNodeCache } = await importTs("../lib/browser-node-cache.ts");
 const { sortChildNodes } = await importTs("../lib/child-sort.ts");
 const { folderIndexPath, isFolderIndexNode, isReservedFolderIndexName, visibleChildren } = await importTs("../lib/folder-index.ts");

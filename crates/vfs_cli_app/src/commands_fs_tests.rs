@@ -38,7 +38,18 @@ pub(crate) struct MockClient {
     pub(crate) path_searches: std::sync::Mutex<Vec<SearchNodePathsRequest>>,
 }
 
-fn test_connection() -> ResolvedConnection {
+fn test_connection_args() -> ConnectionArgs {
+    ConnectionArgs {
+        database_id: Some("default".to_string()),
+        local: false,
+        replica_host: None,
+        canister_id: None,
+        identity_mode: IdentityModeArg::Auto,
+        allow_non_ii_identity: false,
+    }
+}
+
+pub(crate) fn test_connection() -> ResolvedConnection {
     ResolvedConnection {
         replica_host: "http://127.0.0.1:8000".to_string(),
         canister_id: "aaaaa-aa".to_string(),
@@ -355,14 +366,7 @@ async fn write_node_accepts_source_paths_without_schema_validation() {
         run_command(
             &client,
             Cli {
-                connection: ConnectionArgs {
-                    database_id: Some("default".to_string()),
-                    local: false,
-                    replica_host: None,
-                    canister_id: None,
-                    identity_mode: IdentityModeArg::Auto,
-                    allow_non_ii_identity: false,
-                },
+                connection: test_connection_args(),
                 command: Command::WriteNode {
                     path: path.to_string(),
                     kind: NodeKindArg::Source,
@@ -403,14 +407,7 @@ async fn write_node_allows_non_canonical_source_paths() {
         run_command(
             &client,
             Cli {
-                connection: ConnectionArgs {
-                    database_id: Some("default".to_string()),
-                    local: false,
-                    replica_host: None,
-                    canister_id: None,
-                    identity_mode: IdentityModeArg::Auto,
-                    allow_non_ii_identity: false,
-                },
+                connection: test_connection_args(),
                 command: Command::WriteNode {
                     path: path.to_string(),
                     kind: NodeKindArg::Source,
@@ -448,14 +445,7 @@ async fn move_node_allows_non_canonical_source_target() {
     run_command(
         &client,
         Cli {
-            connection: ConnectionArgs {
-                database_id: Some("default".to_string()),
-                local: false,
-                replica_host: None,
-                canister_id: None,
-                identity_mode: IdentityModeArg::Auto,
-                allow_non_ii_identity: false,
-            },
+            connection: test_connection_args(),
             command: Command::MoveNode {
                 from_path: "/Sources/web/abc.md".to_string(),
                 to_path: "/Sources/web/wrong.txt".to_string(),
@@ -504,14 +494,7 @@ async fn delete_node_autofills_folder_index_etag() {
     run_command(
         &client,
         Cli {
-            connection: ConnectionArgs {
-                database_id: Some("default".to_string()),
-                local: false,
-                replica_host: None,
-                canister_id: None,
-                identity_mode: IdentityModeArg::Auto,
-                allow_non_ii_identity: false,
-            },
+            connection: test_connection_args(),
             command: Command::DeleteNode {
                 path: "/Knowledge/topic".to_string(),
                 expected_etag: Some("etag-folder".to_string()),
@@ -544,14 +527,7 @@ async fn purge_source_capture_dry_run_does_not_delete() {
     run_command(
         &client,
         Cli {
-            connection: ConnectionArgs {
-                database_id: Some("default".to_string()),
-                local: false,
-                replica_host: None,
-                canister_id: None,
-                identity_mode: IdentityModeArg::Auto,
-                allow_non_ii_identity: false,
-            },
+            connection: test_connection_args(),
             command: Command::PurgeSourceCapture {
                 url: Some("https://example.com/page#fragment".to_string()),
                 source_path: None,
@@ -579,14 +555,7 @@ async fn purge_source_capture_requires_force_for_wide_target_delete() {
     let error = run_command(
         &client,
         Cli {
-            connection: ConnectionArgs {
-                database_id: Some("default".to_string()),
-                local: false,
-                replica_host: None,
-                canister_id: None,
-                identity_mode: IdentityModeArg::Auto,
-                allow_non_ii_identity: false,
-            },
+            connection: test_connection_args(),
             command: Command::PurgeSourceCapture {
                 url: None,
                 source_path: Some("/Sources/web/1.md".to_string()),
@@ -615,14 +584,7 @@ async fn purge_source_capture_deletes_request_source_and_generated_tree_with_eta
     run_command(
         &client,
         Cli {
-            connection: ConnectionArgs {
-                database_id: Some("default".to_string()),
-                local: false,
-                replica_host: None,
-                canister_id: None,
-                identity_mode: IdentityModeArg::Auto,
-                allow_non_ii_identity: false,
-            },
+            connection: test_connection_args(),
             command: Command::PurgeSourceCapture {
                 url: None,
                 source_path: Some("/Sources/web/1.md".to_string()),
@@ -683,14 +645,7 @@ async fn purge_source_capture_deletes_index_only_folder_with_folder_index_etag()
     run_command(
         &client,
         Cli {
-            connection: ConnectionArgs {
-                database_id: Some("default".to_string()),
-                local: false,
-                replica_host: None,
-                canister_id: None,
-                identity_mode: IdentityModeArg::Auto,
-                allow_non_ii_identity: false,
-            },
+            connection: test_connection_args(),
             command: Command::PurgeSourceCapture {
                 url: None,
                 source_path: Some("/Sources/web/1.md".to_string()),
@@ -739,14 +694,7 @@ async fn purge_source_capture_rejects_unsafe_target_paths() {
         let error = run_command(
             &client,
             Cli {
-                connection: ConnectionArgs {
-                    database_id: Some("default".to_string()),
-                    local: false,
-                    replica_host: None,
-                    canister_id: None,
-                    identity_mode: IdentityModeArg::Auto,
-                    allow_non_ii_identity: false,
-                },
+                connection: test_connection_args(),
                 command: Command::PurgeSourceCapture {
                     url: Some("https://example.com/page".to_string()),
                     source_path: None,
@@ -790,14 +738,7 @@ async fn purge_source_capture_rejects_prefix_bleed_from_list_nodes() {
     let error = run_command(
         &client,
         Cli {
-            connection: ConnectionArgs {
-                database_id: Some("default".to_string()),
-                local: false,
-                replica_host: None,
-                canister_id: None,
-                identity_mode: IdentityModeArg::Auto,
-                allow_non_ii_identity: false,
-            },
+            connection: test_connection_args(),
             command: Command::PurgeSourceCapture {
                 url: Some("https://example.com/page".to_string()),
                 source_path: None,
@@ -826,14 +767,7 @@ async fn purge_source_capture_rejects_request_paths_outside_ingest_prefix() {
     let error = run_command(
         &client,
         Cli {
-            connection: ConnectionArgs {
-                database_id: Some("default".to_string()),
-                local: false,
-                replica_host: None,
-                canister_id: None,
-                identity_mode: IdentityModeArg::Auto,
-                allow_non_ii_identity: false,
-            },
+            connection: test_connection_args(),
             command: Command::PurgeSourceCapture {
                 url: Some("https://example.com/page".to_string()),
                 source_path: None,
@@ -877,14 +811,7 @@ async fn purge_source_capture_rejects_unsafe_request_source_path() {
     let error = run_command(
         &client,
         Cli {
-            connection: ConnectionArgs {
-                database_id: Some("default".to_string()),
-                local: false,
-                replica_host: None,
-                canister_id: None,
-                identity_mode: IdentityModeArg::Auto,
-                allow_non_ii_identity: false,
-            },
+            connection: test_connection_args(),
             command: Command::PurgeSourceCapture {
                 url: Some("https://example.com/page".to_string()),
                 source_path: None,
@@ -912,14 +839,7 @@ async fn purge_source_capture_returns_error_when_delete_fails() {
     let error = run_command(
         &client,
         Cli {
-            connection: ConnectionArgs {
-                database_id: Some("default".to_string()),
-                local: false,
-                replica_host: None,
-                canister_id: None,
-                identity_mode: IdentityModeArg::Auto,
-                allow_non_ii_identity: false,
-            },
+            connection: test_connection_args(),
             command: Command::PurgeSourceCapture {
                 url: None,
                 source_path: Some("/Sources/web/1.md".to_string()),
@@ -960,14 +880,7 @@ async fn purge_source_capture_source_path_rejects_non_source_nodes() {
     let error = run_command(
         &client,
         Cli {
-            connection: ConnectionArgs {
-                database_id: Some("default".to_string()),
-                local: false,
-                replica_host: None,
-                canister_id: None,
-                identity_mode: IdentityModeArg::Auto,
-                allow_non_ii_identity: false,
-            },
+            connection: test_connection_args(),
             command: Command::PurgeSourceCapture {
                 url: None,
                 source_path: Some("/Knowledge/foo.md".to_string()),
@@ -1012,14 +925,7 @@ async fn purge_source_capture_source_path_requires_matching_request() {
     run_command(
         &client,
         Cli {
-            connection: ConnectionArgs {
-                database_id: Some("default".to_string()),
-                local: false,
-                replica_host: None,
-                canister_id: None,
-                identity_mode: IdentityModeArg::Auto,
-                allow_non_ii_identity: false,
-            },
+            connection: test_connection_args(),
             command: Command::PurgeSourceCapture {
                 url: None,
                 source_path: Some("/Sources/web/2.md".to_string()),
@@ -1059,14 +965,7 @@ async fn purge_source_capture_source_path_requires_request_source_path() {
     run_command(
         &client,
         Cli {
-            connection: ConnectionArgs {
-                database_id: Some("default".to_string()),
-                local: false,
-                replica_host: None,
-                canister_id: None,
-                identity_mode: IdentityModeArg::Auto,
-                allow_non_ii_identity: false,
-            },
+            connection: test_connection_args(),
             command: Command::PurgeSourceCapture {
                 url: None,
                 source_path: Some("/Sources/web/1.md".to_string()),
@@ -1107,14 +1006,7 @@ async fn purge_source_capture_source_path_requires_matching_request_source_path(
     run_command(
         &client,
         Cli {
-            connection: ConnectionArgs {
-                database_id: Some("default".to_string()),
-                local: false,
-                replica_host: None,
-                canister_id: None,
-                identity_mode: IdentityModeArg::Auto,
-                allow_non_ii_identity: false,
-            },
+            connection: test_connection_args(),
             command: Command::PurgeSourceCapture {
                 url: None,
                 source_path: Some("/Sources/web/1.md".to_string()),
@@ -1142,14 +1034,7 @@ async fn purge_source_capture_source_path_uses_request_side_source_path() {
     run_command(
         &client,
         Cli {
-            connection: ConnectionArgs {
-                database_id: Some("default".to_string()),
-                local: false,
-                replica_host: None,
-                canister_id: None,
-                identity_mode: IdentityModeArg::Auto,
-                allow_non_ii_identity: false,
-            },
+            connection: test_connection_args(),
             command: Command::PurgeSourceCapture {
                 url: None,
                 source_path: Some("/Sources/web/1.md".to_string()),
@@ -1225,14 +1110,7 @@ async fn purge_source_capture_source_path_deletes_all_matching_requests() {
     run_command(
         &client,
         Cli {
-            connection: ConnectionArgs {
-                database_id: Some("default".to_string()),
-                local: false,
-                replica_host: None,
-                canister_id: None,
-                identity_mode: IdentityModeArg::Auto,
-                allow_non_ii_identity: false,
-            },
+            connection: test_connection_args(),
             command: Command::PurgeSourceCapture {
                 url: None,
                 source_path: Some("/Sources/web/1.md".to_string()),

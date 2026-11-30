@@ -43,6 +43,10 @@ CREATE TABLE fs_links (
 CREATE INDEX fs_nodes_path_covering_idx
 ON fs_nodes (path, kind, updated_at, etag);
 
+CREATE INDEX fs_nodes_folders_path_idx
+ON fs_nodes (path)
+WHERE kind = 'folder';
+
 CREATE INDEX fs_nodes_recent_covering_idx
 ON fs_nodes (updated_at DESC, path ASC, kind, etag);
 

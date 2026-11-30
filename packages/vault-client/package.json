@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/api.ts",
     "./contracts": "./src/contracts.ts",
+    "./hex": "./src/hex.ts",
     "./session": "./src/session.ts"
   },
   "dependencies": {

@@ -148,22 +148,19 @@ impl Outbox {
         Ok(owner.is_some_and(super::jobs::process_alive))
     }
     pub(super) fn acquire(&self) -> Result<Option<FlushLease<'_>>> {
-        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
         if self.flush_owner_active()? {
-            self.conn.execute_batch("ROLLBACK")?;
+            tx.rollback()?;
             return Ok(None);
         }
-        let result = self.conn.execute(
+        tx.execute(
             "INSERT OR REPLACE INTO learning_outbox_owner(scope,pid) VALUES(?1,?2)",
             params![self.scope, std::process::id()],
-        );
-        match result {
-            Ok(_) => self.conn.execute_batch("COMMIT")?,
-            Err(e) => {
-                self.conn.execute_batch("ROLLBACK")?;
-                return Err(e.into());
-            }
-        }
+        )?;
+        tx.commit()?;
         self.refresh_snapshot();
         Ok(Some(FlushLease { outbox: self }))
     }
