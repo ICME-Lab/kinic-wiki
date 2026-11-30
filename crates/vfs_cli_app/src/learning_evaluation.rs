@@ -875,6 +875,7 @@ pub fn validate_report(report: &EvaluationReport) -> Result<()> {
             validate_allowed_path(path)?;
         }
     }
+    let empty_context_hash = digest(b"");
     for sample in &report.samples {
         let task = tasks
             .get(&sample.task_id)
@@ -902,7 +903,7 @@ pub fn validate_report(report: &EvaluationReport) -> Result<()> {
         }
         if sample.mode == EvaluationMode::None {
             ensure!(
-                sample.context_hash == digest(b""),
+                sample.context_hash == empty_context_hash,
                 "none mode contains knowledge"
             );
         }
@@ -1023,8 +1024,11 @@ fn compare_selected(
         baseline_mode != candidate_mode,
         "comparison requires distinct modes"
     );
-    type Key = (String, u32);
-    let select = |report: &EvaluationReport, mode| -> Result<BTreeMap<Key, EvaluationSample>> {
+    fn select(
+        report: &EvaluationReport,
+        mode: EvaluationMode,
+        split: TaskSplit,
+    ) -> Result<BTreeMap<(&str, u32), &EvaluationSample>> {
         let mut result = BTreeMap::new();
         for sample in report
             .samples
@@ -1033,15 +1037,15 @@ fn compare_selected(
         {
             ensure!(
                 result
-                    .insert((sample.task_id.clone(), sample.trial), sample.clone())
+                    .insert((sample.task_id.as_str(), sample.trial), sample)
                     .is_none(),
                 "duplicate task/trial sample"
             );
         }
         Ok(result)
-    };
-    let baseline = select(before, baseline_mode)?;
-    let candidate = select(after, candidate_mode)?;
+    }
+    let baseline = select(before, baseline_mode, split)?;
+    let candidate = select(after, candidate_mode, split)?;
     ensure!(
         baseline.keys().eq(candidate.keys()),
         "comparison requires exactly matched task/trial pairs"

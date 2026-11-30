@@ -3,19 +3,9 @@ use super::{
     cli::{LearnCommand, StateArgs},
     project::*,
 };
+use crate::learning::integration_tests::connection;
 use crate::learning_runner::RunnerConfig;
 use std::{path::Path, process::Command};
-use vfs_cli::connection::ResolvedConnection;
-fn connection() -> ResolvedConnection {
-    ResolvedConnection {
-        replica_host: "http://local".into(),
-        canister_id: "canister".into(),
-        database_id: Some("db".into()),
-        replica_host_source: "test".into(),
-        canister_id_source: "test".into(),
-        database_id_source: None,
-    }
-}
 fn state() -> StateArgs {
     StateArgs {
         state_dir: None,

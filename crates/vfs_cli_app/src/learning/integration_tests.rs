@@ -925,3 +925,14 @@ async fn run_acknowledgement_never_treats_exclusion_as_delivery() {
     outbox.flush(&client, "db").await.unwrap();
     assert!(outbox.run_acknowledged("other").unwrap());
 }
+
+pub(super) fn connection() -> vfs_cli::connection::ResolvedConnection {
+    vfs_cli::connection::ResolvedConnection {
+        replica_host: "http://local".into(),
+        canister_id: "canister".into(),
+        database_id: Some("db".into()),
+        replica_host_source: "test".into(),
+        canister_id_source: "test".into(),
+        database_id_source: None,
+    }
+}
