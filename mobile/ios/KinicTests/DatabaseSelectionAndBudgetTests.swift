@@ -3,6 +3,21 @@ import Testing
 @testable import Kinic
 
 struct DatabaseSelectionAndBudgetTests {
+    @Test func shareDestinationDoesNotChangeTheWorkingDatabase() throws {
+        let name = "share-destination-tests.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let app = SharedDefaultsStore(defaults: defaults)
+        let share = SharedDefaultsStore(defaults: defaults)
+        app.selectDatabase("working", configuration: .preview, principal: "alice")
+        #expect(share.shareDestination(configuration: .preview, principal: "alice") == "working")
+
+        share.setShareDestination("capture", configuration: .preview, principal: "alice")
+        #expect(app.selectedDatabase(configuration: .preview, principal: "alice") == "working")
+        #expect(share.shareDestination(configuration: .preview, principal: "alice") == "capture")
+        #expect(share.shareDestination(configuration: .preview, principal: "bob").isEmpty)
+    }
+
     @Test func selectionIsSharedButAccountScoped() throws {
         let name = "selection-tests.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: name))

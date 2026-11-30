@@ -57,6 +57,76 @@ struct AskAIModelTests {
     }
 
     @Test
+    func retryReusesFailedWorkerTurnAndKeepsNextDraft() async throws {
+        let previousMessages = [
+            AskAIMessage(role: .user, text: "Earlier question"),
+            AskAIMessage(role: .assistant, text: "Earlier answer")
+        ]
+        let conversation = AskAIConversation(databaseId: "db_test", databaseTitle: "Test DB", messages: previousMessages)
+        let provider = AskAIKnowledgeProviderStub(sources: [])
+        provider.usesWorkerAskAI = true
+        var questions: [String] = []
+        provider.onWorkerAnswer = { question in
+            questions.append(question)
+            if questions.count == 1 {
+                throw AssistantHTTPError(status: 503, code: "deepseek_unavailable", confirmedTurnFailure: true)
+            }
+            return AskAIWorkerResult(kind: "conversation", answer: "Recovered answer", sources: [], trace: nil, insufficient: false)
+        }
+        let store = AskAIStoreStub(savedConversations: [conversation])
+        let model = AskAIModel(knowledgeProvider: provider, client: AskAICompletionStub(responses: []), store: store)
+        await model.load()
+        model.draft = "Question to retry"
+        model.send()
+        try await waitUntilFinished(model)
+        try await waitForSavedMessage(store, state: .failed)
+        let failedTurn = try #require(model.messages.last)
+        let messageIDs = model.messages.map(\.id)
+
+        model.draft = "Next draft"
+        #expect(model.retryableAssistantID == failedTurn.id)
+        model.retryFailedAnswer(failedTurn.id)
+        #expect(model.retryableAssistantID == nil)
+        model.retryFailedAnswer(failedTurn.id)
+        try await waitUntilFinished(model)
+        try await waitForSavedMessage(store, state: .complete)
+
+        #expect(questions == ["Question to retry", "Question to retry"])
+        #expect(provider.receivedWorkerHistory == [previousMessages, previousMessages])
+        #expect(model.messages.map(\.id) == messageIDs)
+        #expect(model.messages.map(\.text) == ["Earlier question", "Earlier answer", "Question to retry", "Recovered answer"])
+        #expect(model.draft == "Next draft")
+        #expect(await store.savedConversations.first?.messages == model.messages)
+    }
+
+    @Test(arguments: [true, false])
+    func retryIsUnavailableWhenWorkerSubmissionIsUnconfirmed(timesOut: Bool) async throws {
+        let provider = AskAIKnowledgeProviderStub(sources: [])
+        provider.usesWorkerAskAI = true
+        provider.onWorkerAnswer = { _ in
+            if timesOut { throw URLError(.timedOut) }
+            throw AssistantHTTPError(status: 503, code: "deepseek_unavailable")
+        }
+        let model = AskAIModel(
+            knowledgeProvider: provider,
+            client: AskAICompletionStub(responses: []),
+            store: AskAIStoreStub()
+        )
+        await model.load()
+        model.draft = "Question with unknown outcome"
+        model.send()
+        try await waitUntilFinished(model)
+        let failedTurn = try #require(model.messages.last)
+        #expect(failedTurn.state == .failed)
+        #expect(model.retryableAssistantID == nil)
+
+        model.retryFailedAnswer(failedTurn.id)
+
+        #expect(!model.isGenerating)
+        #expect(model.messages.last == failedTurn)
+    }
+
+    @Test
     func stoppingWhileControlConnectsCancelsUnsentQuestion() async throws {
         let conversation = AssistantConversationModel(configuration: .preview)
         conversation.loadScreenshotFixture()
@@ -1758,6 +1828,7 @@ private final class AskAIKnowledgeProviderStub: AskAIKnowledgeProviding {
     private(set) var openedPaths: [String] = []
     private(set) var cancelWorkerCallCount = 0
     private(set) var endWorkerCallCount = 0
+    private(set) var receivedWorkerHistory: [[AskAIMessage]] = []
 
     init(sources: [AskAIContextSource], candidateCount: Int? = nil) {
         self.sources = sources
@@ -1808,6 +1879,7 @@ private final class AskAIKnowledgeProviderStub: AskAIKnowledgeProviding {
         question: String,
         history: [AskAIMessage]
     ) async throws -> AskAIWorkerResult {
+        receivedWorkerHistory.append(history)
         if let onWorkerAnswer { return try await onWorkerAnswer(question) }
         if let workerDelay {
             try await Task.sleep(for: workerDelay)

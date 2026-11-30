@@ -1,11 +1,13 @@
 // Where: mobile/ios/KinicApp/Views/Vault/VaultItemEditorView.swift
-// What: Create and edit sheet for Vault credentials and secure notes via SaveInline.
-// Why: Users need full 1Password-grade editing on iOS without dropping URLs, TOTP, tags, or custom fields.
+// What: Create and edit sheet for Vault credentials (multi-login) and secure notes via SaveInline.
+// Why: Users can edit logins and notes without dropping URLs, TOTP, tags, or custom fields,
+//      and unsaved drafts survive background lock/unlock via encrypted draft restoration.
 
 import KinicVaultCore
 import SwiftUI
 
-struct VaultItemEditorView: View {
+@MainActor @Observable
+final class VaultItemEditorDraft {
     enum Mode {
         case create(VaultDocumentKind)
         case edit(VaultDecryptedItem)
@@ -32,85 +34,115 @@ struct VaultItemEditorView: View {
         }
     }
 
-    @Bindable var model: VaultWorkspaceModel
-    let mode: Mode
-    let onSaved: (String) -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var scenePhase
-
-    struct EditableLogin: Identifiable, Equatable {
+    struct EditableLogin: Identifiable, Equatable, Codable {
         let id: UUID
         var url: String
         var username: String
         var password: String
-        var isPasswordVisible: Bool
 
         init(
             id: UUID = UUID(),
             url: String = "",
             username: String = "",
-            password: String = "",
-            isPasswordVisible: Bool = false
+            password: String = ""
         ) {
             self.id = id
             self.url = url
             self.username = username
             self.password = password
-            self.isPasswordVisible = isPasswordVisible
         }
     }
 
-    @State private var title: String
-    @State private var logins: [EditableLogin]
-    @State private var extraURLs: [String]
-    @State private var notes: String
-    @State private var favorite: Bool
+    struct Fields: Equatable, Codable {
+        var title = ""
+        var logins: [EditableLogin] = [EditableLogin()]
+        var extraURLs: [String] = []
+        var notes = ""
+        var favorite = false
 
-    @State private var isSaving = false
-    @State private var saveError: String?
-    @State private var confirmsDiscard = false
+        var username: String {
+            get { logins.first?.username ?? "" }
+            set {
+                if logins.isEmpty {
+                    logins = [EditableLogin(username: newValue)]
+                } else {
+                    logins[0].username = newValue
+                }
+            }
+        }
 
-    private let initialFingerprint: String
-    private let preservedTags: [String]
-    private let preservedCustomFields: [VaultCustomField]
+        var password: String {
+            get { logins.first?.password ?? "" }
+            set {
+                if logins.isEmpty {
+                    logins = [EditableLogin(password: newValue)]
+                } else {
+                    logins[0].password = newValue
+                }
+            }
+        }
 
-    init(
-        model: VaultWorkspaceModel,
-        mode: Mode,
-        onSaved: @escaping (String) -> Void
-    ) {
-        self.model = model
+        var primaryURL: String {
+            get { logins.first?.url ?? "" }
+            set {
+                if logins.isEmpty {
+                    logins = [EditableLogin(url: newValue)]
+                } else {
+                    logins[0].url = newValue
+                }
+            }
+        }
+
+        init(
+            title: String = "",
+            logins: [EditableLogin] = [EditableLogin()],
+            extraURLs: [String] = [],
+            notes: String = "",
+            favorite: Bool = false
+        ) {
+            self.title = title
+            self.logins = logins.isEmpty ? [EditableLogin()] : logins
+            self.extraURLs = extraURLs
+            self.notes = notes
+            self.favorite = favorite
+        }
+
+        init(
+            title: String,
+            username: String,
+            password: String,
+            primaryURL: String,
+            extraURLs: [String] = [],
+            notes: String = "",
+            favorite: Bool = false
+        ) {
+            self.title = title
+            self.logins = [EditableLogin(url: primaryURL, username: username, password: password)]
+            self.extraURLs = extraURLs
+            self.notes = notes
+            self.favorite = favorite
+        }
+    }
+
+    let id: UUID
+    let mode: Mode
+    var fields: Fields
+
+    private let initialFields: Fields
+
+    init(id: UUID = UUID(), mode: Mode, restoredFields: Fields? = nil) {
+        self.id = id
         self.mode = mode
-        self.onSaved = onSaved
-
-        let initTitle: String
-        let initLogins: [EditableLogin]
-        let initExtraURLs: [String]
-        let initNotes: String
-        let initFavorite: Bool
-        let initTags: [String]
-        let initCustomFields: [VaultCustomField]
-
-        switch mode {
-        case .create:
-            initTitle = ""
-            initLogins = [EditableLogin()]
-            initExtraURLs = []
-            initNotes = ""
-            initFavorite = false
-            initTags = []
-            initCustomFields = []
-        case .edit(let item):
-            initTitle = item.summary.title
-            initFavorite = item.summary.favorite
-            initTags = item.summary.tags
-            if let cred = item.credential {
-                let primaryURL = cred.url.trimmingCharacters(in: .whitespacesAndNewlines)
+        var initial = Fields()
+        if case .edit(let item) = mode {
+            initial.title = item.summary.title
+            initial.favorite = item.summary.favorite
+            if let credential = item.credential {
+                let primaryURL = credential.url.trimmingCharacters(in: .whitespacesAndNewlines)
                 var loadedLogins = [
-                    EditableLogin(url: primaryURL, username: cred.username, password: cred.password)
+                    EditableLogin(url: primaryURL, username: credential.username, password: credential.password)
                 ]
-                for extra in cred.additionalLogins {
+                for extra in credential.additionalLogins {
                     loadedLogins.append(
                         EditableLogin(
                             url: extra.url.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -119,203 +151,91 @@ struct VaultItemEditorView: View {
                         )
                     )
                 }
-                initLogins = loadedLogins
-                let loginURLs = Set(loadedLogins.map { $0.url }.filter { !$0.isEmpty })
-                initExtraURLs = cred.urls.filter {
-                    let t = $0.trimmingCharacters(in: .whitespacesAndNewlines)
-                    return !t.isEmpty && !loginURLs.contains(t)
+                initial.logins = loadedLogins
+                let loginURLs = Set(loadedLogins.map(\.url).filter { !$0.isEmpty })
+                initial.extraURLs = credential.urls.filter {
+                    let url = $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return !url.isEmpty && !loginURLs.contains(url)
                 }
-                initNotes = cred.notes
-                initCustomFields = cred.customFields
+                initial.notes = credential.notes
             } else {
-                initLogins = [EditableLogin()]
-                initExtraURLs = []
-                initNotes = item.noteText ?? ""
-                initCustomFields = []
+                initial.notes = item.noteText ?? ""
             }
         }
-
-        _title = State(initialValue: initTitle)
-        _logins = State(initialValue: initLogins)
-        _extraURLs = State(initialValue: initExtraURLs)
-        _notes = State(initialValue: initNotes)
-        _favorite = State(initialValue: initFavorite)
-        self.preservedTags = initTags
-        self.preservedCustomFields = initCustomFields
-
-        self.initialFingerprint = Self.fingerprint(
-            title: initTitle,
-            logins: initLogins,
-            extraURLs: initExtraURLs,
-            notes: initNotes,
-            favorite: initFavorite
-        )
+        self.fields = restoredFields ?? initial
+        self.initialFields = initial
     }
 
-    private static func fingerprint(
-        title: String,
-        logins: [EditableLogin],
-        extraURLs: [String],
-        notes: String,
-        favorite: Bool
-    ) -> String {
-        let loginSig = logins
-            .map { [$0.url, $0.username, $0.password].joined(separator: "\u{1E}") }
-            .joined(separator: "\u{1D}")
-        return [title, loginSig, extraURLs.joined(separator: ","), notes, "\(favorite)"].joined(separator: "\u{1F}")
-    }
+    var hasUnsavedChanges: Bool { fields != initialFields }
+    var tags: [String] { mode.existingSummary?.tags ?? [] }
 
-    private var hasUnsavedChanges: Bool {
-        Self.fingerprint(
-            title: title,
-            logins: logins,
-            extraURLs: extraURLs,
-            notes: notes,
-            favorite: favorite
-        ) != initialFingerprint
-    }
-
-    private var extractedDomains: [String] {
-        VaultCredentialCodec.extractDomains(logins.map(\.url) + extraURLs)
-    }
-
-    static func canSubmit(isUnlocked: Bool, isSaving: Bool, title: String) -> Bool {
-        isUnlocked && !isSaving
-            && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    static func validationHint(title: String) -> String? {
-        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "Enter a title to enable Save."
-        }
-        return nil
-    }
-
-    static func makeCredentialRecord(
-        mode: Mode,
-        title: String,
-        username: String,
-        password: String,
-        primaryURL: String,
-        extraURLs: [String],
-        notes: String,
-        customFields: [VaultCustomField],
-        favorite: Bool,
-        tags: [String],
-        additionalLogins: [VaultAdditionalLogin]? = nil
-    ) -> VaultCredentialRecord {
-        let cleanedExtraURLs = extraURLs
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        let trimmedPrimary = primaryURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolvedAdditionalLogins: [VaultAdditionalLogin]
-        let preservedTotp: String
+    var credentialRecord: VaultCredentialRecord {
+        let originalCredential: VaultCredentialRecord?
         if case .edit(let item) = mode {
-            resolvedAdditionalLogins = additionalLogins ?? (item.credential?.additionalLogins ?? [])
-            preservedTotp = item.credential?.totp ?? ""
+            originalCredential = item.credential
         } else {
-            resolvedAdditionalLogins = additionalLogins ?? []
-            preservedTotp = ""
+            originalCredential = nil
         }
-        let allURLs = ([trimmedPrimary] + resolvedAdditionalLogins.map { $0.url.trimmingCharacters(in: .whitespacesAndNewlines) } + cleanedExtraURLs)
-            .filter { !$0.isEmpty }
+        let primary = fields.logins.first ?? EditableLogin()
+        let primaryURL = primary.url.trimmingCharacters(in: .whitespacesAndNewlines)
+        let additional = fields.logins.dropFirst().map {
+            VaultAdditionalLogin(
+                username: $0.username.trimmingCharacters(in: .whitespacesAndNewlines),
+                password: $0.password,
+                url: $0.url.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+        }.filter { !$0.username.isEmpty || !$0.password.isEmpty || !$0.url.isEmpty }
+        let extraURLs = fields.extraURLs.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         var seen = Set<String>()
-        let uniqueURLs = allURLs.filter { seen.insert($0).inserted }
+        var allURLs: [String] = []
+        for candidate in ([primaryURL] + additional.map(\.url) + extraURLs) where !candidate.isEmpty {
+            if seen.insert(candidate).inserted {
+                allURLs.append(candidate)
+            }
+        }
         return VaultCredentialRecord(
-            label: title.trimmingCharacters(in: .whitespacesAndNewlines),
-            username: username.trimmingCharacters(in: .whitespacesAndNewlines),
-            password: password,
-            url: trimmedPrimary,
-            urls: uniqueURLs,
-            additionalLogins: resolvedAdditionalLogins,
-            totp: preservedTotp,
-            notes: notes,
-            customFields: customFields,
-            favorite: favorite,
+            label: fields.title.trimmingCharacters(in: .whitespacesAndNewlines),
+            username: primary.username.trimmingCharacters(in: .whitespacesAndNewlines),
+            password: primary.password,
+            url: primaryURL,
+            urls: allURLs,
+            additionalLogins: additional,
+            totp: originalCredential?.totp ?? "",
+            notes: fields.notes,
+            customFields: originalCredential?.customFields ?? [],
+            favorite: fields.favorite,
             tags: tags
         )
     }
+}
 
-    private var canSubmit: Bool {
-        Self.canSubmit(isUnlocked: model.isUnlocked, isSaving: isSaving, title: title)
-    }
+struct VaultEditorPresentation: Identifiable, Hashable {
+    let draftID: UUID
+    let unlockRevision: Int
 
-    private var validationHint: String? {
-        Self.validationHint(title: title)
-    }
+    var id: Self { self }
+}
+
+struct VaultItemEditorView: View {
+    let model: VaultWorkspaceModel
+    let presentation: VaultEditorPresentation
+    let showToast: (String) -> Void
+
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if let saveError {
-                    Section {
-                        Label(saveError, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(KinicDesign.errorRed)
-                            .font(.footnote)
-                    }
-                } else if let validationHint, hasUnsavedChanges {
-                    Section {
-                        Label(validationHint, systemImage: "info.circle")
-                            .foregroundStyle(.secondary)
-                            .font(.footnote)
-                    }
-                }
-
-                Section {
-                    TextField(mode.kind == .note ? "Note title" : "Title (e.g. GitHub)", text: $title)
-                        .textInputAutocapitalization(.words)
-                    Toggle(isOn: $favorite) {
-                        HStack(spacing: 10) {
-                            Image(systemName: favorite ? "star.fill" : "star")
-                                .foregroundStyle(favorite ? KinicDesign.warmYellow : .secondary)
-                            Text("Favorite")
-                        }
-                    }
-                    .tint(KinicDesign.warmYellow)
-                }
-
-                if mode.kind == .credential {
-                    credentialFormSections
-                } else {
-                    noteFormSection
-                }
+        ZStack {
+            if let draft = model.editorDraft(for: presentation) {
+                VaultItemEditorForm(
+                    model: model,
+                    presentation: presentation,
+                    draft: draft,
+                    showToast: showToast
+                )
+                .accessibilityHidden(scenePhase != .active)
+                .allowsHitTesting(scenePhase == .active)
             }
-            .navigationTitle(mode.navigationTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        if hasUnsavedChanges {
-                            confirmsDiscard = true
-                        } else {
-                            dismiss()
-                        }
-                    }
-                    .disabled(isSaving)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if isSaving {
-                        ProgressView()
-                    } else {
-                        Button("Save") {
-                            Task { await save() }
-                        }
-                        .fontWeight(.semibold)
-                        .disabled(!canSubmit)
-                    }
-                }
-            }
-            .onChange(of: model.isUnlocked) { _, unlocked in
-                if !unlocked { dismiss() }
-            }
-            .interactiveDismissDisabled(hasUnsavedChanges || isSaving)
-            .alert("Discard Changes?", isPresented: $confirmsDiscard) {
-                Button("Keep Editing", role: .cancel) {}
-                Button("Discard", role: .destructive) { dismiss() }
-            }
-        }
-        .overlay {
-            if scenePhase != .active {
+            if scenePhase != .active || model.editorPresentation != presentation {
                 ZStack {
                     KinicDesign.appBackground
                         .ignoresSafeArea()
@@ -332,10 +252,125 @@ struct VaultItemEditorView: View {
         }
     }
 
+    static func canSubmit(isUnlocked: Bool, isSaving: Bool, title: String) -> Bool {
+        isUnlocked && !isSaving
+            && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    static func validationHint(title: String) -> String? {
+        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "Enter a title to enable Save."
+        }
+        return nil
+    }
+}
+
+private struct VaultItemEditorForm: View {
+    let model: VaultWorkspaceModel
+    let presentation: VaultEditorPresentation
+    @Bindable var draft: VaultItemEditorDraft
+    let showToast: (String) -> Void
+
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var visiblePasswordLoginIDs: Set<UUID> = []
+    @State private var isSaving = false
+    @State private var saveError: String?
+    @State private var confirmsDiscard = false
+
+    private var mode: VaultItemEditorDraft.Mode { draft.mode }
+
+    private var extractedDomains: [String] {
+        VaultCredentialCodec.extractDomains(draft.fields.logins.map(\.url) + draft.fields.extraURLs)
+    }
+
+    private var canSubmit: Bool {
+        scenePhase == .active && model.canWrite && VaultItemEditorView.canSubmit(
+            isUnlocked: model.isUnlocked, isSaving: isSaving, title: draft.fields.title
+        )
+    }
+
+    private var validationHint: String? {
+        VaultItemEditorView.validationHint(title: draft.fields.title)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let saveError {
+                    Section {
+                        Label(saveError, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(KinicDesign.errorRed)
+                            .font(.footnote)
+                    }
+                } else if let validationHint, draft.hasUnsavedChanges {
+                    Section {
+                        Label(validationHint, systemImage: "info.circle")
+                            .foregroundStyle(.secondary)
+                            .font(.footnote)
+                    }
+                }
+
+                Section {
+                    TextField(mode.kind == .note ? "Note title" : "Title (e.g. GitHub)", text: $draft.fields.title)
+                        .textInputAutocapitalization(.words)
+                    Toggle(isOn: $draft.fields.favorite) {
+                        HStack(spacing: 10) {
+                            Image(systemName: draft.fields.favorite ? "star.fill" : "star")
+                                .foregroundStyle(draft.fields.favorite ? KinicDesign.warmYellow : .secondary)
+                            Text("Favorite")
+                        }
+                    }
+                    .tint(KinicDesign.warmYellow)
+                }
+
+                if mode.kind == .credential {
+                    credentialFormSections
+                } else {
+                    noteFormSection
+                }
+            }
+            .disabled(isSaving)
+            .navigationTitle(mode.navigationTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        if draft.hasUnsavedChanges {
+                            confirmsDiscard = true
+                        } else {
+                            model.discardEditorDraft(presentation)
+                        }
+                    }
+                    .disabled(isSaving)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if isSaving {
+                        ProgressView()
+                    } else {
+                        Button("Save") {
+                            Task { await save() }
+                        }
+                        .fontWeight(.semibold)
+                        .disabled(!canSubmit)
+                    }
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { visiblePasswordLoginIDs.removeAll() }
+            }
+            .interactiveDismissDisabled(draft.hasUnsavedChanges || isSaving)
+            .alert("Discard Changes?", isPresented: $confirmsDiscard) {
+                Button("Keep Editing", role: .cancel) {}
+                Button("Discard", role: .destructive) { model.discardEditorDraft(presentation) }
+            }
+        }
+    }
+
     @ViewBuilder
     private var credentialFormSections: some View {
-        ForEach($logins) { $login in
-            let canRemove = logins.count > 1
+        ForEach($draft.fields.logins) { $login in
+            let canRemove = draft.fields.logins.count > 1
+            let isVisible = visiblePasswordLoginIDs.contains(login.id)
             Section {
                 HStack {
                     TextField("https://example.com", text: $login.url)
@@ -345,7 +380,8 @@ struct VaultItemEditorView: View {
                         .textContentType(.URL)
                     if canRemove {
                         Button(role: .destructive) {
-                            logins.removeAll { $0.id == login.id }
+                            visiblePasswordLoginIDs.remove(login.id)
+                            draft.fields.logins.removeAll { $0.id == login.id }
                         } label: {
                             Image(systemName: "trash")
                         }
@@ -361,7 +397,7 @@ struct VaultItemEditorView: View {
 
                 HStack {
                     Group {
-                        if login.isPasswordVisible {
+                        if isVisible {
                             TextField("Password", text: $login.password)
                                 .font(.system(.body, design: .monospaced))
                         } else {
@@ -373,35 +409,39 @@ struct VaultItemEditorView: View {
                     .autocorrectionDisabled()
 
                     Button {
-                        login.isPasswordVisible.toggle()
+                        if isVisible {
+                            visiblePasswordLoginIDs.remove(login.id)
+                        } else {
+                            visiblePasswordLoginIDs.insert(login.id)
+                        }
                     } label: {
-                        Image(systemName: login.isPasswordVisible ? "eye.slash" : "eye")
+                        Image(systemName: isVisible ? "eye.slash" : "eye")
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.borderless)
-                    .accessibilityLabel(login.isPasswordVisible ? "Hide password" : "Show password")
+                    .accessibilityLabel(isVisible ? "Hide password" : "Show password")
                 }
             }
         }
 
         Section {
             Button {
-                logins.append(EditableLogin())
+                draft.fields.logins.append(VaultItemEditorDraft.EditableLogin())
             } label: {
                 Label("Add Login", systemImage: "plus.circle")
             }
         }
 
         Section {
-            ForEach(extraURLs.indices, id: \.self) { index in
+            ForEach(draft.fields.extraURLs.indices, id: \.self) { index in
                 HStack {
-                    TextField("Additional URL", text: $extraURLs[index])
+                    TextField("Additional URL", text: $draft.fields.extraURLs[index])
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                         .textContentType(.URL)
                     Button(role: .destructive) {
-                        extraURLs.remove(at: index)
+                        draft.fields.extraURLs.remove(at: index)
                     } label: {
                         Image(systemName: "minus.circle.fill")
                     }
@@ -411,7 +451,7 @@ struct VaultItemEditorView: View {
             }
 
             Button {
-                extraURLs.append("")
+                draft.fields.extraURLs.append("")
             } label: {
                 Label("Add Additional URL", systemImage: "plus.circle")
             }
@@ -426,80 +466,38 @@ struct VaultItemEditorView: View {
         }
 
         Section {
-            TextEditor(text: $notes)
+            TextEditor(text: $draft.fields.notes)
                 .frame(minHeight: 88)
         } header: {
             Text("Notes")
         } footer: {
-            Text("Leaving the app locks the Vault and closes unsaved edits to protect your secrets.")
+            Text("Leaving the app locks the Vault. Unlock it to continue editing.")
         }
     }
 
     private var noteFormSection: some View {
         Section("Secure Note") {
-            TextEditor(text: $notes)
+            TextEditor(text: $draft.fields.notes)
                 .frame(minHeight: 220)
         }
     }
 
     private func save() async {
+        guard canSubmit else { return }
         saveError = nil
         isSaving = true
         defer { isSaving = false }
 
+        let message = switch mode {
+        case .create(.note): "Note saved to Vault"
+        case .create(.credential): "Login saved to Vault"
+        default: "Saved to Vault"
+        }
         do {
-            let savedID: String
-            switch mode.kind {
-            case .credential:
-                let primary = logins.first ?? EditableLogin()
-                let additional = logins.dropFirst().map {
-                    VaultAdditionalLogin(
-                        username: $0.username.trimmingCharacters(in: .whitespacesAndNewlines),
-                        password: $0.password,
-                        url: $0.url.trimmingCharacters(in: .whitespacesAndNewlines)
-                    )
-                }.filter { !$0.username.isEmpty || !$0.password.isEmpty || !$0.url.isEmpty }
-                let record = Self.makeCredentialRecord(
-                    mode: mode,
-                    title: title,
-                    username: primary.username,
-                    password: primary.password,
-                    primaryURL: primary.url,
-                    extraURLs: extraURLs,
-                    notes: notes,
-                    customFields: preservedCustomFields,
-                    favorite: favorite,
-                    tags: preservedTags,
-                    additionalLogins: additional
-                )
-                savedID = try await model.saveCredential(
-                    existing: mode.existingSummary,
-                    title: title,
-                    record: record
-                )
-            case .note:
-                savedID = try await model.saveNote(
-                    existing: mode.existingSummary,
-                    title: title,
-                    body: notes,
-                    favorite: favorite,
-                    tags: preservedTags
-                )
-            case .attachment:
-                throw VaultWorkspaceError.invalidInput("Attachments cannot be edited inline.")
-            }
-            onSaved(savedID)
-            dismiss()
+            try await model.saveEditorDraft(presentation)
+            showToast(message)
         } catch {
             saveError = error.localizedDescription
         }
     }
-}
-
-#Preview {
-    VaultItemEditorView(
-        model: .preview(),
-        mode: .create(.credential),
-        onSaved: { _ in }
-    )
 }

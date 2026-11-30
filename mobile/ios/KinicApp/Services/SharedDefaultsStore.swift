@@ -39,6 +39,15 @@ struct SharedDefaultsStore: @unchecked Sendable {
         defaults.set(id, forKey: selectionKey(configuration: configuration, principal: principal))
     }
 
+    func shareDestination(configuration: AppConfiguration, principal: String) -> String {
+        defaults.string(forKey: selectionKey(configuration: configuration, principal: principal) + ".share")
+            ?? selectedDatabase(configuration: configuration, principal: principal)
+    }
+
+    func setShareDestination(_ id: String, configuration: AppConfiguration, principal: String) {
+        defaults.set(id, forKey: selectionKey(configuration: configuration, principal: principal) + ".share")
+    }
+
     var isDarkAppearanceEnabled: Bool {
         get {
             defaults.bool(forKey: Self.isDarkAppearanceEnabledKey)

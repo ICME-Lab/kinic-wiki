@@ -1,5 +1,5 @@
 // Where: mobile/ios/KinicApp/Views/Vault/VaultItemDetailView.swift
-// What: Decrypted detail view for Vault logins and secure notes with live TOTP and one-tap copy.
+// What: Decrypted detail view for Vault logins and secure notes with one-tap copy.
 // Why: Plaintext is decrypted strictly on demand and cleared when the view disappears or Vault locks.
 
 import KinicVaultCore
@@ -14,7 +14,6 @@ struct VaultItemDetailView: View {
     @State private var decrypted: VaultDecryptedItem?
     @State private var loadError: String?
     @State private var isPasswordVisible = false
-    @State private var isShowingEditor = false
     @State private var confirmsDelete = false
     @State private var isDeleting = false
     @State private var revealedAdditionalLoginIndices: Set<Int> = []
@@ -25,7 +24,7 @@ struct VaultItemDetailView: View {
 
     var body: some View {
         Group {
-            if let decrypted {
+            if model.isUnlocked, let decrypted {
                 detailForm(decrypted)
             } else if let loadError {
                 ContentUnavailableView(
@@ -50,22 +49,15 @@ struct VaultItemDetailView: View {
                     }
                     .accessibilityLabel(decrypted.summary.favorite ? "Remove from Favorites" : "Add to Favorites")
 
-                    Button("Edit") {
-                        isShowingEditor = true
+                    Button("Edit", systemImage: "pencil") {
+                        do {
+                            try model.beginEditingItem(objectId: objectId)
+                        } catch {
+                            showToast(error.localizedDescription)
+                        }
                     }
+                    .labelStyle(.iconOnly)
                 }
-            }
-        }
-        .sheet(isPresented: $isShowingEditor, onDismiss: { reloadDecrypted() }) {
-            if let decrypted {
-                VaultItemEditorView(
-                    model: model,
-                    mode: .edit(decrypted),
-                    onSaved: { _ in
-                        reloadDecrypted()
-                        showToast("Saved to Vault")
-                    }
-                )
             }
         }
         .alert("Delete Item?", isPresented: $confirmsDelete) {
@@ -79,6 +71,7 @@ struct VaultItemDetailView: View {
             Text("This removes \"\(summary?.title ?? "this item")\" from your Vault and AutoFill cache.")
         }
         .onAppear { reloadDecrypted() }
+        .onChange(of: summary?.revision) { reloadDecrypted() }
         .onDisappear {
             decrypted = nil
             isPasswordVisible = false
@@ -319,13 +312,12 @@ struct VaultItemDetailView: View {
                 Text("Secure Note")
                 Spacer()
                 if !noteText.isEmpty {
-                    Button {
+                    Button("Copy Note", systemImage: "doc.on.doc") {
                         VaultClipboardHelper.copy(noteText, kind: .secretField)
                         showToast("Note copied · clears in 60s")
-                    } label: {
-                        Label("Copy", systemImage: "doc.on.doc")
-                            .font(.caption.weight(.semibold))
                     }
+                    .labelStyle(.iconOnly)
+                    .frame(minWidth: 44, minHeight: 44)
                 }
             }
         }

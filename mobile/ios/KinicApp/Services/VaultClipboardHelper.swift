@@ -1,6 +1,6 @@
 // Where: mobile/ios/KinicApp/Services/VaultClipboardHelper.swift
 // What: Local-only, expiring clipboard helper for Vault secrets.
-// Why: Passwords and 2FA codes must not leak through Universal Clipboard or stay indefinitely.
+// Why: Vault secrets must not leak through Universal Clipboard or stay indefinitely.
 
 import Foundation
 #if canImport(UIKit)
@@ -9,21 +9,19 @@ import UIKit
 
 enum VaultClipboardKind: Equatable, Sendable {
     case password
-    case totp
     case secretField
     case plain
 
     var expirationSeconds: TimeInterval? {
         switch self {
         case .password, .secretField: 60
-        case .totp: 90
         case .plain: nil
         }
     }
 
     var isLocalOnly: Bool {
         switch self {
-        case .password, .totp, .secretField: true
+        case .password, .secretField: true
         case .plain: false
         }
     }

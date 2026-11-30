@@ -25,7 +25,13 @@ struct BrowseDatabaseListView: View {
                     if model.isLoadingDatabases && model.browseListDatabases.isEmpty {
                         ProgressView("Loading databases…")
                     } else if model.browseListDatabases.isEmpty, let error = model.databaseListError {
-                        ContentUnavailableView("Could not load databases", systemImage: "wifi.exclamationmark", description: Text(error))
+                        ContentUnavailableView {
+                            Label("Could Not Load Databases", systemImage: "wifi.exclamationmark")
+                        } description: {
+                            Text(error)
+                        } actions: {
+                            Button("Try Again", systemImage: "arrow.clockwise", action: refresh)
+                        }
                     } else if model.browseListDatabases.isEmpty {
                         ContentUnavailableView("No readable databases", systemImage: "externaldrive")
                     }

@@ -164,13 +164,23 @@ struct BrowseDocumentView: View {
                     if model.isLoadingDocument && model.documentNode?.path != normalizedPath {
                         ProgressView()
                             .tint(KinicDesign.hotPink)
-                    } else if let error = model.documentError {
-                        Text(error)
-                            .foregroundStyle(.red)
-                    } else if let node = currentNode {
-                        BrowseDocumentContent(node: node, mode: documentMode)
                     } else {
-                        ContentUnavailableView("Select a node", systemImage: "doc.text")
+                        if let error = model.documentError {
+                            ContentUnavailableView {
+                                Label("Could Not Load Page", systemImage: "wifi.exclamationmark")
+                            } description: {
+                                Text(error)
+                            } actions: {
+                                Button("Try Again", systemImage: "arrow.clockwise") {
+                                    model.startLoadBrowseDocument(normalizedPath)
+                                }
+                            }
+                        }
+                        if let node = currentNode {
+                            BrowseDocumentContent(node: node, mode: documentMode)
+                        } else if model.documentError == nil {
+                            ContentUnavailableView("Select a node", systemImage: "doc.text")
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

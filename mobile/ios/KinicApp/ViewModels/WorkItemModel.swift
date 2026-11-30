@@ -12,6 +12,13 @@ protocol WorkItemRuntimeProviding: AnyObject {
     /// The database currently chosen on Home. Reading needs `canRead`; writing needs `canWrite`.
     var workItemDatabase: DatabaseSummary? { get }
     var workItemSession: KinicIdentitySession? { get }
+    func canWriteWorkItems(in databaseId: String) -> Bool
+}
+
+extension WorkItemRuntimeProviding {
+    func canWriteWorkItems(in databaseId: String) -> Bool {
+        workItemDatabase?.databaseId == databaseId && workItemDatabase?.canWrite == true
+    }
 }
 
 @MainActor
@@ -75,6 +82,7 @@ final class WorkItemModel {
     private var commentsGeneration = 0
     private var renderedDatabaseId: String?
     private var renderedPrincipal: String?
+    private var sendingCaptureIDs: Set<String> = []
 
     init(
         runtime: any WorkItemRuntimeProviding,
@@ -353,7 +361,13 @@ final class WorkItemModel {
     /// Retries one locally stored capture without changing its destination database.
     func retryLocalCapture(_ captureId: String) async {
         guard let record = localCaptures.first(where: { $0.captureId == captureId }) else { return }
-        await send(record)
+        await send(record, explicitDestination: true)
+    }
+
+    func canSendLocalCapture(_ capture: WorkItemCaptureRecord) -> Bool {
+        guard let databaseId = capture.databaseId, capture.principal == runtime.workItemPrincipal,
+              capture.principal == runtime.workItemSession?.principal else { return false }
+        return !sendingCaptureIDs.contains(capture.captureId) && runtime.canWriteWorkItems(in: databaseId)
     }
 
     /// Explicitly choose a destination only for a capture that has never had one.
@@ -901,7 +915,7 @@ final class WorkItemModel {
     }
 
     @discardableResult
-    private func send(_ record: WorkItemCaptureRecord) async -> Bool {
+    private func send(_ record: WorkItemCaptureRecord, explicitDestination: Bool = false) async -> Bool {
         guard record.principal == runtime.workItemPrincipal,
               record.principal == runtime.workItemSession?.principal else {
             actionError = "This item belongs to another account."
@@ -911,14 +925,12 @@ final class WorkItemModel {
             actionError = "Choose a database before sending."
             return false
         }
-        guard let database = runtime.workItemDatabase, database.databaseId == databaseId, database.canWrite else {
+        guard explicitDestination ? runtime.canWriteWorkItems(in: databaseId) : canSendFromHome(record) else {
             actionError = "You do not have write access to this database."
             return false
         }
-        guard session.principal == record.principal else {
-            actionError = "This item belongs to another account."
-            return false
-        }
+        guard sendingCaptureIDs.insert(record.captureId).inserted else { return false }
+        defer { sendingCaptureIDs.remove(record.captureId) }
         let draft = WorkItemCreateDraft(
             id: record.captureId,
             title: record.provisionalTitle,
@@ -932,16 +944,18 @@ final class WorkItemModel {
         do {
             _ = try await repository.create(draft, databaseId: databaseId, session: session)
         } catch {
-            if belongsToCurrentContext() { actionError = Self.message(for: error) }
+            if belongsToCurrentContext() || (explicitDestination && runtime.workItemPrincipal == record.principal) {
+                actionError = Self.message(for: error)
+            }
             return false
         }
         if let store {
             try? store.markCaptureSent(id: record.captureId, at: Self.nowMilliseconds())
         }
-        if belongsToCurrentContext() {
+        if runtime.workItemPrincipal == record.principal {
             actionError = nil
             refreshLocalCaptures()
-            await refreshRemote(force: true)
+            if belongsToCurrentContext() { await refreshRemote(force: true) }
         }
         return true
     }

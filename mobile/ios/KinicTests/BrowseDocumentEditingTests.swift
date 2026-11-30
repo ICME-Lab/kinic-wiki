@@ -9,6 +9,29 @@ import Testing
 
 struct BrowseDocumentEditingTests {
     @MainActor @Test
+    func offlineFolderRefreshKeepsAlreadyLoadedChildren() async throws {
+        let fixture = try BrowseEditingFixture(listBrowseChildrenRemotely: { _, _, _ in
+            throw URLError(.notConnectedToInternet)
+        })
+        defer { fixture.cleanup() }
+        let model = fixture.model
+        setDatabaseAccess(model, role: .owner, status: .active)
+        let child = ChildNode(path: "/Knowledge", name: "Knowledge", kind: .folder,
+                              updatedAt: nil, etag: nil, sizeBytes: nil, hasChildren: false, isVirtual: false)
+        model.loadedBrowsePath = "/"
+        model.childNodes = [child]
+
+        model.startLoadBrowsePath("/")
+        for _ in 0..<100 where model.browseError == nil {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+
+        #expect(model.browseError != nil)
+        #expect(model.loadedBrowsePath == "/")
+        #expect(model.childNodes == [child])
+    }
+
+    @MainActor @Test
     func sharedSelectionWaitsForWorkItemDraftAndPreservesDocumentOnCancel() throws {
         let fixture = try BrowseEditingFixture()
         defer { fixture.cleanup() }

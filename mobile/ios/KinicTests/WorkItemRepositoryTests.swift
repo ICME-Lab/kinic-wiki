@@ -36,6 +36,7 @@ actor WorkItemVFSStub: WorkItemVFSProviding {
     private var mutationResumeContinuation: CheckedContinuation<Void, Never>?
     private var mutationPauseWaiters: [CheckedContinuation<Void, Never>] = []
     private var mutationPrincipals: [String] = []
+    private(set) var mutationDatabaseIds: [String] = []
     private var lastSearchPrefix: String?
     private var readPaths: [String] = []
 
@@ -242,6 +243,7 @@ actor WorkItemVFSStub: WorkItemVFSProviding {
         session: KinicIdentitySession
     ) async throws -> [VFSNodeMutationOutcome] {
         mutationPrincipals.append(session.principal)
+        mutationDatabaseIds.append(databaseId)
         if pauseNextMutation {
             pauseNextMutation = false
             await withCheckedContinuation { continuation in
@@ -1380,6 +1382,7 @@ private final class WorkItemRuntimeStub: WorkItemRuntimeProviding {
     let workItemIsSignedIn = true
     private(set) var workItemDatabase: DatabaseSummary?
     var workItemSession: KinicIdentitySession? = .testing()
+    var otherWritableDatabaseIds: Set<String> = []
 
     init(role: DatabaseRole = .owner, databaseId: String = "db") {
         workItemDatabase = Self.database(role: role, databaseId: databaseId)
@@ -1392,6 +1395,11 @@ private final class WorkItemRuntimeStub: WorkItemRuntimeProviding {
     func switchAccount(to principal: String) {
         workItemPrincipal = principal
         workItemSession = .testing(principal: principal)
+    }
+
+    func canWriteWorkItems(in databaseId: String) -> Bool {
+        (workItemDatabase?.databaseId == databaseId && workItemDatabase?.canWrite == true)
+            || otherWritableDatabaseIds.contains(databaseId)
     }
 
     private static func database(role: DatabaseRole, databaseId: String) -> DatabaseSummary {
@@ -1602,6 +1610,31 @@ extension WorkItemModelTests {
         #expect(model.localCaptures.first?.databaseId == "chosen")
         #expect(try store.captures(principal: runtime.workItemPrincipal).count == 1)
         #expect(model.localCaptures.first?.state == .local)
+    }
+
+    @Test @MainActor
+    func retryLocalCaptureSendsToItsDestinationWithoutSwitchingHome() async throws {
+        let store = try WorkItemStore(path: ":memory:")
+        let runtime = WorkItemRuntimeStub(databaseId: "home")
+        let vfs = WorkItemVFSStub()
+        let model = WorkItemModel(runtime: runtime, repository: WorkItemRepository(vfs: vfs), store: store)
+        let capture = WorkItemCaptureRecord(
+            captureId: "local-item", principal: runtime.workItemPrincipal, databaseId: "destination",
+            origin: .text, rawText: "Body", provisionalTitle: "Item", sourceRefs: [], state: .local,
+            createdAt: 1, updatedAt: 1
+        )
+        try store.upsertCapture(capture)
+        model.refreshLocalCaptures()
+        #expect(!model.canSendLocalCapture(capture))
+        await model.retryLocalCapture(capture.captureId)
+        #expect(await vfs.mutationDatabaseIds.isEmpty)
+
+        runtime.otherWritableDatabaseIds = ["destination"]
+        #expect(model.canSendLocalCapture(capture))
+        await model.retryLocalCapture(capture.captureId)
+        #expect(Set(await vfs.mutationDatabaseIds) == ["destination"])
+        #expect(model.databaseId == "home")
+        #expect(model.localCaptures.isEmpty)
     }
 
     @Test @MainActor

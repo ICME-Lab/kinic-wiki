@@ -172,7 +172,8 @@ struct WorkItemDetailView: View {
                     .disabled(model.isSaving)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Edit") { beginEditing(detail) }
+                    Button("Edit", systemImage: "pencil") { beginEditing(detail) }
+                        .labelStyle(.iconOnly)
                         .tint(KinicDesign.hotPink)
                 }
             }

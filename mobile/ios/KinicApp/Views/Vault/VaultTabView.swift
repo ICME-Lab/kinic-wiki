@@ -9,7 +9,7 @@ import SwiftUI
 struct VaultTabView: View {
     @Bindable var model: VaultWorkspaceModel
 
-    @State private var editorKind: VaultDocumentKind?
+    @State private var itemPath: [String] = []
     @State private var isShowingRenameVault = false
     @State private var renameDraft = ""
     @State private var renameError: String?
@@ -17,15 +17,20 @@ struct VaultTabView: View {
     @State private var toastTask: Task<Void, Never>?
     @State private var itemPendingDelete: VaultItemSummary?
     @State private var showsSignOutConfirmation = false
-    @State private var pendingVaultSwitch: Data?
+    @State private var isChoosingVault = false
+    @State private var chosenVault: Data?
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $itemPath) {
             Group {
                 if model.isUnlocked {
                     unlockedListView
-                } else if model.hasOfflineSnapshot {
+                } else if model.hasOfflineSnapshotForSelectedVault {
                     lockedOfflineView
+                } else if model.vaultListError != nil {
+                    unavailableVaultListView
+                } else if model.isSignedIn && model.vaults.isEmpty && model.busy {
+                    ProgressView("Loading Vaults…")
                 } else if model.isSignedIn && model.vaults.isEmpty {
                     createFirstVaultView
                 } else if model.isSignedIn {
@@ -36,8 +41,8 @@ struct VaultTabView: View {
                     unconfiguredView
                 }
             }
-            .navigationTitle(navigationTitle)
-            .navigationBarTitleDisplayMode(.large)
+            .navigationTitle(showsVaultTitle ? "" : "Vault")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbarContent }
             .navigationDestination(for: String.self) { objectId in
                 VaultItemDetailView(model: model, objectId: objectId, showToast: showToast)
@@ -60,22 +65,22 @@ struct VaultTabView: View {
         .task {
             await model.prepareOnAppear()
         }
-        .sheet(item: $editorKind) { kind in
-            if model.isUnlocked {
-                VaultItemEditorView(
-                    model: model,
-                    mode: .create(kind),
-                    onSaved: { _ in
-                        showToast(kind == .note ? "Note saved to Vault" : "Login saved to Vault")
-                    }
-                )
-            }
+        .sheet(isPresented: $isChoosingVault, onDismiss: applyChosenVault) {
+            vaultSelectionSheet
+        }
+        .sheet(item: editorSheet) { presentation in
+            VaultItemEditorView(model: model, presentation: presentation, showToast: showToast)
+                .id(presentation.id)
         }
         .onChange(of: model.isUnlocked) { _, unlocked in
             if !unlocked {
-                editorKind = nil
+                itemPath.removeAll()
                 itemPendingDelete = nil
             }
+        }
+        .onChange(of: model.principal) {
+            chosenVault = nil
+            isChoosingVault = false
         }
         .alert("Rename Vault", isPresented: $isShowingRenameVault) {
             TextField("Vault name", text: $renameDraft)
@@ -117,33 +122,66 @@ struct VaultTabView: View {
         }
         .alert("Sign out of Vault?", isPresented: $showsSignOutConfirmation) {
             Button("Cancel", role: .cancel) {}
-            Button("Sign Out & Clear", role: .destructive) {
+            Button("Sign Out", role: .destructive) {
                 model.signOut()
             }
         } message: {
             Text("This signs out of Kinic Vault and removes offline AutoFill data from this device. Your Kinic Wiki session stays signed in.")
         }
-        .alert("Switch AutoFill Vault?", isPresented: Binding(
-            get: { pendingVaultSwitch != nil },
-            set: { if !$0 { pendingVaultSwitch = nil } }
-        )) {
-            Button("Cancel", role: .cancel) { pendingVaultSwitch = nil }
-            Button("Switch Vault", role: .destructive) {
-                if let target = pendingVaultSwitch {
-                    pendingVaultSwitch = nil
-                    model.selectVault(target)
-                }
+    }
+
+    private var editorSheet: Binding<VaultEditorPresentation?> {
+        let presented = model.editorPresentation
+        return Binding {
+            model.editorPresentation
+        } set: { next in
+            if next == nil, let presented {
+                model.discardEditorDraft(presented)
             }
-        } message: {
-            Text("Switching Vaults locks the current Vault and clears its offline AutoFill cache until you sync the newly selected Vault.")
         }
     }
 
-    private var navigationTitle: String {
-        if let name = model.selectedVaultHeader?.name, !name.isEmpty, model.isUnlocked {
-            return name
+    private var showsVaultTitle: Bool {
+        (model.isSignedIn && !model.vaults.isEmpty) || (model.isUnlocked && model.selectedVaultHeader != nil)
+    }
+
+    private var vaultTitle: String {
+        model.selectedVaultHeader?.name ?? "Select a Vault"
+    }
+
+    private var vaultSelectionSheet: some View {
+        NavigationStack {
+            List(model.vaults) { vault in
+                Button {
+                    chosenVault = vault.id
+                    isChoosingVault = false
+                } label: {
+                    HStack {
+                        Text(vault.name)
+                        Spacer()
+                        if vault.id == model.selectedVault {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .foregroundStyle(.primary)
+                .accessibilityAddTraits(vault.id == model.selectedVault ? .isSelected : [])
+            }
+            .navigationTitle("Vaults")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { isChoosingVault = false }
+                }
+            }
         }
-        return "Vault"
+    }
+
+    private func applyChosenVault() {
+        guard let target = chosenVault else { return }
+        chosenVault = nil
+        Task { await model.openVault(target) }
     }
 
     // MARK: - Toolbar
@@ -151,27 +189,57 @@ struct VaultTabView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            if let mode = model.connectionMode, mode != .production {
-                Text(mode.displayName.uppercased())
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(mode == .local ? .orange : KinicDesign.vaultIndigo)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(
-                        (mode == .local ? Color.orange : KinicDesign.vaultIndigo).opacity(0.14),
-                        in: Capsule()
-                    )
+            HStack(spacing: 8) {
+                if showsVaultTitle {
+                    if model.isSignedIn {
+                        Button {
+                            isChoosingVault = true
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text(vaultTitle).lineLimit(1)
+                                Image(systemName: "chevron.down")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .layoutPriority(1)
+                            }
+                            .font(.title3.weight(.semibold))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(model.busy || model.isSaving)
+                        .accessibilityLabel("Choose Vault")
+                        .accessibilityValue(vaultTitle)
+                        .accessibilityIdentifier("vault.choose")
+                    } else {
+                        Text(vaultTitle)
+                            .font(.title3.weight(.semibold))
+                            .lineLimit(1)
+                    }
+                }
+                if let mode = model.connectionMode, mode != .production {
+                    Text(mode.displayName.uppercased())
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(mode == .local ? .orange : KinicDesign.vaultIndigo)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(
+                            (mode == .local ? Color.orange : KinicDesign.vaultIndigo).opacity(0.14),
+                            in: Capsule()
+                        )
+                }
             }
         }
+        .databaseTitleAppearance()
 
         ToolbarItemGroup(placement: .topBarTrailing) {
             if model.isUnlocked && model.canWrite {
                 Menu {
                     Button("New Login", systemImage: "key.fill") {
-                        editorKind = .credential
+                        model.beginCreatingItem(.credential)
                     }
                     Button("New Secure Note", systemImage: "doc.text.fill") {
-                        editorKind = .note
+                        model.beginCreatingItem(.note)
                     }
                 } label: {
                     Image(systemName: "plus")
@@ -181,28 +249,14 @@ struct VaultTabView: View {
 
             if model.isUnlocked || model.isSignedIn || model.hasOfflineSnapshot {
                 Menu {
-                    if model.isSignedIn && model.vaults.count > 1 {
-                        Menu("Switch Vault") {
-                            ForEach(model.vaults) { vault in
-                                Button {
-                                    guard vault.id != model.selectedVault else { return }
-                                    if model.hasOfflineSnapshot {
-                                        pendingVaultSwitch = vault.id
-                                    } else {
-                                        model.selectVault(vault.id)
-                                    }
-                                } label: {
-                                    if vault.id == model.selectedVault {
-                                        Label(vault.name, systemImage: "checkmark")
-                                    } else {
-                                        Text(vault.name)
-                                    }
-                                }
-                            }
+                    if model.vaultListError != nil {
+                        Button("Reload Vaults", systemImage: "arrow.clockwise") {
+                            Task { await model.retryVaultList() }
                         }
+                        .disabled(model.busy)
                     }
                     if model.isSignedIn && model.selectedVaultHeader != nil {
-                        Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") {
+                        Button("Refresh", systemImage: "arrow.clockwise") {
                             Task { await model.synchronize() }
                         }
                         .disabled(model.busy)
@@ -219,7 +273,7 @@ struct VaultTabView: View {
                         }
                     }
                     Divider()
-                    Button("Sign Out of Vault & Clear Offline Data", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                    Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                         showsSignOutConfirmation = true
                     }
                 } label: {
@@ -275,7 +329,7 @@ struct VaultTabView: View {
                     } actions: {
                         if model.items.isEmpty && model.canWrite {
                             Button("New Login") {
-                                editorKind = .credential
+                                model.beginCreatingItem(.credential)
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(KinicDesign.actionPink)
@@ -392,16 +446,19 @@ struct VaultTabView: View {
 
             Spacer(minLength: 8)
 
-            if model.busy {
+            if case .syncing = model.autoFillStatus {
                 ProgressView()
-            } else if model.isSignedIn {
-                Button("Sync") {
-                    Task { await model.synchronize() }
+            } else if case .error = model.autoFillStatus,
+                      model.isSignedIn, let target = model.offlineAutoFillVault {
+                Button("Retry AutoFill", systemImage: "arrow.clockwise") {
+                    Task { await model.setOfflineAutoFillVault(target) }
                 }
-                .font(.caption.weight(.semibold))
-                .buttonStyle(.bordered)
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .frame(minWidth: 44, minHeight: 44)
+                .disabled(model.busy || model.isSaving)
                 .tint(KinicDesign.hotPink)
-            } else if model.canConnect {
+            } else if !model.isSignedIn && model.canConnect {
                 Button("Sign In") {
                     Task { await model.signIn() }
                 }
@@ -440,24 +497,29 @@ struct VaultTabView: View {
         case .ready(let count, _):
             "AutoFill Ready · \(count) \(count == 1 ? "login" : "logins")"
         case .syncing:
-            "Syncing Vault…"
+            "Refreshing Vault…"
         case .providerDisabled:
             "Enable iOS AutoFill for QuickType"
         case .onlineOnly:
             "Vault Available Online"
         case .error:
-            "AutoFill Sync Needs Attention"
+            "AutoFill Needs Attention"
         case .notSynced:
-            "AutoFill Not Synced"
+            "Offline AutoFill Not Ready"
         }
     }
 
     private var statusSubheadline: String {
         switch model.autoFillStatus {
         case .ready(_, let syncedAt):
-            "Synced \(syncedAt.formatted(.relative(presentation: .named)))" + (model.isSignedIn ? "" : " · Offline mode")
+            if model.offlineAutoFillVault != model.selectedVault,
+               let name = model.vaults.first(where: { $0.id == model.offlineAutoFillVault })?.name {
+                "Using \(name) · Updated \(syncedAt.formatted(.relative(presentation: .named)))"
+            } else {
+                "Updated \(syncedAt.formatted(.relative(presentation: .named)))"
+            }
         case .syncing:
-            "Updating encrypted snapshot and Keychain"
+            "Updating logins for offline AutoFill"
         case .providerDisabled(let count, _):
             "\(count) \(count == 1 ? "login" : "logins") ready · Turn on KinicWiki in iOS Settings → General → AutoFill & Passwords"
         case .onlineOnly:
@@ -465,7 +527,7 @@ struct VaultTabView: View {
         case .error(let message):
             message
         case .notSynced:
-            "Sign in and sync to use passwords across Safari & apps."
+            "Choose a Vault for offline AutoFill in Settings."
         }
     }
 
@@ -506,6 +568,19 @@ struct VaultTabView: View {
     }
 
     // MARK: - Locked / Onboarding / Signed-Out States
+
+    private var unavailableVaultListView: some View {
+        ContentUnavailableView {
+            Label("Could Not Load Vaults", systemImage: "wifi.exclamationmark")
+        } description: {
+            Text("Check your connection and try again.")
+        } actions: {
+            Button("Try Again", systemImage: "arrow.clockwise") {
+                Task { await model.retryVaultList() }
+            }
+            .disabled(model.busy)
+        }
+    }
 
     private var lockedOfflineView: some View {
         ScrollView {
@@ -614,26 +689,14 @@ struct VaultTabView: View {
                     .padding(.top, 36)
 
                 VStack(spacing: 8) {
-                    Text("Sync Your Vault")
+                    Text("Unlock Your Vault")
                         .font(.title2.bold())
-                    Text("Unlock with Face ID or your device passcode to sync and browse this Vault.")
+                    Text("Use Face ID or your passcode to open this Vault.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, 24)
-
-                if model.vaults.count > 1 {
-                    Picker("Vault", selection: Binding(
-                        get: { model.selectedVault },
-                        set: { model.selectVault($0) }
-                    )) {
-                        ForEach(model.vaults) { vault in
-                            Text(vault.name).tag(Optional(vault.id))
-                        }
-                    }
-                    .pickerStyle(.menu)
-                }
 
                 Button {
                     Task { await model.unlockWithDeviceAuthentication() }
@@ -642,7 +705,7 @@ struct VaultTabView: View {
                         ProgressView()
                             .frame(maxWidth: .infinity)
                     } else {
-                        Label("Unlock & Sync Vault", systemImage: "lock.open.fill")
+                        Label("Unlock Vault", systemImage: "lock.open.fill")
                             .font(.headline)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 4)
@@ -854,10 +917,6 @@ private struct VaultItemRow: View {
         }
         .padding(.vertical, 2)
     }
-}
-
-extension VaultDocumentKind: @retroactive Identifiable {
-    public var id: String { rawValue }
 }
 
 #Preview {

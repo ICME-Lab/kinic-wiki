@@ -90,12 +90,29 @@ final class AskAIModel {
     }
 
     var canSend: Bool {
+        canStartGeneration && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var canStartGeneration: Bool {
         loadState == .loaded
-            && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !isGenerating
             && !isSynchronizingWorker
             && knowledgeProvider.canAskAI
             && currentConversation != nil
+    }
+
+    var retryableAssistantID: UUID? {
+        guard canStartGeneration,
+              let conversation = currentConversation,
+              conversation.databaseId == knowledgeProvider.selectedAskAIDatabaseId,
+              let assistant = conversation.messages.last,
+              assistant.role == .assistant, assistant.state == .failed,
+              !knowledgeProvider.usesWorkerAskAI || assistant.canRetryWorkerFailure == true,
+              let question = conversation.messages.dropLast().last,
+              question.role == .user,
+              !question.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              AskAIQuestionLimit.contains(question.text) else { return nil }
+        return assistant.id
     }
 
     var remainingQuestionCharacters: Int {
@@ -378,33 +395,43 @@ final class AskAIModel {
 
     func send() {
         let question = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canSend, !question.isEmpty, var conversation = currentConversation else { return }
+        guard canSend, var conversation = currentConversation else { return }
 
-        let history = AskAIHistoryFormatter.semanticHistory(conversation.messages)
-        let outputLanguage = knowledgeProvider.askAIOutputLanguage
-        let userMessage = AskAIMessage(role: .user, text: question)
         let assistantID = UUID()
-        let trace = [
-            AskAITraceEvent(
-                stage: .generating,
-                title: "Preparing a response",
-                isActive: true
-            )
-        ]
-        let assistantMessage = AskAIMessage(
-            id: assistantID,
-            role: .assistant,
-            text: "",
-            state: .generating,
-            trace: trace
-        )
-        conversation.messages.append(contentsOf: [userMessage, assistantMessage])
+        conversation.messages.append(contentsOf: [
+            AskAIMessage(role: .user, text: question),
+            preparingAssistantMessage(id: assistantID)
+        ])
         if conversation.messages.count == 2 {
             conversation.title = String(question.prefix(60))
         }
-        conversation.updatedAt = .now
-        currentConversation = conversation
         draft = ""
+        startGeneration(in: conversation, assistantID: assistantID, question: question)
+    }
+
+    func retryFailedAnswer(_ assistantID: UUID) {
+        guard retryableAssistantID == assistantID, var conversation = currentConversation,
+              let question = conversation.messages.dropLast().last else { return }
+        conversation.messages[conversation.messages.count - 1] = preparingAssistantMessage(id: assistantID)
+        startGeneration(in: conversation, assistantID: assistantID, question: question.text)
+    }
+
+    private func preparingAssistantMessage(id: UUID) -> AskAIMessage {
+        AskAIMessage(
+            id: id,
+            role: .assistant,
+            text: "",
+            state: .generating,
+            trace: [AskAITraceEvent(stage: .generating, title: "Preparing a response", isActive: true)]
+        )
+    }
+
+    private func startGeneration(in conversation: AskAIConversation, assistantID: UUID, question: String) {
+        let history = AskAIHistoryFormatter.semanticHistory(conversation.messages)
+        let outputLanguage = knowledgeProvider.askAIOutputLanguage
+        var updatedConversation = conversation
+        updatedConversation.updatedAt = .now
+        currentConversation = updatedConversation
         errorMessage = nil
         isGenerating = true
         persistCurrentConversation()
@@ -843,6 +870,12 @@ final class AskAIModel {
             updateMessage(id: assistantID) { message in
                 message.state = .failed
                 message.text = "The answer could not be generated. Try again."
+                if knowledgeProvider.usesWorkerAskAI {
+                    // Only expose a fresh request after a known worker failure. A transport
+                    // failure can hide an accepted or already completed request.
+                    message.canRetryWorkerFailure = (error as? AssistantHTTPError)?.confirmedTurnFailure == true
+                        || (error as? AskAIKnowledgeError) == .workerUnavailable
+                }
                 message.trace = message.trace.map { event in
                     var event = event
                     event.isActive = false
