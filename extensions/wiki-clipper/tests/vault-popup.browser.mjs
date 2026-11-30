@@ -168,10 +168,10 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
       { loginIndex: 1, revision: "2", expectedOrigin: "https://example.com", objectIdHex: "abcd" },
     ]);
 
-    // Clicking additional login card opens detail view preserving loginIndex & revision, and hides Edit.
+    // Clicking additional login card opens detail view preserving loginIndex & revision, and allows Edit.
     await suggestions.filter({ hasText: "secondary" }).click();
     await expect(page.locator("#vault-detail-screen")).toBeVisible();
-    await expect(page.locator("#btn-detail-edit")).toBeHidden();
+    await expect(page.locator("#btn-detail-edit")).toBeVisible();
     await expect(page.locator("#detail-content")).toContainText("secondary");
     await page.getByRole("button", { name: "Fill on this page" }).click();
     await expect(form.getByLabel("Username")).toHaveValue("secondary");
@@ -179,10 +179,6 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
     await page.locator("#btn-detail-back").click();
 
     const nav = page.locator(".nav-btn");
-    await nav.filter({ hasText: "Generator" }).click();
-    await expect(page.locator("#gen-password-opts")).toBeVisible();
-    await expect(page.locator("#gen-output")).not.toBeEmpty();
-
     await nav.filter({ hasText: "Settings" }).click();
     await expect(page.locator("#settings-principal")).toHaveText("test-principal-id");
     await expect(page.getByRole("button", { name: "Sync Vault Now" })).toBeVisible();
@@ -204,14 +200,13 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
     // Detail view is open after save; verify Edit is visible for primary login.
     await expect(page.locator("#btn-detail-edit")).toBeVisible();
 
-    // Auto-lock alarm notifies popups and clears decrypted detail & generator DOM & hides create-first-vault.
+    // Auto-lock alarm notifies popups and clears decrypted detail DOM & hides create-first-vault.
     await handleAutoLockAlarm();
     assert.deepEqual(autoLockNotifications, [{ type: "vault-locked", reason: "auto-lock" }]);
     await page.evaluate((msg) => window.emitRuntimeMessage(msg), autoLockNotifications[0]);
     await expect(page.locator("#view-locked")).toBeVisible();
     await expect(page.locator("#btn-create-first-vault")).toBeHidden();
     assert.equal(await page.locator("#detail-content").innerHTML(), "");
-    assert.equal(await page.locator("#gen-output").textContent(), "");
     assert.deepEqual(errors, []);
   } finally {
     setServiceWorkerDepsForTest({});

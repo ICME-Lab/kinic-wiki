@@ -9,7 +9,6 @@ import SwiftUI
 struct VaultTabView: View {
     @Bindable var model: VaultWorkspaceModel
 
-    @State private var isShowingGenerator = false
     @State private var editorKind: VaultDocumentKind?
     @State private var isShowingRenameVault = false
     @State private var renameDraft = ""
@@ -61,9 +60,6 @@ struct VaultTabView: View {
         .task {
             await model.prepareOnAppear()
         }
-        .sheet(isPresented: $isShowingGenerator) {
-            VaultPasswordGeneratorSheet()
-        }
         .sheet(item: $editorKind) { kind in
             if model.isUnlocked {
                 VaultItemEditorView(
@@ -79,7 +75,6 @@ struct VaultTabView: View {
             if !unlocked {
                 editorKind = nil
                 itemPendingDelete = nil
-                isShowingGenerator = false
             }
         }
         .alert("Rename Vault", isPresented: $isShowingRenameVault) {
@@ -170,13 +165,6 @@ struct VaultTabView: View {
         }
 
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button {
-                isShowingGenerator = true
-            } label: {
-                Image(systemName: "wand.and.stars")
-            }
-            .accessibilityLabel("Password Generator")
-
             if model.isUnlocked && model.canWrite {
                 Menu {
                     Button("New Login", systemImage: "key.fill") {
@@ -760,23 +748,6 @@ struct VaultTabView: View {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
-                .padding(.horizontal, 24)
-
-                Button {
-                    isShowingGenerator = true
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "wand.and.stars")
-                        Text("Open Password Generator")
-                    }
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .tint(KinicDesign.actionPink)
                 .padding(.horizontal, 24)
             }
         }

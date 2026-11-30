@@ -691,6 +691,7 @@ export class VaultEngine {
       password: record.password,
       url: record.URL,
       urls: record.urls,
+      additionalLogins: record.additionalLogins ?? [],
       totpSecret: record.totp,
       totp,
       notes: record.notes,
@@ -740,7 +741,7 @@ export class VaultEngine {
       urls: input.urls ?? (input.url.trim() ? [input.url.trim()] : []),
       totp: input.totp?.trim() ?? "",
       notes: input.notes ?? "",
-      additionalLogins: existingRecord?.additionalLogins,
+      additionalLogins: input.additionalLogins ?? existingRecord?.additionalLogins,
       customFields: input.customFields ?? [],
       favorite: Boolean(input.favorite),
       tags: input.tags ?? []
