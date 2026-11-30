@@ -117,6 +117,16 @@ impl State {
     ) -> Result<(), String> {
         self.write_index(|tx| settle_reservation(tx, owner, token, actual, now, true, false))
     }
+    #[cfg(test)]
+    pub fn vault_settle_cycles_pending(
+        &self,
+        owner: &str,
+        token: &str,
+        actual: u64,
+        now: i64,
+    ) -> Result<(), String> {
+        self.write_index(|tx| settle_reservation(tx, owner, token, actual, now, false, false))
+    }
     pub fn vault_reconcile_refunded_cycles(
         &self,
         owner: &str,
@@ -433,11 +443,11 @@ fn settle_reservation(
     complete: bool,
     allow_down: bool,
 ) -> Result<(), String> {
-    let (reserved, old): (i64, Option<i64>) = tx
+    let (reserved, old, in_flight): (i64, Option<i64>, i64) = tx
         .query_row(
-            "SELECT reserved,actual FROM vault_cycle_reservations WHERE owner=?1 AND token=?2",
+            "SELECT reserved,actual,in_flight FROM vault_cycle_reservations WHERE owner=?1 AND token=?2",
             params![owner, token],
-            |r| Ok((sqlite::row_get(r, 0)?, sqlite::row_get(r, 1)?)),
+            |r| Ok((sqlite::row_get(r, 0)?, sqlite::row_get(r, 1)?, sqlite::row_get(r, 2)?)),
         )
         .map_err(sql_error)?;
     let actual = crate::key_subsidy::settle_in(tx, owner, token, actual, complete, allow_down)
@@ -448,7 +458,9 @@ fn settle_reservation(
     }
     let refund = match old {
         Some(old) if old == actual => 0,
-        Some(old) if allow_down && old >= actual => old - actual,
+        // Only in-flight reservations are accounted for in `admit_credit` refund headroom;
+        // once `in_flight == 0`, downward adjustments must be rejected so credits cannot overflow.
+        Some(old) if allow_down && in_flight == 1 && old >= actual => old - actual,
         Some(_) => return Err("settlement replay conflict".into()),
         None => reserved - actual,
     };
@@ -621,7 +633,31 @@ fn record_entry_checked(
     }
     // Audit is disposable history only: payment receipts and reservation/checkpoint
     // journals carry the exactly-once state. Evict BEFORE allocating the new row.
-    db.execute("DELETE FROM account_ledger WHERE id IN (SELECT id FROM account_ledger ORDER BY id LIMIT max(0,(SELECT count(*) FROM account_ledger)-9999))",params![])?;
+    // Separate scalar subqueries let SQLite use O(log N) B-tree endpoint seeks for
+    // both min(id) and max(id) instead of a full table scan.
+    let span: i64 = db.query_row(
+        "SELECT COALESCE((SELECT max(id) FROM account_ledger) - (SELECT min(id) FROM account_ledger) + 1, 0)",
+        params![],
+        |r| sqlite::row_get(r, 0),
+    )?;
+    if span > 9999 {
+        let excess: i64 = db.query_row(
+            "SELECT max(0, count(*) - 9999) FROM account_ledger",
+            params![],
+            |r| sqlite::row_get(r, 0),
+        )?;
+        if excess == 1 {
+            db.execute(
+                "DELETE FROM account_ledger WHERE id = (SELECT min(id) FROM account_ledger)",
+                params![],
+            )?;
+        } else if excess > 1 {
+            db.execute(
+                "DELETE FROM account_ledger WHERE id IN (SELECT id FROM account_ledger ORDER BY id LIMIT ?1)",
+                params![excess],
+            )?;
+        }
+    }
     db.execute("INSERT INTO account_ledger(owner,kind,amount_cycles,balance_after,at_ms,operation) VALUES(?1,?2,?3,?4,?5,?6)",params![owner,kind,amount,balance,now,operation.unwrap_or(&[])])?;
     Ok(())
 }
