@@ -15,6 +15,7 @@ import {
 import { logoutInternetIdentity } from "../src/vault/auth-client.ts";
 import { isWebOriginFillable } from "../src/vault/form-detector.ts";
 import { RUNTIME_CONFIG } from "../src/vault/runtime-config.ts";
+import { resolveFillToastMessage, type FillActiveTabResult } from "./fill-feedback.ts";
 import { AUTOFILL_ORIGINS } from "../src/vault/autofill-registration.ts";
 import {
   DEFAULT_EXTENSION_SETTINGS,
@@ -303,9 +304,7 @@ async function handleFillItem(
   { allowCrossDomain = false, login }: { allowCrossDomain?: boolean; login?: VaultLoginMatch } = {}
 ): Promise<void> {
   try {
-    await sendSw<{
-      filled: boolean;
-    }>({
+    const result = await sendSw<FillActiveTabResult>({
       type: "fill-active-tab",
       objectIdHex,
       expectedOrigin,
@@ -313,7 +312,8 @@ async function handleFillItem(
       revision: login?.revision,
       loginIndex: login?.loginIndex
     });
-    showToast("Login filled");
+    const toastMessage = await resolveFillToastMessage(result);
+    showToast(toastMessage);
     window.setTimeout(() => window.close(), 650);
   } catch (error) {
     showToast(error instanceof Error ? error.message : "Autofill failed");
