@@ -6,13 +6,11 @@ import { findLoginTarget, isVisibleEditableInput } from "./form-detector.ts";
 export type FillCredentialsPayload = {
   username?: string;
   password?: string;
-  totp?: string;
 };
 
 export type FillCredentialsResult = {
   filledUsername: boolean;
   filledPassword: boolean;
-  filledTotp: boolean;
 };
 
 export function setNativeInputValue(input: HTMLInputElement, value: string): boolean {
@@ -42,14 +40,12 @@ export function fillLoginFields(
   if (!target) {
     return {
       filledUsername: false,
-      filledPassword: false,
-      filledTotp: false
+      filledPassword: false
     };
   }
 
   let filledUsername = false;
   let filledPassword = false;
-  let filledTotp = false;
 
   if (payload.username && target.usernameInput) {
     filledUsername = setNativeInputValue(target.usernameInput, payload.username);
@@ -66,11 +62,7 @@ export function fillLoginFields(
     filledPassword = setNativeInputValue(currentPassword, payload.password);
   }
 
-  if (payload.totp && target.otpInput) {
-    filledTotp = setNativeInputValue(target.otpInput, payload.totp);
-  }
-
-  return { filledUsername, filledPassword, filledTotp };
+  return { filledUsername, filledPassword };
 }
 
 export function fillGeneratedPassword(

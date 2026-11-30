@@ -216,7 +216,6 @@ function showInlinePicker(
         const creds = await sendRuntimeMessage<{
           username: string;
           password: string;
-          totp: string;
         }>({
           type: "fill-inline-item",
           objectIdHex: item.objectIdHex,
@@ -442,8 +441,7 @@ export function handleContentFillMessage(
   if (message.type === "fill-credentials") {
     const result = fillLoginFields(doc, {
       username: typeof message.username === "string" ? message.username : undefined,
-      password: typeof message.password === "string" ? message.password : undefined,
-      totp: typeof message.totp === "string" ? message.totp : undefined
+      password: typeof message.password === "string" ? message.password : undefined
     });
     removeInlinePicker();
     return { ok: true, result };

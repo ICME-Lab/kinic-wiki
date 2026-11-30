@@ -1,21 +1,14 @@
 // Where: extensions/vault-autofill/popup/popup.ts
-// What: Interactive popup UI for Kinic Vault Chrome extension (auth, autofill, live TOTP, CRUD, generator, settings).
+// What: Interactive popup UI for Kinic Vault Chrome extension (auth, autofill, CRUD, generator, settings).
 // Why: Run Internet Identity login directly from user click activation and keep secrets out of persistent storage.
 import {
   matchesDomain,
-  normalizeDomain,
-  parseTagsInput
+  normalizeDomain
 } from "@kinic/vault-crypto/credential";
-import {
-  estimatePassphraseStrength,
-  estimatePasswordStrength,
-  generatePassphrase,
-  generatePassword
-} from "@kinic/vault-crypto/password";
+import { generatePassword } from "@kinic/vault-crypto/password";
 import { logoutInternetIdentity } from "../src/vault/auth-client.ts";
 import { isWebOriginFillable } from "../src/vault/form-detector.ts";
 import { RUNTIME_CONFIG } from "../src/vault/runtime-config.ts";
-import { resolveFillToastMessage, type FillActiveTabResult } from "./fill-feedback.ts";
 import { AUTOFILL_ORIGINS } from "../src/vault/autofill-registration.ts";
 import {
   DEFAULT_EXTENSION_SETTINGS,
@@ -48,7 +41,6 @@ let deleteConfirmTimer: number | null = null;
 let deleteConfirmArmed = false;
 let listRequestSeq = 0;
 let detailRequestSeq = 0;
-let generatorMode: "password" | "passphrase" = "password";
 
 const el = <T extends HTMLElement>(id: string): T => {
   const node = document.getElementById(id);
@@ -125,7 +117,7 @@ function clearSensitiveUiState(): void {
   const genOutput = document.getElementById("gen-output");
   if (genOutput) genOutput.textContent = "";
 
-  for (const id of ["ed-title", "ed-username", "ed-password", "ed-urls", "ed-tags", "ed-notes"]) {
+  for (const id of ["ed-title", "ed-username", "ed-password", "ed-urls", "ed-notes"]) {
     const input = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null;
     if (input) input.value = "";
   }
@@ -342,7 +334,7 @@ async function handleFillItem(
   { allowCrossDomain = false, login }: { allowCrossDomain?: boolean; login?: VaultLoginMatch } = {}
 ): Promise<void> {
   try {
-    const result = await sendSw<FillActiveTabResult>({
+    await sendSw({
       type: "fill-active-tab",
       objectIdHex,
       expectedOrigin,
@@ -350,8 +342,7 @@ async function handleFillItem(
       revision: login?.revision,
       loginIndex: login?.loginIndex
     });
-    const toastMessage = await resolveFillToastMessage(result);
-    showToast(toastMessage);
+    showToast("Login filled");
     window.setTimeout(() => window.close(), 650);
   } catch (error) {
     showToast(error instanceof Error ? error.message : "Autofill failed");
@@ -527,20 +518,6 @@ function renderDetail(): void {
   if (item.notes) {
     addField("Notes", item.notes);
   }
-  for (const custom of item.customFields) {
-    const copyBtn = document.createElement("button");
-    copyBtn.className = "chip-btn";
-    copyBtn.type = "button";
-    copyBtn.textContent = "Copy";
-    copyBtn.addEventListener("click", () =>
-      void copyText(custom.value, custom.label || "Field")
-    );
-    addField(
-      custom.label || "Field",
-      custom.hidden ? "••••••••" : custom.value,
-      [copyBtn]
-    );
-  }
 
   container.appendChild(fieldsCard);
 }
@@ -561,7 +538,6 @@ function openEditor(existing: DecryptedItemView | null): void {
   el<HTMLTextAreaElement>("ed-urls").value = existing
     ? [...new Set([existing.url, ...existing.urls].filter(Boolean))].join("\n")
     : isWebOriginFillable(activeTabUrl) ? activeTabUrl : "";
-  el<HTMLInputElement>("ed-tags").value = existing?.tags.join(", ") ?? "";
   el<HTMLTextAreaElement>("ed-notes").value = existing?.notes ?? "";
   el<HTMLInputElement>("ed-favorite").checked = Boolean(existing?.favorite);
 
@@ -588,11 +564,10 @@ async function handleSaveEditor(): Promise<void> {
         password: el<HTMLInputElement>("ed-password").value,
         url: urls[0] ?? "",
         urls,
-        totp: editingItem?.totpSecret ?? "",
         notes: el<HTMLTextAreaElement>("ed-notes").value,
         customFields: editingItem?.customFields ?? [],
         favorite: el<HTMLInputElement>("ed-favorite").checked,
-        tags: parseTagsInput(el<HTMLInputElement>("ed-tags").value)
+        tags: editingItem?.tags ?? []
       }
     });
     showToast(editingItem ? "Login updated" : "Login saved");
@@ -608,43 +583,16 @@ async function handleSaveEditor(): Promise<void> {
 }
 
 function refreshGenerator(): void {
-  const out = el("gen-output");
-  const lbl = el("gen-strength");
-
-  let value = "";
-  let strength: { level: string; entropyBits: number };
-
-  if (generatorMode === "password") {
-    const length = Number(el<HTMLInputElement>("gen-length").value);
-    el("gen-length-val").textContent = String(length);
-    value = generatePassword({
-      length,
-      uppercase: el<HTMLInputElement>("gen-upper").checked,
-      lowercase: el<HTMLInputElement>("gen-lower").checked,
-      digits: el<HTMLInputElement>("gen-digits").checked,
-      symbols: el<HTMLInputElement>("gen-symbols").checked,
-      excludeAmbiguous: el<HTMLInputElement>("gen-ambiguous").checked
-    });
-    strength = estimatePasswordStrength(value);
-  } else {
-    const words = Number(el<HTMLInputElement>("gen-words").value);
-    el("gen-words-val").textContent = String(words);
-    const opts = {
-      words,
-      separator: el<HTMLInputElement>("gen-separator").value,
-      capitalize: el<HTMLInputElement>("gen-capitalize").checked,
-      includeNumber: el<HTMLInputElement>("gen-include-number").checked
-    };
-    value = generatePassphrase(opts);
-    strength = estimatePassphraseStrength(opts);
-  }
-
-  out.textContent = value;
-  const readable =
-    strength.level === "very-strong"
-      ? "Very strong"
-      : strength.level[0].toUpperCase() + strength.level.slice(1);
-  lbl.textContent = `${readable} (${Math.round(strength.entropyBits)} bits)`;
+  const length = Number(el<HTMLInputElement>("gen-length").value);
+  el("gen-length-val").textContent = String(length);
+  el("gen-output").textContent = generatePassword({
+    length,
+    uppercase: el<HTMLInputElement>("gen-upper").checked,
+    lowercase: el<HTMLInputElement>("gen-lower").checked,
+    digits: el<HTMLInputElement>("gen-digits").checked,
+    symbols: el<HTMLInputElement>("gen-symbols").checked,
+    excludeAmbiguous: el<HTMLInputElement>("gen-ambiguous").checked
+  });
 }
 
 async function syncUiFromState(): Promise<void> {
@@ -914,27 +862,13 @@ function wireEvents(): void {
   });
 
   // Generator controls
-  const generatorButtons = document.querySelectorAll<HTMLButtonElement>(".seg-btn[data-gen-mode]");
-  for (const button of generatorButtons) {
-    button.addEventListener("click", () => {
-      generatorMode = button.dataset.genMode === "passphrase" ? "passphrase" : "password";
-      for (const option of generatorButtons) option.classList.toggle("active", option === button);
-      el("gen-password-opts").hidden = generatorMode !== "password";
-      el("gen-passphrase-opts").hidden = generatorMode !== "passphrase";
-      refreshGenerator();
-    });
-  }
   for (const id of [
     "gen-length",
     "gen-upper",
     "gen-lower",
     "gen-digits",
     "gen-symbols",
-    "gen-ambiguous",
-    "gen-words",
-    "gen-separator",
-    "gen-capitalize",
-    "gen-include-number"
+    "gen-ambiguous"
   ]) {
     el(id).addEventListener("input", refreshGenerator);
     el(id).addEventListener("change", refreshGenerator);

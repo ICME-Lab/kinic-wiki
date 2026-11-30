@@ -689,19 +689,6 @@ body {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-.totp-code {
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: var(--kinic-ink);
-}
-
-.totp-meta {
-  font-size: 11px;
-  color: var(--kinic-body);
-  margin-left: 6px;
-}
-
 .empty-copy {
   text-align: center;
   color: var(--kinic-body);
@@ -804,51 +791,9 @@ body {
   color: var(--kinic-ink);
 }
 
-.gen-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.strength-badge {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--kinic-success);
-  background: rgba(17, 132, 91, 0.1);
-  padding: 2px 8px;
-  border-radius: 999px;
-}
-
 .gen-actions {
   display: flex;
   gap: 6px;
-}
-
-.segmented {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  padding: 3px;
-  border-radius: 12px;
-  background: var(--kinic-paper);
-  border: 1px solid var(--kinic-line);
-}
-
-.seg-btn {
-  border: none;
-  background: transparent;
-  color: var(--kinic-body);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  padding: 6px;
-  border-radius: 9px;
-  cursor: pointer;
-}
-
-.seg-btn.active {
-  background: var(--kinic-white);
-  color: var(--kinic-ink);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
 .gen-opts {

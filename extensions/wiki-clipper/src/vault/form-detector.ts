@@ -1,5 +1,5 @@
 // Where: extensions/vault-autofill/src/form-detector.ts
-// What: Pure DOM heuristics for locating login, password, and 2FA fields and capturing login submissions.
+// What: Pure DOM heuristics for locating login fields and capturing login submissions.
 // Why: Keep form detection deterministic, framework-agnostic, and thoroughly unit-testable with jsdom.
 
 const EXCLUDED_HOSTS = new Set([
@@ -27,7 +27,6 @@ export type DetectedLoginTarget = {
   form: HTMLFormElement | null;
   usernameInput: HTMLInputElement | null;
   passwordInputs: HTMLInputElement[];
-  otpInput: HTMLInputElement | null;
 };
 
 export function isWebOriginFillable(rawUrl: string): boolean {
@@ -87,16 +86,16 @@ export function isVisibleEditableInput(input: HTMLInputElement): boolean {
 
 export function isPasswordInput(input: HTMLInputElement): boolean {
   if (!isVisibleEditableInput(input)) return false;
-  if (input.type === "password") return true;
   const ac = (input.getAttribute("autocomplete") ?? "").toLowerCase();
-  return ac === "current-password" || ac === "new-password";
+  if (ac === "current-password" || ac === "new-password") return true;
+  return input.type === "password" && !isOtpInput(input);
 }
 
-export function isOtpInput(input: HTMLInputElement): boolean {
+function isOtpInput(input: HTMLInputElement): boolean {
   if (!isVisibleEditableInput(input)) return false;
-  if (input.type === "password") return false;
   const ac = (input.getAttribute("autocomplete") ?? "").toLowerCase();
   if (ac === "one-time-code") return true;
+  if (ac === "current-password" || ac === "new-password") return false;
   if (
     input.type !== "text" &&
     input.type !== "tel" &&
@@ -150,7 +149,6 @@ function collectTargetInScope(
     (el): el is HTMLInputElement => isVisibleEditableInput(el)
   );
   const passwordInputs = inputs.filter(isPasswordInput);
-  const otpInput = inputs.find(isOtpInput) ?? null;
 
   const primaryPassword = passwordInputs[0] ?? null;
   let usernameInput: HTMLInputElement | null = null;
@@ -176,14 +174,13 @@ function collectTargetInScope(
     }
   }
 
-  if (!usernameInput && passwordInputs.length === 0 && !otpInput) {
+  if (!usernameInput && passwordInputs.length === 0 && !inputs.some(isOtpInput)) {
     return null;
   }
   return {
     form,
     usernameInput,
-    passwordInputs,
-    otpInput
+    passwordInputs
   };
 }
 
@@ -198,7 +195,7 @@ export function findLoginTarget(doc: Document): DetectedLoginTarget | null {
     const activeInput = active as HTMLInputElement;
     if (activeInput.form) {
       const focusedTarget = collectTargetInScope(activeInput.form, activeInput.form);
-      if (focusedTarget && (focusedTarget.passwordInputs.length > 0 || focusedTarget.usernameInput || focusedTarget.otpInput)) {
+      if (focusedTarget) {
         return focusedTarget;
       }
     }
@@ -212,7 +209,7 @@ export function findLoginTarget(doc: Document): DetectedLoginTarget | null {
     if (target.passwordInputs.length > 0) {
       return target;
     }
-    if (!fallbackFormTarget && (target.usernameInput || target.otpInput)) {
+    if (!fallbackFormTarget) {
       fallbackFormTarget = target;
     }
   }

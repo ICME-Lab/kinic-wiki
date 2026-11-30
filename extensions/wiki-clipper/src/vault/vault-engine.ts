@@ -15,9 +15,10 @@ import {
   matchesMetadataQuery,
   normalizeDomain,
   parseCredential,
-  serializeCredential
+  serializeCredential,
+  type CredentialAdditionalLogin,
+  type CredentialRecord
 } from "@kinic/vault-crypto/credential";
-import { formatTotpCode, generateTotp } from "@kinic/vault-crypto/totp";
 import {
   authSnapshot as defaultAuthSnapshot,
   resetAuthClient as defaultResetAuthClient,
@@ -31,7 +32,6 @@ import {
 import type {
   DecryptedItemView,
   ItemCategoryFilter,
-  LiveTotpView,
   SaveCredentialInput,
   VaultEngineState,
   VaultItemSummary,
@@ -61,6 +61,39 @@ type VaultEntry = {
   summary: VaultSummary;
   header: Header;
 };
+
+type DecryptedItem = { summary: VaultItemSummary; rawText: string };
+
+function serializeUpdatedCredential(record: CredentialRecord, previousText?: string): string {
+  const serialized = serializeCredential(record);
+  if (previousText === undefined) return serialized;
+
+  // Preserve legacy TOTP fields that the shared credential serializer normalizes or omits.
+  let previous: { totp?: unknown; additionalLogins?: unknown } | null;
+  try {
+    previous = JSON.parse(previousText);
+  } catch {
+    return serialized;
+  }
+  if (!previous || typeof previous !== "object") return serialized;
+
+  const updated: {
+    totp?: string;
+    additionalLogins?: (CredentialAdditionalLogin & { totp?: string })[];
+  } = JSON.parse(serialized);
+  if (typeof previous.totp === "string") updated.totp = previous.totp;
+  if (Array.isArray(previous.additionalLogins) && updated.additionalLogins) {
+    // The parsed and saved logins keep the order of the valid entries.
+    const previousLogins = previous.additionalLogins.filter((login) =>
+      login && typeof login === "object" && !Array.isArray(login)
+    );
+    for (const [index, login] of updated.additionalLogins.entries()) {
+      const totp = previousLogins[index]?.totp;
+      if (typeof totp === "string") login.totp = totp;
+    }
+  }
+  return JSON.stringify(updated);
+}
 
 type EngineDeps = {
   authSnapshot: () => Promise<AuthSnapshot>;
@@ -264,7 +297,6 @@ export class VaultEngine {
       title: item.metadata.title,
       username: item.metadata.username ?? "",
       domains: item.metadata.domains ? [...item.metadata.domains] : [],
-      hasTotp: Boolean(item.metadata.hasTotp),
       favorite: Boolean(item.metadata.favorite),
       tags: item.metadata.tags ? [...item.metadata.tags] : [],
       updatedAtMs: Number(item.revision.sequence)
@@ -557,10 +589,10 @@ export class VaultEngine {
     const indexed = new Set(matches.map(item => item.objectIdHex));
     const candidates = matches.concat(items.filter(item => !indexed.has(item.objectIdHex) &&
       (item.domains.length === 0 || item.domains.length >= MAX_CREDENTIAL_DOMAINS)));
-    const readable: DecryptedItemView[] = [];
+    const readable: DecryptedItem[] = [];
     for (let start = 0; start < candidates.length; start += 4) {
       const batch = candidates.slice(start, start + 4);
-      const results = await Promise.allSettled(batch.map(item => this.readItem(item.objectIdHex)));
+      const results = await Promise.allSettled(batch.map(item => this.readItemPlaintext(item.objectIdHex)));
       client.session.check(ticket);
       for (const result of results) {
         if (result.status === "fulfilled" && result.value.summary.kind === "credential") {
@@ -581,7 +613,7 @@ export class VaultEngine {
         const domains = extractDomains(login.urls);
         if (login.password && matchesDomain(domains, domain)) {
           matches.push({
-            ...view.summary, loginIndex, username: login.username, domains, hasTotp: Boolean(login.totp)
+            ...view.summary, loginIndex, username: login.username, domains
           });
         }
       }
@@ -596,7 +628,7 @@ export class VaultEngine {
     if (!item || item.revision.revision.toString() !== target.revision) {
       throw new Error("ITEM_CHANGED");
     }
-    const view = await this.readItem(target.objectIdHex);
+    const view = await this.readItemPlaintext(target.objectIdHex);
     client.session.check(ticket);
     const current = this.cachedItems.get(target.objectIdHex);
     if (!current || current.revision.revision !== item.revision.revision ||
@@ -608,10 +640,10 @@ export class VaultEngine {
         !login?.password || !matchesDomain(login.urls, url)) {
       throw new Error("CREDENTIAL_DOMAIN_MISMATCH");
     }
-    return { username: login.username, password: login.password, totp: target.loginIndex === 0 ? view.totp : null };
+    return { username: login.username, password: login.password };
   }
 
-  async readItem(objectIdHex: string): Promise<DecryptedItemView> {
+  private async readItemPlaintext(objectIdHex: string): Promise<DecryptedItem> {
     const { client } = this.requireUnlockedVault();
     const item = this.cachedItems.get(objectIdHex);
     if (!item) {
@@ -619,64 +651,49 @@ export class VaultEngine {
     }
     const ticket = client.session.capture();
     const doc = await client.read(item.revision);
-    let rawText = "";
     try {
       client.session.check(ticket);
-      rawText = new TextDecoder().decode(doc.plaintext);
+      return {
+        summary: this.toItemSummary(item),
+        rawText: new TextDecoder().decode(doc.plaintext)
+      };
     } finally {
       doc.plaintext.fill(0);
     }
+  }
 
-    const summary = this.toItemSummary(item);
-    if (item.metadata.kind !== "credential") {
+  async readItem(objectIdHex: string): Promise<DecryptedItemView> {
+    const { client } = this.requireUnlockedVault();
+    const ticket = client.session.capture();
+    const { summary, rawText } = await this.readItemPlaintext(objectIdHex);
+    client.session.check(ticket);
+    if (summary.kind !== "credential") {
       return {
         summary,
-        label: item.metadata.title,
+        label: summary.title,
         username: "",
         password: "",
         url: "",
         urls: [],
-        totpSecret: "",
-        totp: null,
         notes: rawText,
         customFields: [],
-        favorite: Boolean(item.metadata.favorite),
-        tags: item.metadata.tags ? [...item.metadata.tags] : [],
-        rawText
+        favorite: summary.favorite,
+        tags: summary.tags
       };
     }
 
     const record = parseCredential(rawText);
-    let totp: LiveTotpView | null = null;
-    if (record.totp.trim()) {
-      try {
-        const generated = await generateTotp(record.totp, this.deps.now());
-        totp = {
-          code: generated.code,
-          formattedCode: formatTotpCode(generated.code),
-          remainingSeconds: generated.remainingSeconds,
-          period: generated.period
-        };
-      } catch {
-        totp = null;
-      }
-    }
-
-    client.session.check(ticket);
     return {
       summary,
-      label: record.label || item.metadata.title,
+      label: record.label || summary.title,
       username: record.username,
       password: record.password,
       url: record.URL,
       urls: record.urls,
-      totpSecret: record.totp,
-      totp,
       notes: record.notes,
       customFields: record.customFields,
       favorite: record.favorite,
-      tags: record.tags,
-      rawText
+      tags: record.tags
     };
   }
 
@@ -700,10 +717,11 @@ export class VaultEngine {
       throw new Error("ITEM_CHANGED");
     }
     const ticket = client.session.capture();
-    const existingRecord = input.objectIdHex
-      ? parseCredential((await this.readItem(input.objectIdHex)).rawText)
+    const existingItem = input.objectIdHex
+      ? await this.readItemPlaintext(input.objectIdHex)
       : undefined;
     client.session.check(ticket);
+    const existingRecord = existingItem ? parseCredential(existingItem.rawText) : undefined;
 
     const title =
       input.title.trim() ||
@@ -717,7 +735,7 @@ export class VaultEngine {
       password: input.password,
       URL: input.url.trim(),
       urls: input.urls ?? (input.url.trim() ? [input.url.trim()] : []),
-      totp: input.totp?.trim() ?? "",
+      totp: existingRecord?.totp ?? "",
       notes: input.notes ?? "",
       additionalLogins: existingRecord?.additionalLogins,
       customFields: input.customFields ?? [],
@@ -743,7 +761,7 @@ export class VaultEngine {
     }
 
     const metadata = buildCredentialMetadata(title, record);
-    const plaintext = new TextEncoder().encode(serializeCredential(record));
+    const plaintext = new TextEncoder().encode(serializeUpdatedCredential(record, existingItem?.rawText));
     const revision = await client.save(metadata, plaintext, existing);
     const updatedItem: Item = { revision, metadata };
     this.cachedItems.set(bytesToHex(revision.object), updatedItem);
@@ -795,7 +813,8 @@ export class VaultEngine {
     const updates = [];
     for (const decrypted of await this.readLoginCandidates(input.url)) {
       const candidate = decrypted.summary;
-      const matching = credentialLogins(parseCredential(decrypted.rawText)).entries();
+      const record = parseCredential(decrypted.rawText);
+      const matching = credentialLogins(record).entries();
       for (const [loginIndex, login] of matching) {
         if (!matchesDomain(login.urls, domain) ||
             login.username.trim().toLocaleLowerCase() !== normalizedUser) continue;
@@ -806,7 +825,7 @@ export class VaultEngine {
           existingRevision: decrypted.summary.revision,
           existingLoginIndex: loginIndex,
           domain,
-          title: decrypted.label || candidate.title || domain
+          title: record.label || candidate.title || domain
         });
       }
     }

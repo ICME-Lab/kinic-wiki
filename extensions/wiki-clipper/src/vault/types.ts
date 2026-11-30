@@ -19,7 +19,6 @@ export type VaultItemSummary = {
   title: string;
   username: string;
   domains: string[];
-  hasTotp: boolean;
   favorite: boolean;
   tags: string[];
   updatedAtMs: number;
@@ -31,13 +30,6 @@ export type VaultLoginTarget = Pick<VaultItemSummary, "objectIdHex" | "revision"
 
 export type VaultLoginMatch = VaultItemSummary & VaultLoginTarget;
 
-export type LiveTotpView = {
-  code: string;
-  formattedCode: string;
-  remainingSeconds: number;
-  period: number;
-};
-
 export type DecryptedItemView = {
   summary: VaultItemSummary;
   label: string;
@@ -45,13 +37,10 @@ export type DecryptedItemView = {
   password: string;
   url: string;
   urls: string[];
-  totpSecret: string;
-  totp: LiveTotpView | null;
   notes: string;
   customFields: CredentialCustomField[];
   favorite: boolean;
   tags: string[];
-  rawText: string;
 };
 
 export type VaultEngineState = {
@@ -76,7 +65,6 @@ export type SaveCredentialInput = {
   password: string;
   url: string;
   urls?: string[];
-  totp?: string;
   notes?: string;
   customFields?: CredentialCustomField[];
   favorite?: boolean;
