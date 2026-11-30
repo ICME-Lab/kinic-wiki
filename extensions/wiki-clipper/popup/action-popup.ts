@@ -136,6 +136,8 @@ function clearSensitiveUiState(): void {
   if (matchesList) matchesList.innerHTML = "";
   const itemsList = document.getElementById("items-list");
   if (itemsList) itemsList.innerHTML = "";
+  const genOutput = document.getElementById("gen-output");
+  if (genOutput) genOutput.textContent = "";
 
   for (const id of ["ed-title", "ed-username", "ed-password", "ed-urls", "ed-totp", "ed-tags", "ed-notes"]) {
     const input = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null;
@@ -457,7 +459,9 @@ function renderDetail(): void {
   if (!item) return;
 
   const canWrite = Boolean(state?.activeVaultCanWrite);
-  el("btn-detail-edit").hidden = !canWrite || item.summary.kind !== "credential";
+  const isAdditionalLogin = Boolean(detailLoginTarget && detailLoginTarget.loginIndex > 0);
+  el("btn-detail-edit").hidden =
+    !canWrite || item.summary.kind !== "credential" || isAdditionalLogin;
   el("btn-detail-delete").hidden = !canWrite;
 
   const container = el("detail-content");
@@ -539,7 +543,6 @@ function renderDetail(): void {
     fieldsCard.appendChild(field);
   };
 
-  const isAdditionalLogin = Boolean(detailLoginTarget && detailLoginTarget.loginIndex > 0);
   const displayUsername = isAdditionalLogin
     ? detailLoginTarget?.username ?? ""
     : item.username;
@@ -976,7 +979,9 @@ function wireEvents(): void {
     setVaultSubScreen("list");
   });
   el("btn-detail-edit").addEventListener("click", () => {
-    if (detailItem) openEditor(detailItem);
+    if (detailItem && !(detailLoginTarget && detailLoginTarget.loginIndex > 0)) {
+      openEditor(detailItem);
+    }
   });
   el("btn-detail-delete").addEventListener("click", () => {
     if (!detailItem) return;

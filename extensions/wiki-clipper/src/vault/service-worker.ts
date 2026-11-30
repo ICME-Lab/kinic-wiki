@@ -415,11 +415,15 @@ export async function handleAutoLockAlarm(): Promise<void> {
   } catch {
     // Offscreen document may already be closed.
   }
-  const activeTab = await deps.queryActiveTab();
-  if (activeTab?.id) {
-    await deps.setBadge(activeTab.id, "");
-  }
   await deps.notifyPopups({ type: "vault-locked", reason: "auto-lock" });
+  try {
+    const activeTab = await deps.queryActiveTab();
+    if (activeTab?.id) {
+      await deps.setBadge(activeTab.id, "");
+    }
+  } catch {
+    // Active tab may have closed before badge cleanup.
+  }
 }
 
 function selectedLogin(message: Record<string, unknown>): VaultLoginTarget | null {
