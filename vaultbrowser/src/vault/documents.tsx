@@ -7,7 +7,6 @@ import {
   FileKey2,
   FileText,
   History,
-  KeyRound,
   LoaderCircle,
   Paperclip,
   Plus,
