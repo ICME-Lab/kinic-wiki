@@ -1108,287 +1108,50 @@ impl Command {
     }
 
     pub fn as_vfs_command(&self) -> Option<VfsCommand> {
-        match self {
-            Self::Cycles { command } => Some(VfsCommand::Cycles {
-                command: command.clone(),
-            }),
-            Self::Database { command } => Some(VfsCommand::Database {
-                command: command.clone(),
-            }),
-            Self::Market { command } => Some(VfsCommand::Market {
-                command: command.clone(),
-            }),
-            Self::ReadNode {
-                path,
-                metadata_only,
-                fields,
-                json,
-            } => Some(VfsCommand::ReadNode {
-                path: path.clone(),
-                metadata_only: *metadata_only,
-                fields: fields.clone(),
-                json: *json,
-            }),
-            Self::PublishNode { path, json } => Some(VfsCommand::PublishNode {
-                path: path.clone(),
-                json: *json,
-            }),
-            Self::GetNodePublication { path, json } => Some(VfsCommand::GetNodePublication {
-                path: path.clone(),
-                json: *json,
-            }),
-            Self::UnpublishNode { path, json } => Some(VfsCommand::UnpublishNode {
-                path: path.clone(),
-                json: *json,
-            }),
-            Self::ReadPublicNode { public_id, json } => Some(VfsCommand::ReadPublicNode {
-                public_id: public_id.clone(),
-                json: *json,
-            }),
-            Self::ListNodes {
-                prefix,
-                recursive,
-                limit,
-                json,
-            } => Some(VfsCommand::ListNodes {
-                prefix: prefix.clone(),
-                recursive: *recursive,
-                limit: *limit,
-                json: *json,
-            }),
-            Self::ListChildren { path, json } => Some(VfsCommand::ListChildren {
-                path: path.clone(),
-                json: *json,
-            }),
-            Self::WriteNode {
-                path,
-                kind,
-                input,
-                metadata_json,
-                expected_etag,
-                json,
-            } => Some(VfsCommand::WriteNode {
-                path: path.clone(),
-                kind: *kind,
-                input: input.clone(),
-                metadata_json: metadata_json.clone(),
-                expected_etag: expected_etag.clone(),
-                json: *json,
-            }),
-            Self::WriteNodes { input, json } => Some(VfsCommand::WriteNodes {
-                input: input.clone(),
-                json: *json,
-            }),
-            Self::AppendNode {
-                path,
-                input,
-                kind,
-                metadata_json,
-                expected_etag,
-                separator,
-                json,
-            } => Some(VfsCommand::AppendNode {
-                path: path.clone(),
-                input: input.clone(),
-                kind: *kind,
-                metadata_json: metadata_json.clone(),
-                expected_etag: expected_etag.clone(),
-                separator: separator.clone(),
-                json: *json,
-            }),
-            Self::EditNode {
-                path,
-                old_text,
-                new_text,
-                expected_etag,
-                replace_all,
-                json,
-            } => Some(VfsCommand::EditNode {
-                path: path.clone(),
-                old_text: old_text.clone(),
-                new_text: new_text.clone(),
-                expected_etag: expected_etag.clone(),
-                replace_all: *replace_all,
-                json: *json,
-            }),
-            Self::DeleteNode {
-                path,
-                expected_etag,
-                expected_folder_index_etag,
-                json,
-            } => Some(VfsCommand::DeleteNode {
-                path: path.clone(),
-                expected_etag: expected_etag.clone(),
-                expected_folder_index_etag: expected_folder_index_etag.clone(),
-                json: *json,
-            }),
-            Self::DeleteTree { path, json } => Some(VfsCommand::DeleteTree {
-                path: path.clone(),
-                json: *json,
-            }),
-            Self::PurgeSourceCapture { .. } => None,
-            Self::MkdirNode { path, json } => Some(VfsCommand::MkdirNode {
-                path: path.clone(),
-                json: *json,
-            }),
-            Self::MoveNode {
-                from_path,
-                to_path,
-                expected_etag,
-                expected_target_etag,
-                overwrite,
-                json,
-            } => Some(VfsCommand::MoveNode {
-                from_path: from_path.clone(),
-                to_path: to_path.clone(),
-                expected_etag: expected_etag.clone(),
-                expected_target_etag: expected_target_etag.clone(),
-                overwrite: *overwrite,
-                json: *json,
-            }),
-            Self::GlobNodes {
-                pattern,
-                path,
-                node_type,
-                json,
-            } => Some(VfsCommand::GlobNodes {
-                pattern: pattern.clone(),
-                path: path.clone(),
-                node_type: *node_type,
-                json: *json,
-            }),
-            Self::ReadNodeContext {
-                path,
-                link_limit,
-                json,
-            } => Some(VfsCommand::ReadNodeContext {
-                path: path.clone(),
-                link_limit: *link_limit,
-                json: *json,
-            }),
-            Self::GraphNeighborhood {
-                center_path,
-                depth,
-                limit,
-                json,
-            } => Some(VfsCommand::GraphNeighborhood {
-                center_path: center_path.clone(),
-                depth: *depth,
-                limit: *limit,
-                json: *json,
-            }),
-            Self::GraphLinks {
-                prefix,
-                limit,
-                json,
-            } => Some(VfsCommand::GraphLinks {
-                prefix: prefix.clone(),
-                limit: *limit,
-                json: *json,
-            }),
-            Self::IncomingLinks { path, limit, json } => Some(VfsCommand::IncomingLinks {
-                path: path.clone(),
-                limit: *limit,
-                json: *json,
-            }),
-            Self::OutgoingLinks { path, limit, json } => Some(VfsCommand::OutgoingLinks {
-                path: path.clone(),
-                limit: *limit,
-                json: *json,
-            }),
-            Self::MultiEditNode {
-                path,
-                edits_file,
-                expected_etag,
-                json,
-            } => Some(VfsCommand::MultiEditNode {
-                path: path.clone(),
-                edits_file: edits_file.clone(),
-                expected_etag: expected_etag.clone(),
-                json: *json,
-            }),
-            Self::SearchRemote {
-                query_text,
-                prefix,
-                top_k,
-                preview_mode,
-                json,
-            } => Some(VfsCommand::SearchRemote {
-                query_text: query_text.clone(),
-                prefix: prefix.clone(),
-                top_k: *top_k,
-                preview_mode: *preview_mode,
-                json: *json,
-            }),
-            Self::SearchPathRemote {
-                query_text,
-                prefix,
-                top_k,
-                preview_mode,
-                json,
-            } => Some(VfsCommand::SearchPathRemote {
-                query_text: query_text.clone(),
-                prefix: prefix.clone(),
-                top_k: *top_k,
-                preview_mode: *preview_mode,
-                json: *json,
-            }),
-            Self::QuerySql { sql, limit, json } => Some(VfsCommand::QuerySql {
-                sql: sql.clone(),
-                limit: *limit,
-                json: *json,
-            }),
-            Self::MemoryManifest { json } => Some(VfsCommand::MemoryManifest { json: *json }),
-            Self::QueryContext {
-                task,
-                entities,
-                namespace,
-                budget_tokens,
-                depth,
-                no_evidence,
-                json,
-            } => Some(VfsCommand::QueryContext {
-                task: task.clone(),
-                entities: entities.clone(),
-                namespace: namespace.clone(),
-                budget_tokens: *budget_tokens,
-                depth: *depth,
-                no_evidence: *no_evidence,
-                json: *json,
-            }),
-            Self::SourceEvidence { node_path, json } => Some(VfsCommand::SourceEvidence {
-                node_path: node_path.clone(),
-                json: *json,
-            }),
-            Self::ExportSnapshot {
-                prefix,
-                limit,
-                cursor,
-                snapshot_revision,
-                json,
-            } => Some(VfsCommand::ExportSnapshot {
-                prefix: prefix.clone(),
-                limit: *limit,
-                cursor: cursor.clone(),
-                snapshot_revision: snapshot_revision.clone(),
-                json: *json,
-            }),
-            Self::FetchUpdates {
-                known_snapshot_revision,
-                prefix,
-                limit,
-                cursor,
-                target_snapshot_revision,
-                json,
-            } => Some(VfsCommand::FetchUpdates {
-                known_snapshot_revision: known_snapshot_revision.clone(),
-                prefix: prefix.clone(),
-                limit: *limit,
-                cursor: cursor.clone(),
-                target_snapshot_revision: target_snapshot_revision.clone(),
-                json: *json,
-            }),
-            _ => None,
+        macro_rules! forward_commands {
+            ($($variant:ident { $($field:ident),+ }),+ $(,)?) => {
+                match self {
+                    $(Self::$variant { $($field),+ } => Some(VfsCommand::$variant {
+                        $($field: $field.clone()),+
+                    }),)+
+                    _ => None,
+                }
+            };
+        }
+        forward_commands! {
+            Cycles { command },
+            Database { command },
+            Market { command },
+            ReadNode { path, metadata_only, fields, json },
+            PublishNode { path, json },
+            GetNodePublication { path, json },
+            UnpublishNode { path, json },
+            ReadPublicNode { public_id, json },
+            ListNodes { prefix, recursive, limit, json },
+            ListChildren { path, json },
+            WriteNode { path, kind, input, metadata_json, expected_etag, json },
+            WriteNodes { input, json },
+            AppendNode { path, input, kind, metadata_json, expected_etag, separator, json },
+            EditNode { path, old_text, new_text, expected_etag, replace_all, json },
+            DeleteNode { path, expected_etag, expected_folder_index_etag, json },
+            DeleteTree { path, json },
+            MkdirNode { path, json },
+            MoveNode { from_path, to_path, expected_etag, expected_target_etag, overwrite, json },
+            GlobNodes { pattern, path, node_type, json },
+            ReadNodeContext { path, link_limit, json },
+            GraphNeighborhood { center_path, depth, limit, json },
+            GraphLinks { prefix, limit, json },
+            IncomingLinks { path, limit, json },
+            OutgoingLinks { path, limit, json },
+            MultiEditNode { path, edits_file, expected_etag, json },
+            SearchRemote { query_text, prefix, top_k, preview_mode, json },
+            SearchPathRemote { query_text, prefix, top_k, preview_mode, json },
+            QuerySql { sql, limit, json },
+            MemoryManifest { json },
+            QueryContext { task, entities, namespace, budget_tokens, depth, no_evidence, json },
+            SourceEvidence { node_path, json },
+            ExportSnapshot { prefix, limit, cursor, snapshot_revision, json },
+            FetchUpdates { known_snapshot_revision, prefix, limit, cursor, target_snapshot_revision, json },
         }
     }
 }
