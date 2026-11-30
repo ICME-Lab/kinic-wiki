@@ -46,17 +46,17 @@ use crate::{
         StoredNode, build_entries_from_rows, build_glob_entries_from_rows, compute_node_etag,
         file_search_title, load_node, load_scoped_entry_rows, load_stored_node, node_ack,
         node_kind_from_db, node_kind_to_db, normalize_node_path, prefix_filter_sql,
-        prefix_filter_sql_for_column, relative_to_prefix, snapshot_revision_token,
+        relative_to_prefix, snapshot_revision_token,
     },
     fs_links::{
         delete_source_links, load_graph_links, load_graph_neighborhood, load_incoming_links,
         load_outgoing_links, sync_node_links,
     },
     fs_search::{
-        SearchCandidate, build_previews_for_hits, build_retrieval_previews,
-        build_search_query_plan, filter_candidates_on_short_terms, finalize_hits,
-        load_content_substring_candidates, load_path_candidates, load_ranked_fts_candidates,
-        path_match_score, rerank_candidates, sort_candidates,
+        SearchCandidate, build_path_candidates_query, build_previews_for_hits,
+        build_retrieval_previews, build_search_query_plan, filter_candidates_on_short_terms,
+        finalize_hits, load_content_substring_candidates, load_path_candidates,
+        load_ranked_fts_candidates, path_match_score, rerank_candidates, sort_candidates,
     },
     fs_search_bench::{self, SearchBenchStage},
     glob_match::{matches_path, validate_pattern},
@@ -633,30 +633,7 @@ impl FsStore {
         self.read_conn(|conn| {
             let top_k = capped_query_limit(request.top_k);
             let preview_mode = request.preview_mode.unwrap_or(SearchPreviewMode::None);
-            let mut sql = String::from(
-                "SELECT id,
-                    path,
-                    kind,
-                    instr(lower(path), ?1) AS first_match_position,
-                    length(path) AS path_length
-             FROM fs_nodes
-             WHERE 1 = 1",
-            );
-            let mut values = vec![crate::sqlite::types::Value::from(terms[0].clone())];
-            for term in &terms {
-                let index = values.len() + 1;
-                sql.push_str(&format!(" AND instr(lower(path), ?{index}) > 0"));
-                values.push(crate::sqlite::types::Value::from(term.clone()));
-            }
-            if let Some(prefix) = prefix.filter(|value| value != "/") {
-                let (scope_sql, scope_values) =
-                    prefix_filter_sql_for_column("fs_nodes.path", &prefix, values.len() + 1);
-                sql.push_str(&scope_sql);
-                values.extend(scope_values);
-            }
-            sql.push_str(&format!(
-                " ORDER BY first_match_position ASC, path_length ASC, path ASC LIMIT {top_k}"
-            ));
+            let (sql, values) = build_path_candidates_query(&terms, prefix.as_deref(), top_k);
             let mut stmt = conn.prepare(&sql).map_err(|error| error.to_string())?;
             let mut candidates = crate::sqlite::query_map(
                 &mut stmt,
