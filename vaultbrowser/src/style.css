@@ -1774,41 +1774,6 @@ body {
   color: hsl(var(--muted));
 }
 
-.vault-portability {
-  display: grid;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid rgb(var(--line));
-  border-radius: var(--vault-radius);
-  background: rgb(var(--paper));
-}
-
-.vault-portability-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.vault-portability-tabs,
-.vault-portability-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.vault-portability-body,
-.vault-portability-summary {
-  display: grid;
-  gap: 10px;
-}
-
-.vault-portability-status {
-  font-size: 13px;
-  font-weight: 550;
-}
-
 /* Confirmation before destructive settings actions. */
 .vault-confirm-actions {
   display: flex;

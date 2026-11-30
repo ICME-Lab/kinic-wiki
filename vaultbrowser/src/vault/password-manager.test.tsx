@@ -58,24 +58,7 @@ function makeClient(overrides: Partial<VaultClient> = {}) {
 }
 
 describe("VaultDocuments password manager features", () => {
-  it("keeps an import-owned pending save out of the editor recovery controls", async () => {
-    const { client, save } = makeClient();
-    save.mockImplementationOnce(async () => { Object.assign(client, { hasPendingSave: true }); throw Error("NetworkError"); });
-    Object.assign(client, { resumeSave: async () => { Object.assign(client, { hasPendingSave: false }); return { revision: 1n }; } });
-    render(<VaultDocuments onCommitted={vi.fn()} client={client} items={[]} disabled={false} writesDisabled={false} refresh={async () => {}} run={f => { void f(); }} />);
-    fireEvent.click(screen.getByRole("button", { name: "Import / Export" }));
-    const file = { name: "logins.csv", size: 60, text: async () => "name,url,username,password\nSite,https://site.test,alice,secret" };
-    fireEvent.change(screen.getByLabelText("Select CSV or JSON file"), { target: { files: [file] } });
-    fireEvent.click(await screen.findByRole("button", { name: "Import 1 item(s)" }));
-    await screen.findByRole("button", { name: "Resolve import save" });
-    expect(screen.queryByRole("button", { name: "Resume save" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Cancel save" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Resolve import save" }));
-    await screen.findByText(/Import save confirmed/);
-    expect((screen.getByRole("button", { name: "Close import and export" }) as HTMLButtonElement).disabled).toBe(false);
-  });
-
-  it("filters by category and instant metadata fields (domain, username, tag) without body reads", () => {
+  it("filters by category and instant metadata fields (domain, username) without body reads", () => {
     const items: Item[] = [
       {
         metadata: {
@@ -83,9 +66,7 @@ describe("VaultDocuments password manager features", () => {
           title: "GitHub",
           username: "alice@dev.example",
           domains: ["github.com"],
-          hasTotp: true,
           favorite: true,
-          tags: ["work"],
         },
         revision: { object: new Uint8Array(16).fill(1), revision: 1n, deleted: false } as Item["revision"],
       },
@@ -93,7 +74,6 @@ describe("VaultDocuments password manager features", () => {
         metadata: {
           kind: "note",
           title: "Runbook",
-          tags: ["ops"],
         },
         revision: { object: new Uint8Array(16).fill(2), revision: 1n, deleted: false } as Item["revision"],
       },
@@ -139,7 +119,7 @@ describe("VaultDocuments password manager features", () => {
     expect(screen.getByRole("button", { name: "GitHub" })).toBeTruthy();
   });
 
-  it("saves extended credential metadata, generates passwords, and displays live TOTP", async () => {
+  it("saves extended credential metadata and generates passwords", async () => {
     const { client, save } = makeClient();
     const refresh = vi.fn(async () => {});
     render(
@@ -173,14 +153,6 @@ describe("VaultDocuments password manager features", () => {
     const pwInput = screen.getByLabelText("Password") as HTMLInputElement;
     expect(pwInput.value.length).toBeGreaterThanOrEqual(12);
 
-    // Enter TOTP secret and verify live 6-digit code renders
-    fireEvent.change(screen.getByLabelText("Authenticator key (TOTP)"), {
-      target: { value: "JBSWY3DPEHPK3PXP" },
-    });
-    await waitFor(() => {
-      expect(screen.getByLabelText("One-time verification code")).toBeTruthy();
-    });
-
     fireEvent.change(screen.getByLabelText("URL (stored as text)"), {
       target: { value: "https://github.com/login" },
     });
@@ -199,88 +171,7 @@ describe("VaultDocuments password manager features", () => {
       title: "GitHub",
       username: "alice@example.com",
       domains: ["github.com", "gist.github.com"],
-      hasTotp: true,
       favorite: true,
     });
-  });
-
-  it("imports CSV credentials skipping duplicates and exports full vault JSON wiping plaintext", async () => {
-    const existingItem: Item = {
-      metadata: {
-        kind: "credential",
-        title: "Existing",
-        username: "bob",
-        domains: ["existing.test"],
-      },
-      revision: { object: new Uint8Array(16).fill(3), revision: 1n, deleted: false } as Item["revision"],
-    };
-    const { client, save, read, download } = makeClient();
-    const decryptedBuffers: Uint8Array[] = [];
-    read.mockImplementation(async () => {
-      const plaintext = new TextEncoder().encode(
-        JSON.stringify({
-          label: "Existing",
-          username: "bob",
-          password: "secret",
-          URL: "https://existing.test",
-          notes: "",
-        }),
-      );
-      decryptedBuffers.push(plaintext);
-      return { metadata: existingItem.metadata, plaintext };
-    });
-
-    const refresh = vi.fn(async () => {});
-    render(
-      <VaultDocuments
-        onCommitted={vi.fn()}
-        client={client}
-        items={[existingItem]}
-        disabled={false}
-        writesDisabled={false}
-        refresh={refresh}
-        run={(f) => {
-          void f();
-        }}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Import / Export" }));
-    const csvContent = [
-      "name,url,username,password,note",
-      "Existing,https://existing.test,bob,oldpw,",
-      "NewSite,https://newsite.example/login,alice,newpw,hello",
-    ].join("\n");
-    const csvFile = {
-      name: "chrome.csv",
-      size: csvContent.length,
-      text: async () => csvContent,
-    } as unknown as File;
-    const fileInput = screen.getByLabelText("Select CSV or JSON file");
-    fireEvent.change(fileInput, { target: { files: [csvFile] } });
-
-    await screen.findByRole("button", { name: "Import 1 item(s)" });
-    fireEvent.click(screen.getByRole("button", { name: "Import 1 item(s)" }));
-
-    await waitFor(() => {
-      expect(save).toHaveBeenCalledTimes(1);
-    });
-    expect(save.mock.calls[0][0]).toEqual({
-      kind: "credential",
-      title: "NewSite",
-      username: "alice",
-      domains: ["newsite.example"],
-    });
-
-    // Switch to Export all tab and run JSON export
-    fireEvent.click(screen.getByRole("button", { name: "Export all" }));
-    fireEvent.click(screen.getByRole("button", { name: "Export all (JSON)" }));
-
-    await waitFor(() => {
-      expect(download).toHaveBeenCalledTimes(1);
-    });
-    expect(download.mock.calls[0][1]).toMatch(/^kinic-vault-export-\d{4}-\d{2}-\d{2}\.json$/);
-    // Verify decrypted plaintext buffer was zeroed in finally!
-    expect(decryptedBuffers[0].every((b) => b === 0)).toBe(true);
   });
 });

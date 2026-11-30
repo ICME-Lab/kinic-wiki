@@ -342,7 +342,6 @@ it("round trips extended password-manager metadata and rejects malformed optiona
     title: "GitHub",
     username: "alice@example.com",
     domains: ["github.com", "gist.github.com"],
-    hasTotp: true,
     favorite: true,
   };
   const doc = await encryptDocumentV3(
@@ -360,7 +359,6 @@ it("round trips extended password-manager metadata and rejects malformed optiona
     { kind: "credential", title: "a", username: 123 },
     { kind: "credential", title: "a", domains: ["ok.com", ""] },
     { kind: "credential", title: "a", domains: Array(33).fill("a.com") },
-    { kind: "credential", title: "a", hasTotp: "yes" },
     { kind: "credential", title: "a", favorite: 1 },
   ]) {
     await expect(

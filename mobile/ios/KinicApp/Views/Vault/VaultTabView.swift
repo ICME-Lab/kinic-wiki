@@ -324,14 +324,7 @@ struct VaultTabView: View {
                             }
                         }
                         .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                            if item.kind == .credential && item.hasTotp {
-                                Button {
-                                    copyQuickCredential(item, field: .totp)
-                                } label: {
-                                    Label("2FA", systemImage: "lock.rotation")
-                                }
-                                .tint(KinicDesign.vaultIndigo)
-                            } else if !item.username.isEmpty {
+                            if !item.username.isEmpty {
                                 Button {
                                     VaultClipboardHelper.copy(item.username, kind: .plain)
                                     showToast("Username copied")
@@ -351,11 +344,6 @@ struct VaultTabView: View {
                                 }
                                 Button("Copy Password", systemImage: "key.fill") {
                                     copyQuickCredential(item, field: .password)
-                                }
-                                if item.hasTotp {
-                                    Button("Copy 2FA Code", systemImage: "lock.rotation") {
-                                        copyQuickCredential(item, field: .totp)
-                                    }
                                 }
                             }
                             if model.canWrite {
@@ -824,7 +812,6 @@ struct VaultTabView: View {
 
     private enum QuickCopyField {
         case password
-        case totp
     }
 
     private func copyQuickCredential(_ item: VaultItemSummary, field: QuickCopyField) {
@@ -842,13 +829,6 @@ struct VaultTabView: View {
                 }
                 VaultClipboardHelper.copy(cred.password, kind: .password)
                 showToast("Password copied · clears in 60s")
-            case .totp:
-                guard !cred.totp.isEmpty, let code = try? VaultTOTP.generate(input: cred.totp).code else {
-                    showToast("No valid 2FA secret saved.")
-                    return
-                }
-                VaultClipboardHelper.copy(code, kind: .totp)
-                showToast("2FA code copied · clears in 90s")
             }
         } catch {
             showToast(error.localizedDescription)
@@ -900,15 +880,6 @@ private struct VaultItemRow: View {
             }
 
             Spacer(minLength: 8)
-
-            if item.hasTotp {
-                Text("2FA")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(KinicDesign.vaultIndigo)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(KinicDesign.vaultIndigo.opacity(0.16), in: Capsule())
-            }
         }
         .padding(.vertical, 2)
     }

@@ -124,16 +124,13 @@ struct VaultWorkspaceModelTests {
         #expect(model.itemCount(for: .notes) == 1)
         #expect(model.itemCount(for: .favorites) == 2)
 
-        model.selectedCategory = .twoFactor
-        #expect(model.filteredItems.map(\.title) == ["GitHub"])
-
         model.selectedCategory = .all
         model.searchQuery = "gist.github.com"
         #expect(model.filteredItems.map(\.title) == ["GitHub"])
 
         model.searchQuery = ""
 
-        // Create a new login with custom fields and TOTP.
+        // Create a new login.
         let newID = try await model.saveCredential(
             existing: nil,
             title: "Cloudflare",
@@ -143,7 +140,6 @@ struct VaultWorkspaceModelTests {
                 password: "Strong-Password-123!",
                 url: "https://dash.cloudflare.com",
                 urls: ["https://dash.cloudflare.com"],
-                totp: "JBSWY3DPEHPK3PXP",
                 notes: "DNS admin",
                 customFields: [VaultCustomField(label: "Account ID", value: "acc-123", hidden: false)],
                 favorite: true,

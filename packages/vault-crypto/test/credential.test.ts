@@ -75,7 +75,6 @@ describe("credential schema and domain helpers", () => {
       password: "pw",
       URL: "https://bank.example",
       urls: ["https://bank.example"],
-      totp: "",
       notes: "pin hint",
       favorite: false,
     });
@@ -86,7 +85,6 @@ describe("credential schema and domain helpers", () => {
       password: "secret",
       URL: "https://github.com/login",
       urls: ["https://github.com/login", "https://gist.github.com"],
-      totp: "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP",
       notes: "recovery codes",
       favorite: true,
     });
@@ -96,7 +94,6 @@ describe("credential schema and domain helpers", () => {
       "https://github.com/login",
       "https://gist.github.com",
     ]);
-    expect(reparsed.totp).toContain("JBSWY3DPEHPK3PXP");
     expect(reparsed.favorite).toBe(true);
 
     const meta = buildCredentialMetadata("GitHub", reparsed);
@@ -105,7 +102,6 @@ describe("credential schema and domain helpers", () => {
       title: "GitHub",
       username: "alice@example.com",
       domains: ["github.com", "gist.github.com"],
-      hasTotp: true,
       favorite: true,
     });
     expect(matchesMetadataQuery(meta, "gist.github")).toBe(true);

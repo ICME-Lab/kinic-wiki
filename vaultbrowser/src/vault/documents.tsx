@@ -1,13 +1,11 @@
 import { useState, useCallback, useLayoutEffect, useRef } from "react";
 import {
-  ArrowLeftRight,
   Check,
   Download,
   Eye,
   FileKey2,
   FileText,
   History,
-  KeyRound,
   LoaderCircle,
   Paperclip,
   Plus,
@@ -31,8 +29,6 @@ import type { Revision } from "@kinic/vault-client/contracts";
 import { MarkdownEditor } from "@kinic/ui/editor";
 import { credentialProblem, emptyLogin, isBlankLogin, type CredentialLogin } from "./credential";
 import { CredentialLoginFields } from "./credential-login-fields";
-import { TotpLiveDisplay } from "./credential-tools";
-import { VaultPortabilityPanel } from "./portability";
 import { VaultPreview } from "./preview";
 import { VaultReadOnly } from "./read-only";
 import { DocumentActions } from "./document-actions";
@@ -69,9 +65,6 @@ function Documents({
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<CategoryFilter>("all");
-  const [portabilityOpen, setPortabilityOpen] = useState(false);
-  const [importPending, setImportPending] = useState(false);
-  const closePortability = useCallback(() => setPortabilityOpen(false), []);
   const [saving, setSaving] = useState(false);
   const [noteView, setNoteView] = useState<"edit" | "preview">("edit");
   const titleInput = useRef<HTMLInputElement>(null);
@@ -83,8 +76,6 @@ function Documents({
       setSearchOpen(false);
       setQuery("");
       setCategory("all");
-      setPortabilityOpen(false);
-      setImportPending(false);
       setSaving(false);
       setNoteView("edit");
       setSaveStatus(undefined);
@@ -105,7 +96,6 @@ function Documents({
   const addLoginButton = useRef<HTMLButtonElement>(null);
   const [logins, setLogins] = useState<(CredentialLogin & { id: number; focusUsername?: boolean })[]>([{ ...emptyLogin, id: 0 }]);
   const [extraUrls, setExtraUrls] = useState("");
-  const [totp, setTotp] = useState("");
   const [favorite, setFavorite] = useState(false);
   // Focus moves to Add login after the confirm dialog has closed and returned focus.
   const focusAddLogin = useRef(false);
@@ -147,7 +137,6 @@ function Documents({
     setSavedBody("");
     setLogins([{ ...emptyLogin, id: 0 }]);
     setExtraUrls("");
-    setTotp("");
     setFavorite(false);
     setNotesOpen(false);
     setFile(undefined);
@@ -202,7 +191,6 @@ function Documents({
         setLogins(parsedLogins.map((login) => ({ ...login, id: nextLoginId.current++ })));
         const others = record.urls.filter((entry) => entry !== record.URL);
         setExtraUrls(others.join("\n"));
-        setTotp(record.totp);
         setBody(record.notes);
         setFavorite(record.favorite || doc.metadata.favorite === true);
       } else if (doc.metadata.kind === "note") {
@@ -313,7 +301,6 @@ function Documents({
               password,
               URL: url,
             })),
-            totp: totp.trim(),
             notes: body,
             favorite,
           };
@@ -389,19 +376,7 @@ function Documents({
       <output className="sr-only" aria-live="polite">
         {saving ? "Saving document…" : saved ? "Saved." : ""}
       </output>
-      {canEdit && portabilityOpen ? (
-        <VaultPortabilityPanel
-          client={client}
-          items={items}
-          disabled={disabled || (pendingSave && !importPending)}
-          writesDisabled={writesDisabled}
-          run={run}
-          onPendingSaveChange={setImportPending}
-          onClose={closePortability}
-          refresh={refresh}
-        />
-      ) : null}
-      {canEdit && pendingSave && !importPending ? (
+      {canEdit && pendingSave ? (
         <div className="vault-notice vault-notice--warn vault-pending-save">
           <output>
             {disabled
@@ -490,29 +465,16 @@ function Documents({
               <Search size={16} aria-hidden />
             </VaultButton>
             {canEdit ? (
-              <>
-                <VaultButton
-                  tone="ghost"
-                  size="icon"
-                  aria-label="Import / Export"
-                  title="Import / Export"
-                  aria-expanded={portabilityOpen}
-                  disabled={disabled || pendingSave}
-                  onClick={() => setPortabilityOpen((open) => !open)}
-                >
-                  <ArrowLeftRight size={16} aria-hidden />
-                </VaultButton>
-                <VaultButton
-                  tone="primary"
-                  size="icon"
-                  aria-label="New document"
-                  title="New document"
-                  disabled={disabled || pendingSave}
-                  onClick={() => guard.protect(startNewDocument)}
-                >
-                  <Plus size={16} aria-hidden />
-                </VaultButton>
-              </>
+              <VaultButton
+                tone="primary"
+                size="icon"
+                aria-label="New document"
+                title="New document"
+                disabled={disabled || pendingSave}
+                onClick={() => guard.protect(startNewDocument)}
+              >
+                <Plus size={16} aria-hidden />
+              </VaultButton>
             ) : null}
           </div>
           {searchOpen ? (
@@ -594,9 +556,6 @@ function Documents({
                     {item.metadata.username ||
                       item.metadata.domains?.[0] ||
                       kindLabel(item.metadata.kind)}
-                    {item.metadata.hasTotp ? (
-                      <KeyRound size={11} className="vault-meta-totp" />
-                    ) : null}
                   </span>
                 </span>
               </VaultButton>
@@ -922,23 +881,6 @@ function Documents({
                   <p className="vault-field-hint vault-credential-wide">
                     The clipboard is not cleared automatically.
                   </p>
-                  <div className="vault-credential-wide vault-totp-section">
-                    <VaultField
-                      label="Authenticator key (TOTP)"
-                      placeholder="Base32 secret or otpauth://totp/..."
-                      value={totp}
-                      disabled={readOnly}
-                      onChange={(e) => {
-                        setTotp(e.target.value);
-                        changed();
-                      }}
-                    />
-                    <TotpLiveDisplay
-                      client={client}
-                      secret={totp}
-                      disabled={disabled}
-                    />
-                  </div>
                   <label className="vault-field vault-credential-wide">
                     <span>Additional URLs (one per line)</span>
                     <textarea

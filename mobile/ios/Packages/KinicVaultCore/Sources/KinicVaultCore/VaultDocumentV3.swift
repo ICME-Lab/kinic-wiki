@@ -14,7 +14,6 @@ public struct VaultMetadata: Codable, Equatable, Sendable {
     public let mime: String?
     public let username: String?
     public let domains: [String]?
-    public let hasTotp: Bool?
     public let favorite: Bool?
 
     public init(
@@ -24,7 +23,6 @@ public struct VaultMetadata: Codable, Equatable, Sendable {
         mime: String? = nil,
         username: String? = nil,
         domains: [String]? = nil,
-        hasTotp: Bool? = nil,
         favorite: Bool? = nil
     ) {
         self.kind = kind
@@ -33,7 +31,6 @@ public struct VaultMetadata: Codable, Equatable, Sendable {
         self.mime = mime
         self.username = username
         self.domains = domains
-        self.hasTotp = hasTotp
         self.favorite = favorite
     }
 

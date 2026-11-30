@@ -91,11 +91,6 @@ struct VaultAutoFillSettingsSection: View {
                             .foregroundStyle(.secondary)
                     }
                     .font(.footnote)
-
-                    Toggle("Auto-copy 2FA code on AutoFill", isOn: $autoCopyTOTP)
-                        .onChange(of: autoCopyTOTP) { _, newValue in
-                            Self.sharedDefaults?.set(newValue, forKey: Self.autoCopyTOTPKey)
-                        }
                 }
 
                 if model.busy {

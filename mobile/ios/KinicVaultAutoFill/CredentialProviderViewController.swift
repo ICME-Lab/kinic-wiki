@@ -199,17 +199,6 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
                 return
             }
 
-            if autoCopyTOTPOnFill, let totpCode = decrypted.totpCode {
-                let expiry = Date().addingTimeInterval(90)
-                UIPasteboard.general.setItems(
-                    [[UIPasteboard.typeAutomatic: totpCode]],
-                    options: [
-                        .localOnly: true,
-                        .expirationDate: expiry,
-                    ]
-                )
-            }
-
             let credential = ASPasswordCredential(
                 user: decrypted.username,
                 password: decrypted.password
@@ -391,11 +380,6 @@ private struct AutoFillRootView: View {
                     }
                 }
                 Spacer()
-                if item.hasTotp {
-                    Label("2FA", systemImage: "key.fill")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                }
             }
         }
     }

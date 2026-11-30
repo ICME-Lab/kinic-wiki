@@ -15,7 +15,6 @@ enum VaultCategoryFilter: String, CaseIterable, Identifiable, Sendable {
     case all
     case favorites
     case logins
-    case twoFactor
     case notes
 
     var id: String { rawValue }
@@ -25,7 +24,6 @@ enum VaultCategoryFilter: String, CaseIterable, Identifiable, Sendable {
         case .all: "All"
         case .favorites: "Favorites"
         case .logins: "Logins"
-        case .twoFactor: "2FA"
         case .notes: "Notes"
         }
     }
@@ -35,7 +33,6 @@ enum VaultCategoryFilter: String, CaseIterable, Identifiable, Sendable {
         case .all: "square.grid.2x2"
         case .favorites: "star.fill"
         case .logins: "key.fill"
-        case .twoFactor: "lock.rotation"
         case .notes: "doc.text.fill"
         }
     }
@@ -45,7 +42,6 @@ enum VaultCategoryFilter: String, CaseIterable, Identifiable, Sendable {
         case .all: true
         case .favorites: item.favorite
         case .logins: item.kind == .credential
-        case .twoFactor: item.kind == .credential && item.hasTotp
         case .notes: item.kind == .note
         }
     }
@@ -1030,8 +1026,7 @@ final class VaultWorkspaceModel {
             password: "S3cur3!Vault-Password-99",
             url: "https://github.com/login",
             urls: ["https://github.com/login", "https://gist.github.com"],
-            totp: "JBSWY3DPEHPK3PXP",
-            notes: "Hardware key + TOTP backup enabled.",
+            notes: "Hardware key backup enabled.",
             favorite: true
         )
         let linearRecord = VaultCredentialRecord(
@@ -1040,7 +1035,6 @@ final class VaultWorkspaceModel {
             password: "Maple-Beacon-Quartz42-Harbor",
             url: "https://linear.app/login",
             urls: ["https://linear.app/login"],
-            totp: "",
             notes: "",
             favorite: false
         )

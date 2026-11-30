@@ -9,21 +9,19 @@ import UIKit
 
 enum VaultClipboardKind: Equatable, Sendable {
     case password
-    case totp
     case secretField
     case plain
 
     var expirationSeconds: TimeInterval? {
         switch self {
         case .password, .secretField: 60
-        case .totp: 90
         case .plain: nil
         }
     }
 
     var isLocalOnly: Bool {
         switch self {
-        case .password, .totp, .secretField: true
+        case .password, .secretField: true
         case .plain: false
         }
     }

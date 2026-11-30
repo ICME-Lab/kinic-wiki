@@ -48,7 +48,6 @@ public struct VaultAutoFillCandidate: Equatable, Sendable {
     public let title: String
     public let username: String
     public let domains: [String]
-    public let hasTotp: Bool
 }
 
 public struct VaultAutoFillDecryptedCredential: Equatable, Sendable {
@@ -56,7 +55,6 @@ public struct VaultAutoFillDecryptedCredential: Equatable, Sendable {
     public let title: String
     public let username: String
     public let password: String
-    public let totpCode: String?
 }
 
 public struct VaultItemSummary: Equatable, Identifiable, Hashable, Sendable {
@@ -67,7 +65,6 @@ public struct VaultItemSummary: Equatable, Identifiable, Hashable, Sendable {
     public let title: String
     public let username: String
     public let domains: [String]
-    public let hasTotp: Bool
     public let favorite: Bool
     public let filename: String?
     public let mime: String?
@@ -79,7 +76,6 @@ public struct VaultItemSummary: Equatable, Identifiable, Hashable, Sendable {
         title: String,
         username: String = "",
         domains: [String] = [],
-        hasTotp: Bool = false,
         favorite: Bool = false,
         filename: String? = nil,
         mime: String? = nil
@@ -90,7 +86,6 @@ public struct VaultItemSummary: Equatable, Identifiable, Hashable, Sendable {
         self.title = title
         self.username = username
         self.domains = domains
-        self.hasTotp = hasTotp
         self.favorite = favorite
         self.filename = filename
         self.mime = mime
@@ -152,7 +147,6 @@ extension VaultAutoFillSnapshot {
                     title: parsed.metadata.title,
                     username: parsed.metadata.username ?? "",
                     domains: parsed.metadata.domains ?? [],
-                    hasTotp: parsed.metadata.hasTotp ?? false,
                     favorite: parsed.metadata.favorite ?? false,
                     filename: parsed.metadata.filename,
                     mime: parsed.metadata.mime
@@ -190,7 +184,6 @@ extension VaultAutoFillSnapshot {
             title: meta.title,
             username: meta.username ?? "",
             domains: meta.domains ?? [],
-            hasTotp: meta.hasTotp ?? false,
             favorite: meta.favorite ?? false,
             filename: meta.filename,
             mime: meta.mime
@@ -303,8 +296,7 @@ public final class VaultAutoFillSnapshotStore: Sendable {
                     recordIdentifier: "\(binding).\(summary.objectIdBase64URL).\(summary.revision).\(index)",
                     title: summary.title,
                     username: login.username,
-                    domains: login.domains,
-                    hasTotp: !login.totp.isEmpty
+                    domains: login.domains
                 ))
             }
         }
@@ -332,13 +324,11 @@ public final class VaultAutoFillSnapshotStore: Sendable {
         guard !login.password.isEmpty, matchingHosts.isEmpty || matchingHosts.contains(where: {
             VaultCredentialCodec.matchesDomain(domains: login.domains, queryHost: $0)
         }) else { return nil }
-        let code = login.totp.isEmpty ? nil : try? VaultTOTP.generate(input: login.totp, now: now).code
         return VaultAutoFillDecryptedCredential(
             recordIdentifier: recordIdentifier,
             title: item.summary.title,
             username: login.username,
-            password: login.password,
-            totpCode: code
+            password: login.password
         )
     }
 
@@ -350,15 +340,14 @@ public final class VaultAutoFillSnapshotStore: Sendable {
         let username: String
         let password: String
         let domains: [String]
-        let totp: String
     }
 
     private static func logins(_ credential: VaultCredentialRecord, legacyDomains: [String]) -> [Login] {
         let primaryDomains = VaultCredentialCodec.extractDomains([credential.url] + credential.urls)
         let domains = primaryDomains.isEmpty && credential.additionalLogins.isEmpty ? legacyDomains : primaryDomains
-        return [Login(username: credential.username, password: credential.password, domains: domains, totp: credential.totp)]
+        return [Login(username: credential.username, password: credential.password, domains: domains)]
             + credential.additionalLogins.map {
-                Login(username: $0.username, password: $0.password, domains: VaultCredentialCodec.extractDomains([$0.url]), totp: "")
+                Login(username: $0.username, password: $0.password, domains: VaultCredentialCodec.extractDomains([$0.url]))
             }
     }
 

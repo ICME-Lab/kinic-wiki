@@ -13,15 +13,14 @@ export type CredentialRecord = {
   URL: string;
   urls: string[];
   additionalLogins?: CredentialAdditionalLogin[];
-  totp: string;
   notes: string;
   favorite: boolean;
 };
 
 export function credentialLogins(record: CredentialRecord) {
   return [
-    { username: record.username, password: record.password, URL: record.URL, urls: [record.URL, ...record.urls], totp: record.totp },
-    ...(record.additionalLogins ?? []).map(login => ({ ...login, urls: [login.URL], totp: "" })),
+    { username: record.username, password: record.password, URL: record.URL, urls: [record.URL, ...record.urls] },
+    ...(record.additionalLogins ?? []).map(login => ({ ...login, urls: [login.URL] })),
   ];
 }
 
@@ -188,7 +187,6 @@ export function parseCredential(text: string): CredentialRecord {
     password: "",
     URL: "",
     urls: [],
-    totp: "",
     notes: "",
     favorite: false,
   };
@@ -239,7 +237,6 @@ export function parseCredential(text: string): CredentialRecord {
       URL: primaryUrl || urls[0] || "",
       urls,
       ...(additionalLogins.length > 0 ? { additionalLogins } : {}),
-      totp: typeof obj.totp === "string" ? obj.totp : "",
       notes: typeof obj.notes === "string" ? obj.notes : "",
       favorite: obj.favorite === true,
     };
@@ -265,7 +262,6 @@ export function serializeCredential(
   const primaryUrl = typeof input.URL === "string" && input.URL.trim()
     ? input.URL.trim()
     : urls[0] ?? "";
-  const totp = typeof input.totp === "string" ? input.totp.trim() : "";
 
   const payload: Record<string, unknown> = {
     label: input.label ?? "",
@@ -284,7 +280,6 @@ export function serializeCredential(
       URL: entry.URL ?? "",
     }));
   }
-  if (totp) payload.totp = totp;
   if (input.favorite) payload.favorite = true;
 
   return JSON.stringify(payload);
@@ -301,7 +296,6 @@ export function buildCredentialMetadata(
   ];
   const domains = extractDomains(urls);
   const username = truncateMetadataText((record.username ?? "").trim(), MAX_USERNAME_META_LENGTH);
-  const hasTotp = Boolean(record.totp && record.totp.trim().length > 0);
 
   const metadata: Metadata = {
     kind: "credential",
@@ -309,7 +303,6 @@ export function buildCredentialMetadata(
   };
   if (username) metadata.username = username;
   if (domains.length > 0) metadata.domains = domains;
-  if (hasTotp) metadata.hasTotp = true;
   if (record.favorite) metadata.favorite = true;
   return metadata;
 }

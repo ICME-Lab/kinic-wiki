@@ -17,7 +17,6 @@ import {
   parseCredential,
   serializeCredential
 } from "@kinic/vault-crypto/credential";
-import { formatTotpCode, generateTotp } from "@kinic/vault-crypto/totp";
 import {
   authSnapshot as defaultAuthSnapshot,
   resetAuthClient as defaultResetAuthClient,
@@ -31,7 +30,6 @@ import {
 import type {
   DecryptedItemView,
   ItemCategoryFilter,
-  LiveTotpView,
   SaveCredentialInput,
   VaultEngineState,
   VaultItemSummary,
@@ -264,7 +262,6 @@ export class VaultEngine {
       title: item.metadata.title,
       username: item.metadata.username ?? "",
       domains: item.metadata.domains ? [...item.metadata.domains] : [],
-      hasTotp: Boolean(item.metadata.hasTotp),
       favorite: Boolean(item.metadata.favorite),
       tags: item.metadata.tags ? [...item.metadata.tags] : [],
       updatedAtMs: Number(item.revision.sequence)
@@ -581,7 +578,7 @@ export class VaultEngine {
         const domains = extractDomains(login.urls);
         if (login.password && matchesDomain(domains, domain)) {
           matches.push({
-            ...view.summary, loginIndex, username: login.username, domains, hasTotp: Boolean(login.totp)
+            ...view.summary, loginIndex, username: login.username, domains
           });
         }
       }
@@ -608,7 +605,7 @@ export class VaultEngine {
         !login?.password || !matchesDomain(login.urls, url)) {
       throw new Error("CREDENTIAL_DOMAIN_MISMATCH");
     }
-    return { username: login.username, password: login.password, totp: target.loginIndex === 0 ? view.totp : null };
+    return { username: login.username, password: login.password };
   }
 
   async readItem(objectIdHex: string): Promise<DecryptedItemView> {
@@ -636,8 +633,6 @@ export class VaultEngine {
         password: "",
         url: "",
         urls: [],
-        totpSecret: "",
-        totp: null,
         notes: rawText,
         favorite: Boolean(item.metadata.favorite),
         rawText
@@ -645,20 +640,6 @@ export class VaultEngine {
     }
 
     const record = parseCredential(rawText);
-    let totp: LiveTotpView | null = null;
-    if (record.totp.trim()) {
-      try {
-        const generated = await generateTotp(record.totp, this.deps.now());
-        totp = {
-          code: generated.code,
-          formattedCode: formatTotpCode(generated.code),
-          remainingSeconds: generated.remainingSeconds,
-          period: generated.period
-        };
-      } catch {
-        totp = null;
-      }
-    }
 
     client.session.check(ticket);
     return {
@@ -668,8 +649,6 @@ export class VaultEngine {
       password: record.password,
       url: record.URL,
       urls: record.urls,
-      totpSecret: record.totp,
-      totp,
       notes: record.notes,
       favorite: record.favorite,
       rawText
@@ -713,7 +692,6 @@ export class VaultEngine {
       password: input.password,
       URL: input.url.trim(),
       urls: input.urls ?? (input.url.trim() ? [input.url.trim()] : []),
-      totp: input.totp?.trim() ?? "",
       notes: input.notes ?? "",
       additionalLogins: existingRecord?.additionalLogins,
       favorite: Boolean(input.favorite)
