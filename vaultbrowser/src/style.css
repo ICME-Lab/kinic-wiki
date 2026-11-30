@@ -1285,6 +1285,9 @@ body {
 }
 
 @media (max-width: 560px) {
+  .vault-page {
+    padding: 6px 6px 14px;
+  }
   .vault-chrome-actions a {
     min-width: 36px;
     min-height: 36px;
@@ -1294,19 +1297,24 @@ body {
   .vault-back-label {
     display: none;
   }
+  .vault-workspace-grid {
+    gap: 8px;
+  }
   .vault-workspace-heading h1 {
     font-size: 20px;
   }
   .vault-editor-head {
     flex-wrap: wrap;
-    padding: 8px 12px;
+    gap: 6px;
+    min-height: 44px;
+    padding: 6px 10px;
   }
   .vault-editor-body {
-    padding: 12px 14px 14px;
+    padding: 10px 10px 12px;
   }
   .vault-credential-login {
     grid-template-columns: minmax(0, 1fr) 28px;
-    padding: 8px 0;
+    padding: 6px 0;
     border-bottom: 1px solid rgb(var(--line));
   }
   .vault-credential-index {
@@ -1324,7 +1332,7 @@ body {
     margin-left: 0;
   }
   .vault-editor-bar-title {
-    flex-basis: 100%;
+    flex: 1 1 110px;
   }
   .vault-editor-kind {
     width: auto;
@@ -1689,65 +1697,41 @@ body {
 
 .vault-generator {
   grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  width: 100%;
-  padding: 12px;
-  border: 1px solid rgb(var(--line));
-  border-radius: var(--vault-radius);
-  background: rgb(var(--paper));
-}
-
-.vault-generator-actions,
-.vault-generator-checks {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.vault-generator-preview {
-  display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px 6px 10px;
   border: 1px solid rgb(var(--line));
   border-radius: var(--vault-radius-sm);
-  background: rgb(var(--surface));
+  background: rgb(var(--paper));
+}
+
+.vault-generator-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+.vault-generator-use {
+  width: 28px;
+  height: 28px;
+}
+
+.vault-generator-use svg {
+  width: 14px;
+  height: 14px;
 }
 
 .vault-generator-code {
+  flex: 1 1 auto;
+  min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 13px;
   overflow-wrap: anywhere;
-}
-
-.vault-generator-options {
-  display: grid;
-  gap: 8px;
-}
-
-.vault-generator-range {
-  display: grid;
-  gap: 4px;
-  font-size: 12.5px;
-  font-weight: 550;
-}
-
-.vault-generator-range > input {
-  width: 100%;
-  min-width: 0;
-}
-
-.vault-generator-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  cursor: pointer;
 }
 
 .vault-totp-section {

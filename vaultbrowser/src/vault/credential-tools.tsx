@@ -4,7 +4,6 @@ import type { VaultClient } from "@kinic/vault-client";
 import {
   DEFAULT_PASSWORD_OPTIONS,
   generatePassword,
-  type PasswordOptions,
 } from "@kinic/vault-crypto/password";
 import { VaultButton } from "./ui";
 
@@ -80,19 +79,13 @@ export function PasswordGeneratorPanel({
   onUse: (password: string) => void;
   onClose: () => void;
 }) {
-  const [passwordOpts, setPasswordOpts] = useState<PasswordOptions>(
-    DEFAULT_PASSWORD_OPTIONS,
-  );
   const [preview, setPreview] = useState(() =>
     generatePassword(DEFAULT_PASSWORD_OPTIONS),
   );
 
-  const regenerate = useCallback(
-    (nextPasswordOpts: PasswordOptions) => {
-      setPreview(generatePassword(nextPasswordOpts));
-    },
-    [],
-  );
+  const regenerate = useCallback(() => {
+    setPreview(generatePassword(DEFAULT_PASSWORD_OPTIONS));
+  }, []);
 
   useLayoutEffect(() => {
     const detach = client.session.addLockCleanup(() => {
@@ -106,65 +99,26 @@ export function PasswordGeneratorPanel({
 
   return (
     <section className="vault-generator" aria-label="Password generator">
-      <div className="vault-generator-preview">
-        <code className="vault-generator-code" data-vault-sensitive="true">
-          {preview}
-        </code>
+      <code className="vault-generator-code" data-vault-sensitive="true">
+        {preview}
+      </code>
+      <div className="vault-generator-actions">
         <VaultButton
           size="icon"
           tone="ghost"
           className="vault-icon-button"
           aria-label="Regenerate"
           title="Regenerate"
-          onClick={() => regenerate(passwordOpts)}
+          onClick={regenerate}
         >
           <RefreshCw aria-hidden />
         </VaultButton>
-      </div>
-      <div className="vault-generator-options">
-        <label className="vault-generator-range">
-          <span>Length: {passwordOpts.length}</span>
-          <input
-            type="range"
-            min={8}
-            max={64}
-            value={passwordOpts.length}
-            onChange={(e) => {
-              const next = { ...passwordOpts, length: Number(e.target.value) };
-              setPasswordOpts(next);
-              regenerate(next);
-            }}
-          />
-        </label>
-        <div className="vault-generator-checks">
-          {(
-            [
-              ["uppercase", "A-Z"],
-              ["lowercase", "a-z"],
-              ["digits", "0-9"],
-              ["symbols", "!@#"],
-              ["excludeAmbiguous", "No 0O1lI"],
-            ] as const
-          ).map(([key, label]) => (
-            <label key={key} className="vault-generator-check">
-              <input
-                type="checkbox"
-                checked={passwordOpts[key]}
-                onChange={(e) => {
-                  const next = { ...passwordOpts, [key]: e.target.checked };
-                  setPasswordOpts(next);
-                  regenerate(next);
-                }}
-              />
-              <span>{label}</span>
-            </label>
-          ))}
-        </div>
-      </div>
-      <div className="vault-generator-actions">
         <VaultButton
-          size="sm"
+          size="icon"
           tone="primary"
+          className="vault-generator-use"
+          aria-label="Use password"
+          title="Use password"
           disabled={!preview || disabled}
           onClick={() => {
             onUse(preview);
@@ -172,7 +126,7 @@ export function PasswordGeneratorPanel({
             onClose();
           }}
         >
-          Use password
+          <Check aria-hidden />
         </VaultButton>
       </div>
     </section>
