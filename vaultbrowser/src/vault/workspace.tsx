@@ -358,6 +358,13 @@ function Workspace({ client }: { client: VaultClient }) {
     setPendingUploads(uploads.entries);
     setUploadAfter(uploads.next[0] ? bytes(uploads.next[0]) : undefined);
   }, [client]);
+  const refreshOwnerUploadsInBackground = useCallback(() => {
+    const ticket = client.session.capture();
+    void refreshOwnerUploads().catch((cause) => {
+      if (alive.current && ticket === client.session.capture())
+        setError((previous) => previous || vaultError(cause));
+    });
+  }, [client, refreshOwnerUploads]);
   const refreshOwnerWorkspace = useCallback(async () => {
     await Promise.all([refreshLists(), refreshOwnerUploads()]);
   }, [refreshLists, refreshOwnerUploads]);
@@ -426,8 +433,9 @@ function Workspace({ client }: { client: VaultClient }) {
   const [restoreTargets, setRestoreTargets] = useState<Header[]>();
   useEffect(() => {
     const ticket = client.session.capture();
-    void Promise.all([refreshLists(), refreshOwnerUploads()])
-      .then(([list]) => {
+    refreshOwnerUploadsInBackground();
+    void refreshLists()
+      .then((list) => {
         if (!list || !alive.current || ticket !== client.session.capture()) return;
         if (workspaceRef.current.selection.kind !== "none") return;
         const owned = list.filter(({ header, role }) => "Owner" in role && "Active" in header.state);
@@ -437,7 +445,7 @@ function Workspace({ client }: { client: VaultClient }) {
         if (alive.current && ticket === client.session.capture())
           setError(vaultError(cause));
       });
-  }, [client, refreshLists, refreshOwnerUploads]);
+  }, [client, refreshLists, refreshOwnerUploadsInBackground]);
   useEffect(() => {
     const ticket = client.session.capture();
     const refresh = refreshConfiguration();
@@ -493,7 +501,13 @@ function Workspace({ client }: { client: VaultClient }) {
       client.session.check(ticket);
       if (!alive.current) return;
       setNeedsKeyFunding(false);
-      await refresh();
+      if (restore) {
+        // The upload list uses the new session but must not block reopening it.
+        refreshOwnerUploadsInBackground();
+        await refreshLists(refreshDocuments);
+      } else {
+        await refresh();
+      }
     }
     catch (cause) {
       if (alive.current && ticket === client.session.capture()) {

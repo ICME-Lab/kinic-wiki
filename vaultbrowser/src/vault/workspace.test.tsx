@@ -2311,7 +2311,10 @@ function memoryDeviceKeys() {
     subscribe: () => () => {},
   };
 }
-it("reopens the first owned Vault whose key is saved on this device", async () => {
+it.each([
+  { scenario: "when interrupted uploads load", uploadsFail: false },
+  { scenario: "when interrupted uploads fail to load", uploadsFail: true },
+])("reopens the first owned Vault whose key is saved on this device $scenario", async ({ uploadsFail }) => {
   const identity = Ed25519KeyIdentity.generate();
   const network = fixtureNetwork(identity.getPrincipal(), Ed25519KeyIdentity.generate().getPrincipal());
   const deviceKeys = memoryDeviceKeys();
@@ -2327,6 +2330,9 @@ it("reopens the first owned Vault whose key is saved on this device", async () =
   expect(derive).toHaveBeenCalledTimes(1);
   view.unmount();
   first.destroy();
+  if (uploadsFail) {
+    vi.spyOn(network.actor, "list_pending_uploads").mockRejectedValue(Error("offline"));
+  }
   render(workspace(create()));
   await screen.findByLabelText("Document title");
   expect(screen.getByText("Vault 1").closest("button")?.getAttribute("aria-pressed")).toBe("false");
