@@ -44,6 +44,7 @@ let activeTabTitle = "";
 let currentFilter: ItemCategoryFilter = "all";
 let searchQuery = "";
 let detailItem: DecryptedItemView | null = null;
+let detailLoginTarget: VaultLoginMatch | null = null;
 let editingItem: DecryptedItemView | null = null;
 let detailPasswordVisible = false;
 let totpTimer: number | null = null;
@@ -51,6 +52,7 @@ let toastTimer: number | null = null;
 let deleteConfirmTimer: number | null = null;
 let deleteConfirmArmed = false;
 let listRequestSeq = 0;
+let detailRequestSeq = 0;
 let generatorMode: "password" | "passphrase" = "password";
 
 const el = <T extends HTMLElement>(id: string): T => {
@@ -118,6 +120,42 @@ function setVaultSubScreen(screen: "list" | "detail" | "editor"): void {
   }
 }
 
+function clearSensitiveUiState(): void {
+  detailRequestSeq++;
+  listRequestSeq++;
+  stopTotpTimer();
+  resetDeleteConfirmation();
+  detailItem = null;
+  detailLoginTarget = null;
+  editingItem = null;
+  detailPasswordVisible = false;
+
+  const detailContent = document.getElementById("detail-content");
+  if (detailContent) detailContent.innerHTML = "";
+  const matchesList = document.getElementById("matches-list");
+  if (matchesList) matchesList.innerHTML = "";
+  const itemsList = document.getElementById("items-list");
+  if (itemsList) itemsList.innerHTML = "";
+
+  for (const id of ["ed-title", "ed-username", "ed-password", "ed-urls", "ed-totp", "ed-tags", "ed-notes"]) {
+    const input = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null;
+    if (input) input.value = "";
+  }
+  const pwInput = document.getElementById("ed-password") as HTMLInputElement | null;
+  if (pwInput) pwInput.type = "password";
+  const togglePwBtn = document.getElementById("btn-ed-toggle-pw");
+  if (togglePwBtn) togglePwBtn.textContent = "Show";
+  const favInput = document.getElementById("ed-favorite") as HTMLInputElement | null;
+  if (favInput) favInput.checked = false;
+  const editorError = document.getElementById("editor-error");
+  if (editorError) {
+    editorError.hidden = true;
+    editorError.textContent = "";
+  }
+
+  setVaultSubScreen("list");
+}
+
 function switchMainTab(tab: PopupTab): void {
   el("panel-vault").hidden = tab !== "vault";
   el("panel-generator").hidden = tab !== "generator";
@@ -127,6 +165,8 @@ function switchMainTab(tab: PopupTab): void {
   }
   if (tab !== "vault") {
     stopTotpTimer();
+  } else if (detailItem && !el("vault-detail-screen").hidden) {
+    renderDetail();
   }
   if (tab === "generator") {
     refreshGenerator();
@@ -189,6 +229,7 @@ function renderSettingsControls(): void {
   el<HTMLInputElement>("settings-inline").checked = settings.inlineTriggerEnabled;
   el<HTMLInputElement>("settings-save-banner").checked =
     settings.saveBannerEnabled;
+  el("settings-principal").textContent = state?.principal ?? "—";
   renderWebsiteAccess();
   renderVaultSelectors();
 }
@@ -253,7 +294,7 @@ function createItemCard(
       actions.appendChild(fillBtn);
     }
 
-    if (item.hasTotp) {
+    if (item.hasTotp && (!suggestedLogin || suggestedLogin.loginIndex === 0)) {
       const totpBtn = document.createElement("button");
       totpBtn.className = "chip-btn";
       totpBtn.type = "button";
@@ -282,7 +323,7 @@ function createItemCard(
 
   card.append(avatar, meta, actions);
   card.addEventListener("click", () => {
-    void openDetail(item.objectIdHex);
+    void openDetail(item.objectIdHex, suggestedLogin);
   });
   return card;
 }
@@ -387,16 +428,24 @@ async function handleQuickCopyTotp(objectIdHex: string): Promise<void> {
   }
 }
 
-async function openDetail(objectIdHex: string): Promise<void> {
+async function openDetail(
+  objectIdHex: string,
+  loginTarget?: VaultLoginMatch
+): Promise<void> {
+  const seq = ++detailRequestSeq;
   try {
-    detailItem = await sendSw<DecryptedItemView>({
+    const loaded = await sendSw<DecryptedItemView>({
       type: "read-item",
       objectIdHex
     });
+    if (seq !== detailRequestSeq || !state?.isUnlocked) return;
+    detailItem = loaded;
+    detailLoginTarget = loginTarget ?? null;
     detailPasswordVisible = false;
     renderDetail();
     setVaultSubScreen("detail");
   } catch (error) {
+    if (seq !== detailRequestSeq) return;
     showToast(error instanceof Error ? error.message : "Failed to open item");
   }
 }
@@ -451,7 +500,10 @@ function renderDetail(): void {
         fillBtn.textContent = `Confirm: fill into ${activeDomain ?? "this site"}`;
         return;
       }
-      void handleFillItem(item.summary.objectIdHex, targetOrigin, { allowCrossDomain: !sameSite });
+      void handleFillItem(item.summary.objectIdHex, targetOrigin, {
+        allowCrossDomain: !sameSite,
+        login: detailLoginTarget ?? undefined
+      });
     });
     headerCard.appendChild(fillBtn);
   }
@@ -487,16 +539,21 @@ function renderDetail(): void {
     fieldsCard.appendChild(field);
   };
 
-  if (item.username) {
+  const isAdditionalLogin = Boolean(detailLoginTarget && detailLoginTarget.loginIndex > 0);
+  const displayUsername = isAdditionalLogin
+    ? detailLoginTarget?.username ?? ""
+    : item.username;
+
+  if (displayUsername) {
     const copyBtn = document.createElement("button");
     copyBtn.className = "chip-btn";
     copyBtn.type = "button";
     copyBtn.textContent = "Copy";
-    copyBtn.addEventListener("click", () => void copyText(item.username, "Username"));
-    addField("Username", item.username, [copyBtn]);
+    copyBtn.addEventListener("click", () => void copyText(displayUsername, "Username"));
+    addField("Username", displayUsername, [copyBtn]);
   }
 
-  if (item.password) {
+  if (item.password && !isAdditionalLogin) {
     const toggleBtn = document.createElement("button");
     toggleBtn.className = "chip-btn";
     toggleBtn.type = "button";
@@ -518,7 +575,7 @@ function renderDetail(): void {
     );
   }
 
-  if (item.totpSecret) {
+  if (item.totpSecret && !isAdditionalLogin) {
     const field = document.createElement("div");
     field.className = "detail-field";
     const lbl = document.createElement("span");
@@ -708,6 +765,8 @@ async function syncUiFromState(): Promise<void> {
   el("site-subtitle").textContent = domain ?? "Encrypted passwords";
 
   if (!state.isAuthenticated) {
+    clearSensitiveUiState();
+    el("settings-principal").textContent = "—";
     setRootView("signed-out");
     return;
   }
@@ -727,6 +786,7 @@ async function syncUiFromState(): Promise<void> {
   renderSettingsControls();
 
   if (!state.isUnlocked) {
+    clearSensitiveUiState();
     setRootView("locked");
     return;
   }
@@ -807,9 +867,6 @@ function wireEvents(): void {
       void chrome.tabs.create({ url: chrome.runtime.getURL("popup/popup.html") });
     }
   });
-  el("btn-settings-open-web").addEventListener("click", () => {
-    void chrome.tabs.create({ url: RUNTIME_CONFIG.vaultWebOrigin });
-  });
 
   el("btn-sign-in").addEventListener("click", () => {
     void chrome.tabs.create({ url: chrome.runtime.getURL("auth/vault-login.html") });
@@ -817,10 +874,10 @@ function wireEvents(): void {
   });
 
   const handleSignOut = async () => {
+    clearSensitiveUiState();
+    el("settings-principal").textContent = "—";
     await sendSw({ type: "auth-signed-out" });
     await logoutInternetIdentity();
-    detailItem = null;
-    editingItem = null;
     await syncUiFromState();
     showToast("Signed out");
   };
@@ -869,14 +926,24 @@ function wireEvents(): void {
   );
 
   const handleLock = async () => {
+    clearSensitiveUiState();
     await sendSw({ type: "lock-vault" });
-    detailItem = null;
-    editingItem = null;
     await syncUiFromState();
     showToast("Vault locked");
   };
   document.getElementById("btn-lock")?.addEventListener("click", () => void handleLock());
   el("btn-settings-lock").addEventListener("click", () => void handleLock());
+
+  chrome.runtime?.onMessage?.addListener?.((message: Record<string, unknown> | undefined) => {
+    if (message?.type !== "vault-locked") return;
+    clearSensitiveUiState();
+    if (state) {
+      state = { ...state, isUnlocked: false };
+    }
+    setRootView("locked");
+    showToast("Vault locked");
+    void syncUiFromState().catch(() => {});
+  });
 
   // Main bottom tabs
   for (const btn of document.querySelectorAll<HTMLButtonElement>(".nav-btn[data-tab]")) {
@@ -903,7 +970,9 @@ function wireEvents(): void {
   // Detail & editor navigation
   el("btn-new-login").addEventListener("click", () => openEditor(null));
   el("btn-detail-back").addEventListener("click", () => {
+    detailRequestSeq++;
     detailItem = null;
+    detailLoginTarget = null;
     setVaultSubScreen("list");
   });
   el("btn-detail-edit").addEventListener("click", () => {
@@ -923,7 +992,9 @@ function wireEvents(): void {
     void (async () => {
       try {
         await sendSw({ type: "delete-item", objectIdHex: id });
+        detailRequestSeq++;
         detailItem = null;
+        detailLoginTarget = null;
         await refreshItemList();
         setVaultSubScreen("list");
         showToast("Item deleted");

@@ -86,6 +86,7 @@ type ServiceWorkerDeps = {
   queryActiveTab: () => Promise<{ id?: number; url?: string; title?: string } | null>;
   scheduleAutoLock: (minutes: number) => Promise<void>;
   clearAutoLock: () => Promise<void>;
+  notifyPopups: (message: Record<string, unknown>) => Promise<void>;
   now: () => number;
 };
 
@@ -196,6 +197,16 @@ function createDefaultDeps(): ServiceWorkerDeps {
     clearAutoLock: async () => {
       if (typeof chrome === "undefined" || !chrome.alarms) return;
       await chrome.alarms.clear(AUTO_LOCK_ALARM);
+    },
+    notifyPopups: async (message) => {
+      if (typeof chrome === "undefined" || typeof chrome.runtime?.sendMessage !== "function") {
+        return;
+      }
+      try {
+        await chrome.runtime.sendMessage(message);
+      } catch {
+        // No popup is open to receive the notification.
+      }
     },
     now: () => Date.now()
   };
@@ -408,6 +419,7 @@ export async function handleAutoLockAlarm(): Promise<void> {
   if (activeTab?.id) {
     await deps.setBadge(activeTab.id, "");
   }
+  await deps.notifyPopups({ type: "vault-locked", reason: "auto-lock" });
 }
 
 function selectedLogin(message: Record<string, unknown>): VaultLoginTarget | null {
