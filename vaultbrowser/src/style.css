@@ -1007,6 +1007,10 @@ body {
   box-shadow: none;
   cursor: default;
 }
+.vault-credential-login .vault-input[readonly]:focus-visible {
+  outline: 2px solid rgb(var(--brand-accent) / 0.6);
+  outline-offset: -2px;
+}
 .vault-input-with-action,
 .vault-password {
   position: relative;
