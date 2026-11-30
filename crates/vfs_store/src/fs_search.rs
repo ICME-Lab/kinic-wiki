@@ -171,21 +171,55 @@ pub(crate) fn load_ranked_fts_candidates(
     Ok(candidates.into_values().collect())
 }
 
-pub(crate) fn load_path_candidates(
-    conn: &Connection,
+fn build_path_fts_prefilter(terms: &[String]) -> Option<String> {
+    let mut fts_terms = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for term in terms {
+        if term.chars().count() < 3 {
+            continue;
+        }
+        // Any >=3-char prefix of `term` is a sound superset prefilter under
+        // FTS5 `trigram case_sensitive 0` for `instr(lower(path), term) > 0`.
+        let prefix: String = term.chars().take(FTS_TERM_MAX_CHARS).collect();
+        if seen.insert(prefix.clone()) {
+            fts_terms.push(format!("path : \"{}\"", prefix.replace('"', "\"\"")));
+        }
+    }
+    (!fts_terms.is_empty()).then(|| fts_terms.join(" "))
+}
+
+pub(crate) fn build_path_candidates_query(
     terms: &[String],
     prefix: Option<&str>,
-    top_k: i64,
-) -> Result<Vec<SearchPathHit>, String> {
-    let mut sql = String::from(
-        "SELECT id, path, kind, instr(lower(path), ?1) AS first_match_position, length(path) AS path_length
-         FROM fs_nodes
-         WHERE 1 = 1",
-    );
+    limit: i64,
+) -> (String, Vec<crate::sqlite::types::Value>) {
     let mut values = vec![crate::sqlite::types::Value::from(terms[0].clone())];
+    let mut sql = if let Some(fts_query) = build_path_fts_prefilter(terms) {
+        values.push(crate::sqlite::types::Value::from(fts_query));
+        String::from(
+            "SELECT fs_nodes.id,
+                    fs_nodes.path,
+                    fs_nodes.kind,
+                    instr(lower(fs_nodes.path), ?1) AS first_match_position,
+                    length(fs_nodes.path) AS path_length
+             FROM fs_nodes_fts
+             JOIN fs_nodes ON fs_nodes.id = fs_nodes_fts.rowid
+             WHERE fs_nodes_fts MATCH ?2",
+        )
+    } else {
+        String::from(
+            "SELECT fs_nodes.id,
+                    fs_nodes.path,
+                    fs_nodes.kind,
+                    instr(lower(fs_nodes.path), ?1) AS first_match_position,
+                    length(fs_nodes.path) AS path_length
+             FROM fs_nodes
+             WHERE 1 = 1",
+        )
+    };
     for term in terms {
         let index = values.len() + 1;
-        sql.push_str(&format!(" AND instr(lower(path), ?{index}) > 0"));
+        sql.push_str(&format!(" AND instr(lower(fs_nodes.path), ?{index}) > 0"));
         values.push(crate::sqlite::types::Value::from(term.clone()));
     }
     if let Some(prefix) = non_root_prefix(prefix) {
@@ -195,9 +229,18 @@ pub(crate) fn load_path_candidates(
         values.extend(scope_values);
     }
     sql.push_str(&format!(
-        " ORDER BY first_match_position ASC, path_length ASC, path ASC LIMIT {}",
-        candidate_limit(top_k)
+        " ORDER BY first_match_position ASC, path_length ASC, fs_nodes.path ASC LIMIT {limit}"
     ));
+    (sql, values)
+}
+
+pub(crate) fn load_path_candidates(
+    conn: &Connection,
+    terms: &[String],
+    prefix: Option<&str>,
+    top_k: i64,
+) -> Result<Vec<SearchPathHit>, String> {
+    let (sql, values) = build_path_candidates_query(terms, prefix, candidate_limit(top_k));
     let mut stmt = conn.prepare(&sql).map_err(|error| error.to_string())?;
     crate::sqlite::query_map(
         &mut stmt,
@@ -909,5 +952,138 @@ mod tests {
         let anchor =
             find_fts_anchor("prefix beta suffix", &plan).expect("term anchor should exist");
         assert_eq!(anchor.0, 7);
+    }
+
+    mod pbt {
+        use super::super::*;
+        use proptest::prelude::*;
+        use tempfile::tempdir;
+        use vfs_types::WriteNodeRequest;
+
+        fn full_scan_path_candidates_reference(
+            conn: &Connection,
+            terms: &[String],
+            prefix: Option<&str>,
+            top_k: i64,
+        ) -> Result<Vec<SearchPathHit>, String> {
+            let mut sql = String::from(
+                "SELECT id, path, kind, instr(lower(path), ?1) AS first_match_position, length(path) AS path_length
+                 FROM fs_nodes
+                 WHERE 1 = 1",
+            );
+            let mut values = vec![crate::sqlite::types::Value::from(terms[0].clone())];
+            for term in terms {
+                let index = values.len() + 1;
+                sql.push_str(&format!(" AND instr(lower(path), ?{index}) > 0"));
+                values.push(crate::sqlite::types::Value::from(term.clone()));
+            }
+            if let Some(prefix) = non_root_prefix(prefix) {
+                let (scope_sql, scope_values) =
+                    prefix_filter_sql_for_column("fs_nodes.path", prefix, values.len() + 1);
+                sql.push_str(&scope_sql);
+                values.extend(scope_values);
+            }
+            sql.push_str(&format!(
+                " ORDER BY first_match_position ASC, path_length ASC, path ASC LIMIT {}",
+                candidate_limit(top_k)
+            ));
+            let mut stmt = conn.prepare(&sql).map_err(|error| error.to_string())?;
+            crate::sqlite::query_map(
+                &mut stmt,
+                crate::sqlite::params_from_values(&values),
+                |row| {
+                    Ok(SearchPathHit {
+                        row_id: crate::sqlite::row_get::<i64>(row, 0)?,
+                        path: crate::sqlite::row_get::<String>(row, 1)?,
+                        kind: node_kind_from_db(&crate::sqlite::row_get::<String>(row, 2)?)?,
+                        score: path_match_score(
+                            crate::sqlite::row_get::<i64>(row, 3)?,
+                            crate::sqlite::row_get::<i64>(row, 4)?,
+                        ),
+                    })
+                },
+            )
+            .map_err(|error| error.to_string())
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(48))]
+
+            #[test]
+            fn fts_path_prefilter_matches_full_scan_reference_exactly(
+                query_parts in prop::collection::vec(
+                    prop_oneof![
+                        Just("alpha".to_string()),
+                        Just("Beta".to_string()),
+                        Just("node".to_string()),
+                        Just("ai".to_string()),
+                        Just("日本語".to_string()),
+                        Just("doc\"q".to_string()),
+                        Just("01".to_string()),
+                        Just("missing-term".to_string()),
+                    ],
+                    1..=3,
+                ),
+                use_prefix in any::<bool>(),
+                top_k in 1i64..=10,
+            ) {
+                let dir = tempdir().unwrap();
+                let store = crate::FsStore::new(dir.path().join("wiki.sqlite3"));
+                store.run_fs_migrations().unwrap();
+                for folder in ["/Knowledge", "/Knowledge/Sub", "/Knowledge/Sub/Deep"] {
+                    store
+                        .write_node(
+                            WriteNodeRequest {
+                                database_id: "default".into(),
+                                path: folder.into(),
+                                kind: NodeKind::Folder,
+                                content: String::new(),
+                                metadata_json: "{}".into(),
+                                expected_etag: None,
+                            },
+                            1,
+                        )
+                        .unwrap();
+                }
+                let sample_paths = [
+                    "/Knowledge/Alpha-01.md",
+                    "/Knowledge/Sub/beta-node-01.md",
+                    "/Knowledge/Sub/Deep/alpha-Beta-ai.md",
+                    "/Knowledge/Sub/日本語ノート.md",
+                    "/Knowledge/doc\"quote-alpha.md",
+                    "/Knowledge/other.md",
+                ];
+                for (idx, path) in sample_paths.iter().enumerate() {
+                    store
+                        .write_node(
+                            WriteNodeRequest {
+                                database_id: "default".into(),
+                                path: (*path).into(),
+                                kind: NodeKind::File,
+                                content: format!("body {idx}"),
+                                metadata_json: "{}".into(),
+                                expected_etag: None,
+                            },
+                            10 + idx as i64,
+                        )
+                        .unwrap();
+                }
+
+                let terms: Vec<String> = query_parts.iter().map(|t| t.to_lowercase()).collect();
+                let prefix = use_prefix.then_some("/Knowledge/Sub");
+                let conn = rusqlite::Connection::open(dir.path().join("wiki.sqlite3")).unwrap();
+                let actual = load_path_candidates(&conn, &terms, prefix, top_k).unwrap();
+                let expected =
+                    full_scan_path_candidates_reference(&conn, &terms, prefix, top_k).unwrap();
+
+                prop_assert_eq!(actual.len(), expected.len());
+                for (a, e) in actual.iter().zip(expected.iter()) {
+                    prop_assert_eq!(a.row_id, e.row_id);
+                    prop_assert_eq!(&a.path, &e.path);
+                    prop_assert_eq!(&a.kind, &e.kind);
+                    prop_assert_eq!(a.score.to_bits(), e.score.to_bits());
+                }
+            }
+        }
     }
 }
