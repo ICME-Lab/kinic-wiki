@@ -61,30 +61,32 @@ export function CredentialLoginFields({
           />
         </div>
       </div>
-      <div className="vault-password">
-        <VaultField
-          label="Password"
-          labelHidden
-          placeholder="Password"
-          type={reveal ? "text" : "password"}
-          value={login.password}
-          disabled={readOnly}
-          onChange={(e) => onChange({ ...login, password: e.target.value })}
-        />
-        <div className="vault-password-actions">
-          <VaultButton
-            size="icon"
-            tone="ghost"
-            className="vault-icon-button"
-            aria-label={revealLabel}
-            title={revealLabel}
-            aria-pressed={reveal}
-            disabled={disabled}
-            onClick={() => setReveal(!reveal)}
-          >
-            {reveal ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
-          </VaultButton>
-          <CopyPasswordButton value={login.password} disabled={disabled} />
+      <div className="vault-credential-row">
+        <div className="vault-password">
+          <VaultField
+            label="Password"
+            labelHidden
+            placeholder="Password"
+            type={reveal ? "text" : "password"}
+            value={login.password}
+            disabled={readOnly}
+            onChange={(e) => onChange({ ...login, password: e.target.value })}
+          />
+          <div className="vault-password-actions">
+            <VaultButton
+              size="icon"
+              tone="ghost"
+              className="vault-icon-button"
+              aria-label={revealLabel}
+              title={revealLabel}
+              aria-pressed={reveal}
+              disabled={disabled}
+              onClick={() => setReveal(!reveal)}
+            >
+              {reveal ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+            </VaultButton>
+            <CopyPasswordButton value={login.password} disabled={disabled} />
+          </div>
         </div>
         {client ? (
           <PasswordGeneratorPanel

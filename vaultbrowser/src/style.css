@@ -934,7 +934,7 @@ body {
 .vault-credential-login {
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr) 32px;
-  align-items: center;
+  align-items: start;
   gap: 6px;
   min-width: 0;
 }
@@ -942,6 +942,7 @@ body {
   color: hsl(var(--muted));
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  line-height: 32px;
   text-align: right;
 }
 .vault-credential-login .vault-input {
@@ -974,6 +975,9 @@ body {
 .vault-icon-button svg {
   width: 14px;
   height: 14px;
+}
+.vault-credential-remove.vault-icon-button {
+  margin-block-start: 2px;
 }
 .vault-credential-remove.vault-icon-button:hover:not(:disabled) {
   color: hsl(var(--destructive));
