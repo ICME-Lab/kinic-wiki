@@ -5,6 +5,68 @@
 import KinicVaultCore
 import SwiftUI
 
+struct VaultTOTPLiveCard: View {
+    let secret: String
+    let onCopy: (String) -> Void
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            if let code = try? VaultTOTP.generate(input: secret, now: context.date) {
+                let progress = Double(code.remainingSeconds) / Double(max(1, code.period))
+                let isExpiringSoon = code.remainingSeconds <= 5
+                HStack(spacing: 14) {
+                    ZStack {
+                        Circle()
+                            .stroke(Color.secondary.opacity(0.2), lineWidth: 3.5)
+                        Circle()
+                            .trim(from: 0, to: progress)
+                            .stroke(
+                                isExpiringSoon ? KinicDesign.errorRed : KinicDesign.hotPink,
+                                style: StrokeStyle(lineWidth: 3.5, lineCap: .round)
+                            )
+                            .rotationEffect(.degrees(-90))
+                            .animation(.linear(duration: 0.25), value: code.remainingSeconds)
+                        Text("\(code.remainingSeconds)")
+                            .font(.caption2.monospacedDigit().weight(.bold))
+                            .foregroundStyle(isExpiringSoon ? KinicDesign.errorRed : .secondary)
+                    }
+                    .frame(width: 36, height: 36)
+                    .accessibilityLabel("\(code.remainingSeconds) seconds remaining")
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("One-Time Password")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text(VaultTOTP.formatCode(code.code))
+                            .font(.system(.title2, design: .monospaced).weight(.semibold))
+                            .foregroundStyle(isExpiringSoon ? KinicDesign.errorRed : .primary)
+                            .contentTransition(.numericText())
+                    }
+
+                    Spacer()
+
+                    Button {
+                        onCopy(code.code)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                            .font(.body)
+                            .foregroundStyle(KinicDesign.hotPink)
+                            .frame(width: 36, height: 36)
+                            .background(KinicDesign.hotPink.opacity(0.12), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Copy one-time verification code")
+                }
+                .padding(.vertical, 4)
+            } else {
+                Label("Invalid TOTP secret or URI", systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(KinicDesign.errorRed)
+            }
+        }
+    }
+}
+
 struct VaultItemDetailView: View {
     @Bindable var model: VaultWorkspaceModel
     let objectId: String
@@ -217,6 +279,13 @@ struct VaultItemDetailView: View {
                         .tint(KinicDesign.hotPink)
                         .accessibilityLabel("Copy password")
                     }
+                }
+            }
+
+            if !credential.totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                VaultTOTPLiveCard(secret: credential.totp) { code in
+                    VaultClipboardHelper.copy(code, kind: .totp)
+                    showToast("2FA code copied · clears in 90s")
                 }
             }
         }

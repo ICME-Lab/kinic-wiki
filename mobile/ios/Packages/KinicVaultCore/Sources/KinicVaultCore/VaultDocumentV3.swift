@@ -14,7 +14,9 @@ public struct VaultMetadata: Codable, Equatable, Sendable {
     public let mime: String?
     public let username: String?
     public let domains: [String]?
+    public let hasTotp: Bool?
     public let favorite: Bool?
+    public let tags: [String]?
 
     public init(
         kind: VaultDocumentKind,
@@ -23,7 +25,9 @@ public struct VaultMetadata: Codable, Equatable, Sendable {
         mime: String? = nil,
         username: String? = nil,
         domains: [String]? = nil,
-        favorite: Bool? = nil
+        hasTotp: Bool? = nil,
+        favorite: Bool? = nil,
+        tags: [String]? = nil
     ) {
         self.kind = kind
         self.title = title
@@ -31,7 +35,9 @@ public struct VaultMetadata: Codable, Equatable, Sendable {
         self.mime = mime
         self.username = username
         self.domains = domains
+        self.hasTotp = hasTotp
         self.favorite = favorite
+        self.tags = tags
     }
 
     /// v3 metadata limits use UTF-16 code units, as in the Web client.
@@ -51,6 +57,13 @@ public struct VaultMetadata: Codable, Equatable, Sendable {
         if let domains {
             guard domains.count <= 32,
                   domains.allSatisfy({ !$0.isEmpty && $0.utf16.count <= 255 })
+            else {
+                throw VaultCryptoError.invalidMetadata
+            }
+        }
+        if let tags {
+            guard tags.count <= 32,
+                  tags.allSatisfy({ !$0.isEmpty && $0.utf16.count <= 64 })
             else {
                 throw VaultCryptoError.invalidMetadata
             }

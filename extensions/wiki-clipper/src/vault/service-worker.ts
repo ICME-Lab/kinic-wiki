@@ -421,7 +421,7 @@ function selectedLogin(message: Record<string, unknown>): VaultLoginTarget | nul
 }
 
 async function readSelectedLogin(target: VaultLoginTarget, url: string) {
-  return callOffscreen<{ username: string; password: string }>({
+  return callOffscreen<{ username: string; password: string; totp: LiveTotpView | null }>({
     type: "read-login-for-url", target, url
   });
 }
@@ -480,7 +480,7 @@ export async function handleMessage(
       const login = await readSelectedLogin(target, tab.url);
       await bumpAutoLockIfUnlocked();
       return { ok: true, result: {
-        username: login.username, password: login.password
+        username: login.username, password: login.password, totp: login.totp?.code ?? ""
       } };
     }
 
@@ -511,7 +511,8 @@ export async function handleMessage(
       ok: true,
       result: {
         username: decrypted.username,
-        password: decrypted.password
+        password: decrypted.password,
+        totp: decrypted.totp?.code ?? ""
       }
     };
   }
@@ -655,8 +656,11 @@ export async function handleMessage(
         password: prompt.password,
         url: existingDetails?.url || prompt.url,
         urls: existingDetails?.urls?.length ? existingDetails.urls : [prompt.url],
+        totp: existingDetails?.totpSecret ?? "",
         notes: existingDetails?.notes ?? "",
-        favorite: existingDetails?.favorite ?? false
+        customFields: existingDetails?.customFields ?? [],
+        favorite: existingDetails?.favorite ?? false,
+        tags: existingDetails?.tags ?? []
       }
     });
     await clearPendingSaveForTab(tab.tabId);
@@ -804,7 +808,8 @@ export async function handleMessage(
         type: "fill-credentials",
         expectedOrigin,
         username: login.username,
-        password: login.password
+        password: login.password,
+        totp: login.totp?.code ?? ""
       })) as
         | {
             ok?: boolean;
@@ -812,6 +817,7 @@ export async function handleMessage(
             result?: {
               filledUsername?: boolean;
               filledPassword?: boolean;
+              filledTotp?: boolean;
             };
           }
         | undefined;
@@ -821,7 +827,8 @@ export async function handleMessage(
       const filledAny = Boolean(
         response?.ok &&
           (response.result?.filledUsername ||
-            response.result?.filledPassword)
+            response.result?.filledPassword ||
+            response.result?.filledTotp)
       );
       if (!filledAny) {
         throw new Error("No login form found on this page.");
@@ -830,7 +837,8 @@ export async function handleMessage(
       return {
         ok: true,
         result: {
-          filled: true
+          filled: true,
+          totp: login.totp
         }
       };
     }

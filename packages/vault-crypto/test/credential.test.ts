@@ -6,17 +6,20 @@ import {
   matchesMetadataQuery,
   normalizeDomain,
   parseCredential,
+  parseTagsInput,
   serializeCredential,
 } from "../src/credential.ts";
 
 describe("credential schema and domain helpers", () => {
   it("does not write an unpaired surrogate when truncating v3 metadata", () => {
+    const tag = "a".repeat(63) + "🗝";
     const title = "b".repeat(511) + "🗝";
     const username = "c".repeat(255) + "🗝";
-    const metadata = buildCredentialMetadata(title, { username });
+    const metadata = buildCredentialMetadata(title, { username, tags: [tag] });
 
     expect(metadata.title).toBe("b".repeat(511));
     expect(metadata.username).toBe("c".repeat(255));
+    expect(metadata.tags).toEqual(["a".repeat(63)]);
   });
 
   it("normalizes valid URLs and bare domains and rejects unsafe schemes", () => {
@@ -75,8 +78,11 @@ describe("credential schema and domain helpers", () => {
       password: "pw",
       URL: "https://bank.example",
       urls: ["https://bank.example"],
+      totp: "",
       notes: "pin hint",
+      customFields: [],
       favorite: false,
+      tags: [],
     });
 
     const serialized = serializeCredential({
@@ -85,8 +91,10 @@ describe("credential schema and domain helpers", () => {
       password: "secret",
       URL: "https://github.com/login",
       urls: ["https://github.com/login", "https://gist.github.com"],
+      totp: "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP",
       notes: "recovery codes",
       favorite: true,
+      tags: parseTagsInput("work, dev, Work"),
     });
     const reparsed = parseCredential(serialized);
     expect(reparsed.URL).toBe("https://github.com/login");
@@ -94,7 +102,9 @@ describe("credential schema and domain helpers", () => {
       "https://github.com/login",
       "https://gist.github.com",
     ]);
+    expect(reparsed.totp).toContain("JBSWY3DPEHPK3PXP");
     expect(reparsed.favorite).toBe(true);
+    expect(reparsed.tags).toEqual(["work", "dev"]);
 
     const meta = buildCredentialMetadata("GitHub", reparsed);
     expect(meta).toEqual({
@@ -102,10 +112,13 @@ describe("credential schema and domain helpers", () => {
       title: "GitHub",
       username: "alice@example.com",
       domains: ["github.com", "gist.github.com"],
+      hasTotp: true,
       favorite: true,
+      tags: ["work", "dev"],
     });
     expect(matchesMetadataQuery(meta, "gist.github")).toBe(true);
     expect(matchesMetadataQuery(meta, "alice@")).toBe(true);
+    expect(matchesMetadataQuery(meta, "dev")).toBe(true);
     expect(matchesMetadataQuery(meta, "other")).toBe(false);
   });
 });

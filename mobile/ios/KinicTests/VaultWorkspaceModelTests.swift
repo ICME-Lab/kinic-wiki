@@ -124,13 +124,16 @@ struct VaultWorkspaceModelTests {
         #expect(model.itemCount(for: .notes) == 1)
         #expect(model.itemCount(for: .favorites) == 2)
 
+        model.selectedCategory = .twoFactor
+        #expect(model.filteredItems.map(\.title) == ["GitHub"])
+
         model.selectedCategory = .all
         model.searchQuery = "gist.github.com"
         #expect(model.filteredItems.map(\.title) == ["GitHub"])
 
         model.searchQuery = ""
 
-        // Create a new login.
+        // Create a new login with custom fields and TOTP.
         let newID = try await model.saveCredential(
             existing: nil,
             title: "Cloudflare",
@@ -140,13 +143,16 @@ struct VaultWorkspaceModelTests {
                 password: "Strong-Password-123!",
                 url: "https://dash.cloudflare.com",
                 urls: ["https://dash.cloudflare.com"],
+                totp: "JBSWY3DPEHPK3PXP",
                 notes: "DNS admin",
-                favorite: true
+                customFields: [VaultCustomField(label: "Account ID", value: "acc-123", hidden: false)],
+                favorite: true,
+                tags: ["infra"]
             )
         )
         #expect(model.items.count == 4)
         let decrypted = try #require(try model.decryptItem(objectId: newID))
-        #expect(decrypted.credential?.notes == "DNS admin")
+        #expect(decrypted.credential?.customFields.first?.value == "acc-123")
         #expect(decrypted.summary.domains == ["dash.cloudflare.com"])
 
         // Delete it and verify count drops.

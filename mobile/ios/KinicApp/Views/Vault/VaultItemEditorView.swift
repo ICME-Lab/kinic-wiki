@@ -44,16 +44,20 @@ struct VaultItemEditorView: View {
     @State private var password: String
     @State private var primaryURL: String
     @State private var extraURLs: [String]
+    @State private var totp: String
     @State private var notes: String
     @State private var favorite: Bool
 
     @State private var isPasswordVisible = false
+    @State private var isTotpVisible = false
     @State private var isShowingGenerator = false
     @State private var isSaving = false
     @State private var saveError: String?
     @State private var confirmsDiscard = false
 
     private let initialFingerprint: String
+    private let preservedTags: [String]
+    private let preservedCustomFields: [VaultCustomField]
 
     init(
         model: VaultWorkspaceModel,
@@ -69,8 +73,11 @@ struct VaultItemEditorView: View {
         let initPassword: String
         let initPrimaryURL: String
         let initExtraURLs: [String]
+        let initTotp: String
         let initNotes: String
         let initFavorite: Bool
+        let initTags: [String]
+        let initCustomFields: [VaultCustomField]
 
         switch mode {
         case .create:
@@ -79,11 +86,15 @@ struct VaultItemEditorView: View {
             initPassword = ""
             initPrimaryURL = ""
             initExtraURLs = []
+            initTotp = ""
             initNotes = ""
             initFavorite = false
+            initTags = []
+            initCustomFields = []
         case .edit(let item):
             initTitle = item.summary.title
             initFavorite = item.summary.favorite
+            initTags = item.summary.tags
             if let cred = item.credential {
                 initUsername = cred.username
                 initPassword = cred.password
@@ -93,13 +104,17 @@ struct VaultItemEditorView: View {
                     let t = $0.trimmingCharacters(in: .whitespacesAndNewlines)
                     return !t.isEmpty && t != primary
                 }
+                initTotp = cred.totp
                 initNotes = cred.notes
+                initCustomFields = cred.customFields
             } else {
                 initUsername = ""
                 initPassword = ""
                 initPrimaryURL = ""
                 initExtraURLs = []
+                initTotp = ""
                 initNotes = item.noteText ?? ""
+                initCustomFields = []
             }
         }
 
@@ -108,8 +123,11 @@ struct VaultItemEditorView: View {
         _password = State(initialValue: initPassword)
         _primaryURL = State(initialValue: initPrimaryURL)
         _extraURLs = State(initialValue: initExtraURLs)
+        _totp = State(initialValue: initTotp)
         _notes = State(initialValue: initNotes)
         _favorite = State(initialValue: initFavorite)
+        self.preservedTags = initTags
+        self.preservedCustomFields = initCustomFields
 
         self.initialFingerprint = Self.fingerprint(
             title: initTitle,
@@ -117,6 +135,7 @@ struct VaultItemEditorView: View {
             password: initPassword,
             primaryURL: initPrimaryURL,
             extraURLs: initExtraURLs,
+            totp: initTotp,
             notes: initNotes,
             favorite: initFavorite
         )
@@ -128,10 +147,11 @@ struct VaultItemEditorView: View {
         password: String,
         primaryURL: String,
         extraURLs: [String],
+        totp: String,
         notes: String,
         favorite: Bool
     ) -> String {
-        return [title, username, password, primaryURL, extraURLs.joined(separator: ","), notes, "\(favorite)"].joined(separator: "\u{1F}")
+        return [title, username, password, primaryURL, extraURLs.joined(separator: ","), totp, notes, "\(favorite)"].joined(separator: "\u{1F}")
     }
 
     private var hasUnsavedChanges: Bool {
@@ -141,6 +161,7 @@ struct VaultItemEditorView: View {
             password: password,
             primaryURL: primaryURL,
             extraURLs: extraURLs,
+            totp: totp,
             notes: notes,
             favorite: favorite
         ) != initialFingerprint
@@ -150,14 +171,29 @@ struct VaultItemEditorView: View {
         VaultCredentialCodec.extractDomains([primaryURL] + extraURLs)
     }
 
+    private var totpValidationError: String? {
+        let trimmed = totp.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        do {
+            _ = try VaultTOTP.parse(trimmed)
+            return nil
+        } catch {
+            return "Enter a valid Base32 secret or otpauth://totp/ URI."
+        }
+    }
+
     private var canSubmit: Bool {
         model.isUnlocked && !isSaving
             && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && (mode.kind != .credential || totpValidationError == nil)
     }
 
     private var validationHint: String? {
         if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "Enter a title to enable Save."
+        }
+        if mode.kind == .credential, let totpValidationError {
+            return totpValidationError
         }
         return nil
     }
@@ -346,6 +382,46 @@ struct VaultItemEditorView: View {
         }
 
         Section {
+            HStack {
+                Group {
+                    if isTotpVisible {
+                        TextField("Paste setup key or otpauth://totp/ URI", text: $totp)
+                            .font(.system(.body, design: .monospaced))
+                    } else {
+                        SecureField("Paste setup key or otpauth://totp/ URI", text: $totp)
+                            .font(.system(.body, design: .monospaced))
+                    }
+                }
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+
+                Button {
+                    isTotpVisible.toggle()
+                } label: {
+                    Image(systemName: isTotpVisible ? "eye.slash" : "eye")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(isTotpVisible ? "Hide setup key" : "Show setup key")
+            }
+
+            if let totpValidationError {
+                Text(totpValidationError)
+                    .font(.caption)
+                    .foregroundStyle(KinicDesign.errorRed)
+            } else if !totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                VaultTOTPLiveCard(secret: totp) { code in
+                    VaultClipboardHelper.copy(code, kind: .totp)
+                }
+            }
+        } header: {
+            Text("Two-Factor Authentication (TOTP)")
+        } footer: {
+            Text("Paste the Base32 setup key or otpauth:// URI from your service's 2FA setup.")
+        }
+
+        Section {
             TextEditor(text: $notes)
                 .frame(minHeight: 88)
         } header: {
@@ -388,8 +464,11 @@ struct VaultItemEditorView: View {
                     url: trimmedPrimary,
                     urls: ([trimmedPrimary] + cleanedExtraURLs).filter { !$0.isEmpty },
                     additionalLogins: additionalLogins,
+                    totp: totp.trimmingCharacters(in: .whitespacesAndNewlines),
                     notes: notes,
-                    favorite: favorite
+                    customFields: preservedCustomFields,
+                    favorite: favorite,
+                    tags: preservedTags
                 )
                 savedID = try await model.saveCredential(
                     existing: mode.existingSummary,
@@ -401,7 +480,8 @@ struct VaultItemEditorView: View {
                     existing: mode.existingSummary,
                     title: title,
                     body: notes,
-                    favorite: favorite
+                    favorite: favorite,
+                    tags: preservedTags
                 )
             case .attachment:
                 throw VaultWorkspaceError.invalidInput("Attachments cannot be edited inline.")

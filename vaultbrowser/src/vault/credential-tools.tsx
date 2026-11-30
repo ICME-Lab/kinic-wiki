@@ -1,11 +1,16 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { Check, Copy, RefreshCw, Wand2 } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Check, Copy, KeyRound, RefreshCw, Wand2 } from "lucide-react";
 import type { VaultClient } from "@kinic/vault-client";
 import {
   DEFAULT_PASSWORD_OPTIONS,
   generatePassword,
   type PasswordOptions,
 } from "@kinic/vault-crypto/password";
+import {
+  formatTotpCode,
+  generateTotp,
+  type TotpCode,
+} from "@kinic/vault-crypto/totp";
 import { VaultButton } from "./ui";
 
 export function CopyValueButton({
@@ -194,6 +199,84 @@ export function PasswordGeneratorPanel({
           </div>
         </section>
       ) : null}
+    </div>
+  );
+}
+
+export function TotpLiveDisplay({
+  client,
+  secret,
+  disabled,
+}: {
+  client: VaultClient;
+  secret: string;
+  disabled: boolean;
+}) {
+  const [totp, setTotp] = useState<TotpCode>();
+  const [error, setError] = useState("");
+
+  useLayoutEffect(() => {
+    const detach = client.session.addLockCleanup(() => {
+      setTotp(undefined);
+      setError("");
+    });
+    return () => {
+      detach();
+    };
+  }, [client]);
+
+  useEffect(() => {
+    const trimmed = secret.trim();
+    if (!trimmed) {
+      setTotp(undefined);
+      setError("");
+      return;
+    }
+    let cancelled = false;
+    const ticket = client.session.capture();
+    const update = async () => {
+      try {
+        client.session.check(ticket);
+        const result = await generateTotp(trimmed);
+        if (!cancelled) {
+          setTotp(result);
+          setError("");
+        }
+      } catch {
+        if (!cancelled) {
+          setTotp(undefined);
+          setError("Enter a valid Base32 secret or otpauth://totp/ URI.");
+        }
+      }
+    };
+    void update();
+    const timer = window.setInterval(() => {
+      void update();
+    }, 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [client, secret]);
+
+  if (!secret.trim()) return null;
+  if (error) {
+    return <p className="vault-field-hint vault-totp-error">{error}</p>;
+  }
+  if (!totp) return null;
+
+  return (
+    <div className="vault-totp-box" aria-label="One-time verification code">
+      <div className="vault-totp-left">
+        <KeyRound size={15} aria-hidden />
+        <code className="vault-totp-code" data-vault-sensitive="true">
+          {formatTotpCode(totp.code)}
+        </code>
+        <span className="vault-totp-timer" aria-live="off">
+          {totp.remainingSeconds}s
+        </span>
+      </div>
+      <CopyValueButton value={totp.code} label="Copy code" disabled={disabled} />
     </div>
   );
 }

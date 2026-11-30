@@ -15,6 +15,7 @@ enum VaultCategoryFilter: String, CaseIterable, Identifiable, Sendable {
     case all
     case favorites
     case logins
+    case twoFactor
     case notes
 
     var id: String { rawValue }
@@ -24,6 +25,7 @@ enum VaultCategoryFilter: String, CaseIterable, Identifiable, Sendable {
         case .all: "All"
         case .favorites: "Favorites"
         case .logins: "Logins"
+        case .twoFactor: "2FA"
         case .notes: "Notes"
         }
     }
@@ -33,6 +35,7 @@ enum VaultCategoryFilter: String, CaseIterable, Identifiable, Sendable {
         case .all: "square.grid.2x2"
         case .favorites: "star.fill"
         case .logins: "key.fill"
+        case .twoFactor: "lock.rotation"
         case .notes: "doc.text.fill"
         }
     }
@@ -42,6 +45,7 @@ enum VaultCategoryFilter: String, CaseIterable, Identifiable, Sendable {
         case .all: true
         case .favorites: item.favorite
         case .logins: item.kind == .credential
+        case .twoFactor: item.kind == .credential && item.hasTotp
         case .notes: item.kind == .note
         }
     }
@@ -733,8 +737,15 @@ final class VaultWorkspaceModel {
         guard !trimmedTitle.isEmpty else {
             throw VaultWorkspaceError.invalidInput("Enter a title for this login.")
         }
-        let metadata = VaultCredentialCodec.buildMetadata(title: trimmedTitle, record: record)
-        let plaintext = try VaultCredentialCodec.serialize(record)
+        var sanitizedRecord = record
+        sanitizedRecord.tags = Array(
+            record.tags
+                .map { VaultMetadata.truncateText($0.trimmingCharacters(in: .whitespacesAndNewlines), limit: 64) }
+                .filter { !$0.isEmpty }
+                .prefix(32)
+        )
+        let metadata = VaultCredentialCodec.buildMetadata(title: trimmedTitle, record: sanitizedRecord)
+        let plaintext = try VaultCredentialCodec.serialize(sanitizedRecord)
         return try await saveInlineDocument(
             existing: existing,
             metadata: metadata,
@@ -746,16 +757,25 @@ final class VaultWorkspaceModel {
         existing: VaultItemSummary?,
         title: String,
         body: String,
-        favorite: Bool
+        favorite: Bool,
+        tags: [String]
     ) async throws -> String {
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTitle.isEmpty else {
             throw VaultWorkspaceError.invalidInput("Enter a title for this note.")
         }
+        let cleanTags = Array(
+            Set(
+                tags
+                    .map { VaultMetadata.truncateText($0.trimmingCharacters(in: .whitespacesAndNewlines), limit: 64) }
+                    .filter { !$0.isEmpty }
+            )
+        ).sorted()
         let metadata = VaultMetadata(
             kind: .note,
             title: VaultMetadata.truncateText(trimmedTitle, limit: 512),
-            favorite: favorite ? true : nil
+            favorite: favorite ? true : nil,
+            tags: cleanTags.isEmpty ? nil : Array(cleanTags.prefix(32))
         )
         return try await saveInlineDocument(
             existing: existing,
@@ -778,7 +798,8 @@ final class VaultWorkspaceModel {
                 existing: summary,
                 title: summary.title,
                 body: decrypted.noteText ?? "",
-                favorite: !summary.favorite
+                favorite: !summary.favorite,
+                tags: summary.tags
             )
         case .attachment:
             break
@@ -1026,8 +1047,11 @@ final class VaultWorkspaceModel {
             password: "S3cur3!Vault-Password-99",
             url: "https://github.com/login",
             urls: ["https://github.com/login", "https://gist.github.com"],
-            notes: "Hardware key backup enabled.",
-            favorite: true
+            totp: "JBSWY3DPEHPK3PXP",
+            notes: "Hardware key + TOTP backup enabled.",
+            customFields: [VaultCustomField(label: "Recovery PIN", value: "482910", hidden: true)],
+            favorite: true,
+            tags: ["work", "dev"]
         )
         let linearRecord = VaultCredentialRecord(
             label: "Linear",
@@ -1035,8 +1059,10 @@ final class VaultWorkspaceModel {
             password: "Maple-Beacon-Quartz42-Harbor",
             url: "https://linear.app/login",
             urls: ["https://linear.app/login"],
+            totp: "",
             notes: "",
-            favorite: false
+            favorite: false,
+            tags: ["work"]
         )
 
         func makeRecord(byte: UInt8, meta: VaultMetadata, plain: Data) -> VaultAutoFillRecordSnapshot {
@@ -1071,7 +1097,7 @@ final class VaultWorkspaceModel {
             ),
             makeRecord(
                 byte: 12,
-                meta: VaultMetadata(kind: .note, title: "SSH & Recovery Checklist", favorite: true),
+                meta: VaultMetadata(kind: .note, title: "SSH & Recovery Checklist", favorite: true, tags: ["ops"]),
                 plain: Data("1. Keep two Internet Identity passkeys registered.\n2. Export a backup quarterly.".utf8)
             ),
         ]

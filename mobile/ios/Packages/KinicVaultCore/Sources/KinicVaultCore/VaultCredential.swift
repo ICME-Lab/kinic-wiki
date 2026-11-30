@@ -1,5 +1,17 @@
 import Foundation
 
+public struct VaultCustomField: Codable, Equatable, Sendable {
+    public let label: String
+    public let value: String
+    public let hidden: Bool?
+
+    public init(label: String, value: String, hidden: Bool? = nil) {
+        self.label = label
+        self.value = value
+        self.hidden = hidden
+    }
+}
+
 public struct VaultAdditionalLogin: Codable, Equatable, Sendable {
     public var username: String
     public var password: String
@@ -40,8 +52,11 @@ public struct VaultCredentialRecord: Equatable, Sendable {
     public var url: String
     public var urls: [String]
     public var additionalLogins: [VaultAdditionalLogin]
+    public var totp: String
     public var notes: String
+    public var customFields: [VaultCustomField]
     public var favorite: Bool
+    public var tags: [String]
 
     public init(
         label: String = "",
@@ -50,8 +65,11 @@ public struct VaultCredentialRecord: Equatable, Sendable {
         url: String = "",
         urls: [String] = [],
         additionalLogins: [VaultAdditionalLogin] = [],
+        totp: String = "",
         notes: String = "",
-        favorite: Bool = false
+        customFields: [VaultCustomField] = [],
+        favorite: Bool = false,
+        tags: [String] = []
     ) {
         self.label = label
         self.username = username
@@ -59,8 +77,11 @@ public struct VaultCredentialRecord: Equatable, Sendable {
         self.url = url
         self.urls = urls
         self.additionalLogins = additionalLogins
+        self.totp = totp
         self.notes = notes
+        self.customFields = customFields
         self.favorite = favorite
+        self.tags = tags
     }
 }
 
@@ -72,8 +93,11 @@ private struct CredentialWirePayload: Codable {
     var url: String?
     var urls: [String]?
     var additionalLogins: [VaultAdditionalLogin]?
+    var totp: String?
     var notes: String?
+    var customFields: [VaultCustomField]?
     var favorite: Bool?
+    var tags: [String]?
 }
 
 public enum VaultCredentialCodec {
@@ -192,8 +216,11 @@ public enum VaultCredentialCodec {
             url: primaryURL.isEmpty ? (urls.first ?? "") : primaryURL,
             urls: urls,
             additionalLogins: payload.additionalLogins ?? [],
+            totp: payload.totp ?? "",
             notes: payload.notes ?? "",
-            favorite: payload.favorite ?? false
+            customFields: payload.customFields ?? [],
+            favorite: payload.favorite ?? false,
+            tags: payload.tags ?? []
         )
     }
 
@@ -208,6 +235,7 @@ public enum VaultCredentialCodec {
         }
         let primary = record.url.trimmingCharacters(in: .whitespacesAndNewlines)
         let effectivePrimary = primary.isEmpty ? (urls.first ?? "") : primary
+        let totp = record.totp.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let wire = CredentialWirePayload(
             label: record.label,
@@ -217,8 +245,11 @@ public enum VaultCredentialCodec {
             url: nil,
             urls: (urls.count > 1 || (urls.count == 1 && urls[0] != effectivePrimary)) ? urls : nil,
             additionalLogins: record.additionalLogins.isEmpty ? nil : record.additionalLogins,
+            totp: totp.isEmpty ? nil : totp,
             notes: record.notes,
-            favorite: record.favorite ? true : nil
+            customFields: record.customFields.isEmpty ? nil : record.customFields,
+            favorite: record.favorite ? true : nil,
+            tags: record.tags.isEmpty ? nil : record.tags
         )
         return try JSONEncoder().encode(wire)
     }
@@ -226,12 +257,16 @@ public enum VaultCredentialCodec {
     public static func buildMetadata(title: String, record: VaultCredentialRecord) -> VaultMetadata {
         let domains = extractDomains([record.url] + record.urls + record.additionalLogins.map(\.url))
         let trimmedUser = VaultMetadata.truncateText(record.username.trimmingCharacters(in: .whitespacesAndNewlines), limit: 256)
+        let tags = record.tags.map { VaultMetadata.truncateText($0, limit: 64) }.filter { !$0.isEmpty }.prefix(32)
+        let hasTotp = !record.totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return VaultMetadata(
             kind: .credential,
             title: VaultMetadata.truncateText(title, limit: 512),
             username: trimmedUser.isEmpty ? nil : trimmedUser,
             domains: domains.isEmpty ? nil : domains,
-            favorite: record.favorite ? true : nil
+            hasTotp: hasTotp ? true : nil,
+            favorite: record.favorite ? true : nil,
+            tags: tags.isEmpty ? nil : Array(tags)
         )
     }
 }

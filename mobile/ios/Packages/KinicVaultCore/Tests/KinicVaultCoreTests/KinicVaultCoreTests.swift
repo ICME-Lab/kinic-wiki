@@ -29,11 +29,16 @@ struct KinicVaultCoreTests {
 
     @Test func metadataUsesTheWebUTF16Limits() throws {
         let emoji = "🗝"
-        let record = VaultCredentialRecord(username: String(repeating: emoji, count: 150))
+        let longTag = String(repeating: emoji, count: 40)
+        let record = VaultCredentialRecord(username: String(repeating: emoji, count: 150), tags: [longTag])
         let metadata = VaultCredentialCodec.buildMetadata(title: String(repeating: emoji, count: 300), record: record)
         #expect(metadata.title.utf16.count == 512)
         #expect(metadata.username?.utf16.count == 256)
+        #expect(metadata.tags?.first?.utf16.count == 64)
         try metadata.validate()
+        #expect(throws: VaultCryptoError.invalidMetadata) {
+            try VaultMetadata(kind: .note, title: "Test", tags: [longTag]).validate()
+        }
     }
 
     @Test func findsLegacyWebCredentialsByDomain() throws {
@@ -91,11 +96,14 @@ struct KinicVaultCoreTests {
         #expect(decrypted.metadata.title == "GitHub")
         #expect(decrypted.metadata.username == "alice@example.com")
         #expect(decrypted.metadata.domains == ["github.com", "gist.github.com"])
+        #expect(decrypted.metadata.hasTotp == true)
         #expect(decrypted.metadata.favorite == true)
+        #expect(decrypted.metadata.tags == ["work", "dev"])
 
         let cred = VaultCredentialCodec.parse(decrypted.plaintext)
         #expect(cred.username == "alice@example.com")
         #expect(cred.password == "S3cur3!Password")
+        #expect(cred.totp == "JBSWY3DPEHPK3PXP")
         #expect(cred.notes == "Backup codes stored")
     }
 
@@ -110,8 +118,10 @@ struct KinicVaultCoreTests {
             password: "generated-password",
             url: "https://linear.app/login",
             urls: ["https://linear.app/login"],
+            totp: "JBSWY3DPEHPK3PXP",
             notes: "Team SSO fallback",
-            favorite: true
+            favorite: true,
+            tags: ["work"]
         )
         let meta = VaultCredentialCodec.buildMetadata(title: "Linear", record: record)
         let plain = try VaultCredentialCodec.serialize(record)
@@ -149,6 +159,37 @@ struct KinicVaultCoreTests {
                 hashes: encrypted.hashes
             )
         }
+    }
+
+    @Test("Matches RFC 6238 TOTP vectors across SHA-1, SHA-256, and SHA-512")
+    func matchesRFC6238TotpVectors() throws {
+        let sha1Seed = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+        let sha256Seed = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA===="
+        let sha512Seed =
+            "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNA="
+
+        let sha1 = try VaultTOTP.generate(
+            config: VaultTOTPConfig(secret: sha1Seed, algorithm: .sha1, digits: 8, period: 30),
+            now: Date(timeIntervalSince1970: 59)
+        )
+        #expect(sha1.code == "94287082")
+        #expect(sha1.remainingSeconds == 1)
+
+        let sha256 = try VaultTOTP.generate(
+            config: VaultTOTPConfig(secret: sha256Seed, algorithm: .sha256, digits: 8, period: 30),
+            now: Date(timeIntervalSince1970: 1_111_111_109)
+        )
+        #expect(sha256.code == "68084774")
+
+        let sha512 = try VaultTOTP.generate(
+            config: VaultTOTPConfig(secret: sha512Seed, algorithm: .sha512, digits: 8, period: 30),
+            now: Date(timeIntervalSince1970: 1_234_567_890)
+        )
+        #expect(sha512.code == "93441116")
+
+        let parsed = try VaultTOTP.parse("otpauth://totp/GitHub:alice?secret=\(sha1Seed)&issuer=GitHub")
+        #expect(parsed.issuer == "GitHub")
+        #expect(parsed.digits == 6)
     }
 
     @Test("AutoFill encrypted snapshot store indexes domains without plaintext on disk and decrypts on demand")
@@ -189,11 +230,12 @@ struct KinicVaultCoreTests {
         #expect(try store.decryptCredential(recordIdentifier: objectId, rootKey: rootKey) == nil)
         #expect(matched[0].title == "GitHub")
         #expect(matched[0].username == "alice@example.com")
+        #expect(matched[0].hasTotp == true)
 
         let unmatched = try store.listCandidates(rootKey: rootKey, matchingHost: "example.org")
         #expect(unmatched.isEmpty)
 
-        // On-demand decryption returns password.
+        // On-demand decryption returns password + live TOTP code.
         let decrypted = try store.decryptCredential(
             recordIdentifier: matched[0].recordIdentifier,
             rootKey: rootKey,
@@ -201,6 +243,7 @@ struct KinicVaultCoreTests {
         )
         #expect(decrypted?.username == "alice@example.com")
         #expect(decrypted?.password == "S3cur3!Password")
+        #expect(decrypted?.totpCode?.count == 6)
     }
 
     @Test("Generates unbiased strong passwords honoring options")
@@ -214,6 +257,28 @@ struct KinicVaultCoreTests {
         #expect(!pw.contains("1"))
         #expect(!pw.contains("l"))
         #expect(!pw.contains("I"))
+    }
+    @Test("Rejects duplicate known TOTP parameters instead of trapping")
+    func rejectsAmbiguousTotpUris() throws {
+        let uri = "otpauth://totp/Test?secret=JBSWY3DPEHPK3PXP"
+        for suffix in ["&secret=JBSWY3DPEHPK3PXP", "&SECRET=JBSWY3DPEHPK3PXP", "&issuer=A&ISSUER=B"] {
+            #expect(throws: VaultCryptoError.invalidTotpUri) { _ = try VaultTOTP.parse(uri + suffix) }
+        }
+        #expect(try VaultTOTP.parse(uri + "&extra=one&extra=two").secret == "JBSWY3DPEHPK3PXP")
+    }
+
+    @Test("Rejects malformed numeric parameters and direct invalid configurations")
+    func rejectsInvalidTotpNumbers() throws {
+        let uri = "otpauth://totp/Test?secret=JBSWY3DPEHPK3PXP"
+        for suffix in ["&digits=", "&digits=abc", "&period=", "&period=abc"] {
+            #expect(throws: (any Error).self) { _ = try VaultTOTP.parse(uri + suffix) }
+        }
+        #expect(throws: VaultCryptoError.invalidTotpPeriod) {
+            _ = try VaultTOTP.generate(config: VaultTOTPConfig(secret: "JBSWY3DPEHPK3PXP", period: 0))
+        }
+        #expect(throws: VaultCryptoError.invalidTotpDigits) {
+            _ = try VaultTOTP.generate(config: VaultTOTPConfig(secret: "JBSWY3DPEHPK3PXP", digits: 99))
+        }
     }
 
     @Test("Web credentials retain each login and fill only the selected account")
@@ -250,6 +315,7 @@ struct KinicVaultCoreTests {
         let account = try #require(matches.last)
         let filled = try store.decryptCredential(recordIdentifier: account.recordIdentifier, rootKey: key)
         #expect(filled?.password == "another-value")
+        #expect(filled?.totpCode == nil)
         try save(revision: 2)
         #expect(try store.decryptCredential(recordIdentifier: account.recordIdentifier, rootKey: key) == nil)
     }
@@ -263,6 +329,31 @@ struct KinicVaultCoreTests {
         #expect(result.password == "primary-value")
         #expect(result.additionalLogins.map(\.password) == ["other-value", "", "third-value"])
         #expect(result.additionalLogins.map(\.url) == ["https://secondary.example", "", "https://third.example"])
+    }
+
+    @Test("Malformed TOTP does not prevent filling the saved password")
+    func fillsPasswordWithInvalidTotp() throws {
+        let context = try makeTestContext()
+        let key = SymmetricKey(data: Data(repeating: 9, count: 32))
+        let object = Data(repeating: 6, count: 16)
+        let record = VaultCredentialRecord(username: "alice", password: "keep-password", totp: "otpauth://totp/X?secret=JBSWY3DPEHPK3PXP&SECRET=duplicate")
+        let encrypted = try VaultDocumentV3.encrypt(rootKey: key, context: context, object: object, revision: 1, metadata: VaultCredentialCodec.buildMetadata(title: "Login", record: record), plaintext: VaultCredentialCodec.serialize(record))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = VaultAutoFillSnapshotStore(fileURL: url)
+        try store.save(VaultAutoFillSnapshot(context: context, records: [VaultAutoFillRecordSnapshot(objectIdBase64URL: Base64URL.encode(object), revision: 1, manifestBase64URL: Base64URL.encode(encrypted.manifest), chunksBase64URL: encrypted.chunks.map(Base64URL.encode), hashesBase64URL: encrypted.hashes.map(Base64URL.encode))]))
+        let candidate = try #require(store.listCandidates(rootKey: key).first)
+        let filled = try store.decryptCredential(recordIdentifier: candidate.recordIdentifier, rootKey: key)
+        #expect(filled?.username == "alice")
+        #expect(filled?.password == "keep-password")
+        #expect(filled?.totpCode == nil)
+    }
+
+    @Test("Formats TOTP codes cleanly for 6-digit and 8-digit displays")
+    func formatsTotpCodes() {
+        #expect(VaultTOTP.formatCode("123456") == "123 456")
+        #expect(VaultTOTP.formatCode("94287082") == "9428 7082")
+        #expect(VaultTOTP.formatCode("12345") == "12345")
     }
 
     @Test("Matches subdomains one-way and blocks public suffix parent wildcards")
@@ -292,8 +383,11 @@ struct KinicVaultCoreTests {
             password: "super-secret-password",
             url: "https://github.com/login",
             urls: ["https://github.com/login", "https://gist.github.com"],
+            totp: "JBSWY3DPEHPK3PXP",
             notes: "Work account",
-            favorite: true
+            customFields: [VaultCustomField(label: "Recovery PIN", value: "9988", hidden: true)],
+            favorite: true,
+            tags: ["work", "dev"]
         )
         let credMeta = VaultCredentialCodec.buildMetadata(title: "GitHub", record: credRecord)
         let credEncrypted = try VaultDocumentV3.encrypt(
@@ -306,7 +400,7 @@ struct KinicVaultCoreTests {
         )
 
         let noteObject = Data(repeating: 11, count: 16)
-        let noteMeta = VaultMetadata(kind: .note, title: "SSH Backup", favorite: true)
+        let noteMeta = VaultMetadata(kind: .note, title: "SSH Backup", favorite: true, tags: ["ops"])
         let noteEncrypted = try VaultDocumentV3.encrypt(
             rootKey: key,
             context: context,
@@ -344,6 +438,7 @@ struct KinicVaultCoreTests {
         #expect(items.count == 2)
         #expect(items.first(where: { $0.kind == .credential })?.favorite == true)
         #expect(items.first(where: { $0.kind == .credential })?.matches(query: "gist.github.com") == true)
+        #expect(items.first(where: { $0.kind == .note })?.matches(query: "ops") == true)
 
         // AutoFill candidates remain strictly credential-only.
         let candidates = try store.listCandidates(rootKey: key)
@@ -351,6 +446,7 @@ struct KinicVaultCoreTests {
         #expect(candidates[0].title == "GitHub")
 
         let decryptedCred = try store.decryptItem(objectIdBase64URL: Base64URL.encode(credObject), rootKey: key)
+        #expect(decryptedCred?.credential?.customFields == [VaultCustomField(label: "Recovery PIN", value: "9988", hidden: true)])
         #expect(decryptedCred?.credential?.urls == ["https://github.com/login", "https://gist.github.com"])
 
         let decryptedNote = try store.decryptItem(objectIdBase64URL: Base64URL.encode(noteObject), rootKey: key)
@@ -358,6 +454,43 @@ struct KinicVaultCoreTests {
 
         let removed = snapshot.removingRecord(objectIdBase64URL: Base64URL.encode(noteObject))
         #expect(try removed.listItems(rootKey: key).count == 1)
+    }
+
+    @Test("Editing a legacy credential preserves customFields, tags, and totp across save and reload")
+    func editingLegacyCredentialPreservesHiddenFields() throws {
+        let legacyJSON = """
+        {
+          "label": "Legacy Service",
+          "username": "alice@example.com",
+          "password": "s3cr3t-password",
+          "URL": "https://legacy.example/login",
+          "totp": "JBSWY3DPEHPK3PXP",
+          "customFields": [
+            { "label": "Recovery PIN", "value": "4242", "hidden": true }
+          ],
+          "tags": ["work", "legacy"],
+          "notes": "keep me",
+          "favorite": true
+        }
+        """
+
+        var record = VaultCredentialCodec.parse(Data(legacyJSON.utf8))
+        #expect(record.totp == "JBSWY3DPEHPK3PXP")
+        #expect(record.customFields == [VaultCustomField(label: "Recovery PIN", value: "4242", hidden: true)])
+        #expect(record.tags == ["work", "legacy"])
+
+        record.label = "Legacy Service Renamed"
+        let metadata = VaultCredentialCodec.buildMetadata(title: record.label, record: record)
+        let serialized = try VaultCredentialCodec.serialize(record)
+        let reloaded = VaultCredentialCodec.parse(serialized)
+
+        #expect(metadata.title == "Legacy Service Renamed")
+        #expect(metadata.tags == ["work", "legacy"])
+        #expect(metadata.hasTotp == true)
+        #expect(reloaded.label == "Legacy Service Renamed")
+        #expect(reloaded.totp == "JBSWY3DPEHPK3PXP")
+        #expect(reloaded.customFields == [VaultCustomField(label: "Recovery PIN", value: "4242", hidden: true)])
+        #expect(reloaded.tags == ["work", "legacy"])
     }
 
 }
