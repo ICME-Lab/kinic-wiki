@@ -16,7 +16,6 @@ import { logoutInternetIdentity } from "../src/vault/auth-client.ts";
 import { isWebOriginFillable } from "../src/vault/form-detector.ts";
 import { RUNTIME_CONFIG } from "../src/vault/runtime-config.ts";
 import { resolveFillToastMessage, type FillActiveTabResult } from "./fill-feedback.ts";
-import { buildSavedUrls } from "./editor-urls.ts";
 import { AUTOFILL_ORIGINS } from "../src/vault/autofill-registration.ts";
 import {
   DEFAULT_EXTENSION_SETTINGS,
@@ -38,16 +37,17 @@ let state: VaultEngineState | null = null;
 let settings: VaultExtensionSettings = { ...DEFAULT_EXTENSION_SETTINGS };
 let activeTabUrl = "";
 let activeTabTitle = "";
-let currentTab: PopupTab = "vault";
 let currentFilter: ItemCategoryFilter = "all";
 let searchQuery = "";
 let detailItem: DecryptedItemView | null = null;
+let detailLoginTarget: VaultLoginMatch | null = null;
 let editingItem: DecryptedItemView | null = null;
 let detailPasswordVisible = false;
 let toastTimer: number | null = null;
 let deleteConfirmTimer: number | null = null;
 let deleteConfirmArmed = false;
 let listRequestSeq = 0;
+let detailRequestSeq = 0;
 let generatorMode: "password" | "passphrase" = "password";
 
 const el = <T extends HTMLElement>(id: string): T => {
@@ -107,12 +107,48 @@ function setVaultSubScreen(screen: "list" | "detail" | "editor"): void {
   }
 }
 
+function clearSensitiveUiState(): void {
+  detailRequestSeq++;
+  listRequestSeq++;
+  resetDeleteConfirmation();
+  detailItem = null;
+  detailLoginTarget = null;
+  editingItem = null;
+  detailPasswordVisible = false;
+
+  const detailContent = document.getElementById("detail-content");
+  if (detailContent) detailContent.innerHTML = "";
+  const matchesList = document.getElementById("matches-list");
+  if (matchesList) matchesList.innerHTML = "";
+  const itemsList = document.getElementById("items-list");
+  if (itemsList) itemsList.innerHTML = "";
+  const genOutput = document.getElementById("gen-output");
+  if (genOutput) genOutput.textContent = "";
+
+  for (const id of ["ed-title", "ed-username", "ed-password", "ed-urls", "ed-tags", "ed-notes"]) {
+    const input = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null;
+    if (input) input.value = "";
+  }
+  const pwInput = document.getElementById("ed-password") as HTMLInputElement | null;
+  if (pwInput) pwInput.type = "password";
+  const togglePwBtn = document.getElementById("btn-ed-toggle-pw");
+  if (togglePwBtn) togglePwBtn.textContent = "Show";
+  const favInput = document.getElementById("ed-favorite") as HTMLInputElement | null;
+  if (favInput) favInput.checked = false;
+  const editorError = document.getElementById("editor-error");
+  if (editorError) {
+    editorError.hidden = true;
+    editorError.textContent = "";
+  }
+
+  setVaultSubScreen("list");
+}
+
 function switchMainTab(tab: PopupTab): void {
-  currentTab = tab;
   el("panel-vault").hidden = tab !== "vault";
   el("panel-generator").hidden = tab !== "generator";
   el("panel-settings").hidden = tab !== "settings";
-  for (const btn of document.querySelectorAll<HTMLButtonElement>(".tab-btn")) {
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(".nav-btn[data-tab]")) {
     btn.classList.toggle("active", btn.dataset.tab === tab);
   }
   if (tab === "generator") {
@@ -176,6 +212,7 @@ function renderSettingsControls(): void {
   el<HTMLInputElement>("settings-inline").checked = settings.inlineTriggerEnabled;
   el<HTMLInputElement>("settings-save-banner").checked =
     settings.saveBannerEnabled;
+  el("settings-principal").textContent = state?.principal ?? "—";
   renderWebsiteAccess();
   renderVaultSelectors();
 }
@@ -248,7 +285,7 @@ function createItemCard(
 
   card.append(avatar, meta, actions);
   card.addEventListener("click", () => {
-    void openDetail(item.objectIdHex);
+    void openDetail(item.objectIdHex, suggestedLogin);
   });
   return card;
 }
@@ -337,16 +374,24 @@ async function handleQuickCopyPassword(objectIdHex: string): Promise<void> {
   }
 }
 
-async function openDetail(objectIdHex: string): Promise<void> {
+async function openDetail(
+  objectIdHex: string,
+  loginTarget?: VaultLoginMatch
+): Promise<void> {
+  const seq = ++detailRequestSeq;
   try {
-    detailItem = await sendSw<DecryptedItemView>({
+    const loaded = await sendSw<DecryptedItemView>({
       type: "read-item",
       objectIdHex
     });
+    if (seq !== detailRequestSeq || !state?.isUnlocked) return;
+    detailItem = loaded;
+    detailLoginTarget = loginTarget ?? null;
     detailPasswordVisible = false;
     renderDetail();
     setVaultSubScreen("detail");
   } catch (error) {
+    if (seq !== detailRequestSeq) return;
     showToast(error instanceof Error ? error.message : "Failed to open item");
   }
 }
@@ -357,7 +402,9 @@ function renderDetail(): void {
   if (!item) return;
 
   const canWrite = Boolean(state?.activeVaultCanWrite);
-  el("btn-detail-edit").hidden = !canWrite || item.summary.kind !== "credential";
+  const isAdditionalLogin = Boolean(detailLoginTarget && detailLoginTarget.loginIndex > 0);
+  el("btn-detail-edit").hidden =
+    !canWrite || item.summary.kind !== "credential" || isAdditionalLogin;
   el("btn-detail-delete").hidden = !canWrite;
 
   const container = el("detail-content");
@@ -400,7 +447,10 @@ function renderDetail(): void {
         fillBtn.textContent = `Confirm: fill into ${activeDomain ?? "this site"}`;
         return;
       }
-      void handleFillItem(item.summary.objectIdHex, targetOrigin, { allowCrossDomain: !sameSite });
+      void handleFillItem(item.summary.objectIdHex, targetOrigin, {
+        allowCrossDomain: !sameSite,
+        login: detailLoginTarget ?? undefined
+      });
     });
     headerCard.appendChild(fillBtn);
   }
@@ -436,16 +486,20 @@ function renderDetail(): void {
     fieldsCard.appendChild(field);
   };
 
-  if (item.username) {
+  const displayUsername = isAdditionalLogin
+    ? detailLoginTarget?.username ?? ""
+    : item.username;
+
+  if (displayUsername) {
     const copyBtn = document.createElement("button");
     copyBtn.className = "chip-btn";
     copyBtn.type = "button";
     copyBtn.textContent = "Copy";
-    copyBtn.addEventListener("click", () => void copyText(item.username, "Username"));
-    addField("Username", item.username, [copyBtn]);
+    copyBtn.addEventListener("click", () => void copyText(displayUsername, "Username"));
+    addField("Username", displayUsername, [copyBtn]);
   }
 
-  if (item.password) {
+  if (item.password && !isAdditionalLogin) {
     const toggleBtn = document.createElement("button");
     toggleBtn.className = "chip-btn";
     toggleBtn.type = "button";
@@ -504,8 +558,9 @@ function openEditor(existing: DecryptedItemView | null): void {
   pwInput.value = existing?.password ?? "";
   pwInput.type = "password";
   el("btn-ed-toggle-pw").textContent = "Show";
-  el<HTMLInputElement>("ed-url").value =
-    existing?.url ?? (isWebOriginFillable(activeTabUrl) ? activeTabUrl : "");
+  el<HTMLTextAreaElement>("ed-urls").value = existing
+    ? [...new Set([existing.url, ...existing.urls].filter(Boolean))].join("\n")
+    : isWebOriginFillable(activeTabUrl) ? activeTabUrl : "";
   el<HTMLInputElement>("ed-tags").value = existing?.tags.join(", ") ?? "";
   el<HTMLTextAreaElement>("ed-notes").value = existing?.notes ?? "";
   el<HTMLInputElement>("ed-favorite").checked = Boolean(existing?.favorite);
@@ -520,8 +575,10 @@ async function handleSaveEditor(): Promise<void> {
   saveBtn.disabled = true;
 
   try {
-    const urlValue = el<HTMLInputElement>("ed-url").value.trim();
-    const urls = buildSavedUrls(urlValue, editingItem?.url, editingItem?.urls);
+    const urls = el<HTMLTextAreaElement>("ed-urls").value
+      .split(/\r?\n/)
+      .map((url) => url.trim())
+      .filter(Boolean);
     const saved = await sendSw<VaultItemSummary>({
       type: "save-credential",
       input: {
@@ -529,7 +586,7 @@ async function handleSaveEditor(): Promise<void> {
         title: el<HTMLInputElement>("ed-title").value,
         username: el<HTMLInputElement>("ed-username").value,
         password: el<HTMLInputElement>("ed-password").value,
-        url: urlValue,
+        url: urls[0] ?? "",
         urls,
         totp: editingItem?.totpSecret ?? "",
         notes: el<HTMLTextAreaElement>("ed-notes").value,
@@ -552,15 +609,14 @@ async function handleSaveEditor(): Promise<void> {
 
 function refreshGenerator(): void {
   const out = el("gen-output");
-  const bar = el("gen-strength-bar");
-  const lbl = el("gen-strength-label");
+  const lbl = el("gen-strength");
 
   let value = "";
   let strength: { level: string; entropyBits: number };
 
   if (generatorMode === "password") {
     const length = Number(el<HTMLInputElement>("gen-length").value);
-    el("gen-len-val").textContent = String(length);
+    el("gen-length-val").textContent = String(length);
     value = generatePassword({
       length,
       uppercase: el<HTMLInputElement>("gen-upper").checked,
@@ -575,37 +631,20 @@ function refreshGenerator(): void {
     el("gen-words-val").textContent = String(words);
     const opts = {
       words,
-      separator: el<HTMLSelectElement>("gen-separator").value,
-      capitalize: el<HTMLInputElement>("gen-cap").checked,
-      includeNumber: el<HTMLInputElement>("gen-num").checked
+      separator: el<HTMLInputElement>("gen-separator").value,
+      capitalize: el<HTMLInputElement>("gen-capitalize").checked,
+      includeNumber: el<HTMLInputElement>("gen-include-number").checked
     };
     value = generatePassphrase(opts);
     strength = estimatePassphraseStrength(opts);
   }
 
   out.textContent = value;
-  const pct =
-    strength.level === "weak"
-      ? 25
-      : strength.level === "fair"
-        ? 50
-        : strength.level === "strong"
-          ? 78
-          : 100;
-  const color =
-    strength.level === "weak"
-      ? "var(--danger)"
-      : strength.level === "fair"
-        ? "var(--warn)"
-        : "var(--success)";
-  bar.style.width = `${pct}%`;
-  bar.style.background = color;
   const readable =
     strength.level === "very-strong"
       ? "Very strong"
       : strength.level[0].toUpperCase() + strength.level.slice(1);
   lbl.textContent = `${readable} (${Math.round(strength.entropyBits)} bits)`;
-  el<HTMLButtonElement>("btn-gen-fill").disabled = !isWebOriginFillable(activeTabUrl);
 }
 
 async function syncUiFromState(): Promise<void> {
@@ -616,6 +655,8 @@ async function syncUiFromState(): Promise<void> {
   el("site-subtitle").textContent = domain ?? "Encrypted passwords";
 
   if (!state.isAuthenticated) {
+    clearSensitiveUiState();
+    el("settings-principal").textContent = "—";
     setRootView("signed-out");
     return;
   }
@@ -635,6 +676,7 @@ async function syncUiFromState(): Promise<void> {
   renderSettingsControls();
 
   if (!state.isUnlocked) {
+    clearSensitiveUiState();
     setRootView("locked");
     return;
   }
@@ -652,8 +694,6 @@ function wireEvents(): void {
   document.getElementById("btn-settings-open-web")?.addEventListener("click", () => {
     void chrome.tabs.create({ url: RUNTIME_CONFIG.vaultWebOrigin });
   });
-  document.getElementById("btn-settings-lock")?.addEventListener("click", () => void handleLock());
-  document.getElementById("btn-settings-sign-out")?.addEventListener("click", () => void handleSignOut());
   document.getElementById("btn-settings-sync")?.addEventListener("click", () => {
     void (async () => {
       try {
@@ -717,9 +757,6 @@ function wireEvents(): void {
       void chrome.tabs.create({ url: chrome.runtime.getURL("popup/popup.html") });
     }
   });
-  el("btn-settings-open-web").addEventListener("click", () => {
-    void chrome.tabs.create({ url: RUNTIME_CONFIG.vaultWebOrigin });
-  });
 
   el("btn-sign-in").addEventListener("click", () => {
     void chrome.tabs.create({ url: chrome.runtime.getURL("auth/vault-login.html") });
@@ -727,10 +764,10 @@ function wireEvents(): void {
   });
 
   const handleSignOut = async () => {
+    clearSensitiveUiState();
+    el("settings-principal").textContent = "—";
     await sendSw({ type: "auth-signed-out" });
     await logoutInternetIdentity();
-    detailItem = null;
-    editingItem = null;
     await syncUiFromState();
     showToast("Signed out");
   };
@@ -777,22 +814,29 @@ function wireEvents(): void {
   el("btn-create-first-vault").addEventListener("click", (e) =>
     void handleCreateVault(e.currentTarget as HTMLButtonElement)
   );
-  el("btn-create-vault").addEventListener("click", (e) =>
-    void handleCreateVault(e.currentTarget as HTMLButtonElement)
-  );
 
   const handleLock = async () => {
+    clearSensitiveUiState();
     await sendSw({ type: "lock-vault" });
-    detailItem = null;
-    editingItem = null;
     await syncUiFromState();
     showToast("Vault locked");
   };
   document.getElementById("btn-lock")?.addEventListener("click", () => void handleLock());
   el("btn-settings-lock").addEventListener("click", () => void handleLock());
 
+  chrome.runtime?.onMessage?.addListener?.((message: Record<string, unknown> | undefined) => {
+    if (message?.type !== "vault-locked") return;
+    clearSensitiveUiState();
+    if (state) {
+      state = { ...state, isUnlocked: false };
+    }
+    setRootView("locked");
+    showToast("Vault locked");
+    void syncUiFromState().catch(() => {});
+  });
+
   // Main bottom tabs
-  for (const btn of document.querySelectorAll<HTMLButtonElement>(".tab-btn")) {
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(".nav-btn[data-tab]")) {
     btn.addEventListener("click", () => {
       switchMainTab((btn.dataset.tab as PopupTab) || "vault");
     });
@@ -816,11 +860,15 @@ function wireEvents(): void {
   // Detail & editor navigation
   el("btn-new-login").addEventListener("click", () => openEditor(null));
   el("btn-detail-back").addEventListener("click", () => {
+    detailRequestSeq++;
     detailItem = null;
+    detailLoginTarget = null;
     setVaultSubScreen("list");
   });
   el("btn-detail-edit").addEventListener("click", () => {
-    if (detailItem) openEditor(detailItem);
+    if (detailItem && !(detailLoginTarget && detailLoginTarget.loginIndex > 0)) {
+      openEditor(detailItem);
+    }
   });
   el("btn-detail-delete").addEventListener("click", () => {
     if (!detailItem) return;
@@ -836,7 +884,9 @@ function wireEvents(): void {
     void (async () => {
       try {
         await sendSw({ type: "delete-item", objectIdHex: id });
+        detailRequestSeq++;
         detailItem = null;
+        detailLoginTarget = null;
         await refreshItemList();
         setVaultSubScreen("list");
         showToast("Item deleted");
@@ -864,22 +914,16 @@ function wireEvents(): void {
   });
 
   // Generator controls
-  el("gen-mode-password").addEventListener("click", () => {
-    generatorMode = "password";
-    el("gen-mode-password").classList.add("active");
-    el("gen-mode-passphrase").classList.remove("active");
-    el("gen-password-options").hidden = false;
-    el("gen-passphrase-options").hidden = true;
-    refreshGenerator();
-  });
-  el("gen-mode-passphrase").addEventListener("click", () => {
-    generatorMode = "passphrase";
-    el("gen-mode-passphrase").classList.add("active");
-    el("gen-mode-password").classList.remove("active");
-    el("gen-password-options").hidden = true;
-    el("gen-passphrase-options").hidden = false;
-    refreshGenerator();
-  });
+  const generatorButtons = document.querySelectorAll<HTMLButtonElement>(".seg-btn[data-gen-mode]");
+  for (const button of generatorButtons) {
+    button.addEventListener("click", () => {
+      generatorMode = button.dataset.genMode === "passphrase" ? "passphrase" : "password";
+      for (const option of generatorButtons) option.classList.toggle("active", option === button);
+      el("gen-password-opts").hidden = generatorMode !== "password";
+      el("gen-passphrase-opts").hidden = generatorMode !== "passphrase";
+      refreshGenerator();
+    });
+  }
   for (const id of [
     "gen-length",
     "gen-upper",
@@ -889,8 +933,8 @@ function wireEvents(): void {
     "gen-ambiguous",
     "gen-words",
     "gen-separator",
-    "gen-cap",
-    "gen-num"
+    "gen-capitalize",
+    "gen-include-number"
   ]) {
     el(id).addEventListener("input", refreshGenerator);
     el(id).addEventListener("change", refreshGenerator);
@@ -900,20 +944,6 @@ function wireEvents(): void {
     const value = el("gen-output").textContent ?? "";
     if (value) void copyText(value, "Generated password");
   });
-  el("btn-gen-fill").addEventListener("click", () => {
-    const password = el("gen-output").textContent ?? "";
-    if (!password) return;
-    void (async () => {
-      try {
-        await sendSw({ type: "fill-generated-password", password });
-        showToast("Password filled on page");
-        window.setTimeout(() => window.close(), 650);
-      } catch (error) {
-        showToast(error instanceof Error ? error.message : "Could not fill page");
-      }
-    })();
-  });
-
   // Settings controls
   el<HTMLSelectElement>("settings-vault-select").addEventListener(
     "change",
@@ -931,17 +961,6 @@ function wireEvents(): void {
       })();
     }
   );
-  document.getElementById("btn-sync-now")?.addEventListener("click", () => {
-    void (async () => {
-      try {
-        await sendSw({ type: "refresh-items" });
-        await refreshItemList();
-        showToast("Vault synced");
-      } catch (error) {
-        showToast(error instanceof Error ? error.message : "Sync failed");
-      }
-    })();
-  });
   const saveCurrentSettings = async () => {
     const inlineEl = document.getElementById("settings-inline") as HTMLInputElement | null;
     const bannerEl = document.getElementById("settings-save-banner") as HTMLInputElement | null;
