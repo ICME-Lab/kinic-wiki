@@ -658,9 +658,7 @@ export async function handleMessage(
         urls: existingDetails?.urls?.length ? existingDetails.urls : [prompt.url],
         totp: existingDetails?.totpSecret ?? "",
         notes: existingDetails?.notes ?? "",
-        customFields: existingDetails?.customFields ?? [],
-        favorite: existingDetails?.favorite ?? false,
-        tags: existingDetails?.tags ?? []
+        favorite: existingDetails?.favorite ?? false
       }
     });
     await clearPendingSaveForTab(tab.tabId);

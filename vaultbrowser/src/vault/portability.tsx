@@ -291,7 +291,6 @@ export function VaultPortabilityPanel({
               title: doc.metadata.title,
               body: text,
               favorite: doc.metadata.favorite,
-              tags: doc.metadata.tags,
             });
           }
         } finally {

@@ -2,11 +2,9 @@ import type { Metadata } from "./documents-v3.ts";
 import {
   buildCredentialMetadata,
   credentialLogins,
-  normalizeTags,
   truncateMetadataText,
   parseCredential,
   serializeCredential,
-  type CredentialCustomField,
   type CredentialRecord,
 } from "./credential.ts";
 
@@ -56,7 +54,6 @@ export type ExportedVaultItem =
       title: string;
       body: string;
       favorite?: boolean;
-      tags?: string[];
     };
 
 export type VaultExportEnvelope = {
@@ -161,15 +158,13 @@ function makeImportedCredential(
 function makeImportedNote(
   title: string,
   body: string,
-  options: { favorite?: boolean; tags?: string[] } = {},
+  options: { favorite?: boolean } = {},
 ): ImportedNoteItem {
   const cleanTitle = truncateMetadataText(title.trim() || "Untitled note", 512);
-  const tags = normalizeTags(options.tags ?? []);
   const metadata: Metadata = {
     kind: "note",
     title: cleanTitle,
     ...(options.favorite ? { favorite: true } : {}),
-    ...(tags.length > 0 ? { tags } : {}),
   };
   return {
     kind: "note",
@@ -215,9 +210,6 @@ function parseJsonImport(parsed: unknown): ImportResult {
             typeof entry.body === "string" ? entry.body : "",
             {
               favorite: entry.favorite === true,
-              tags: Array.isArray(entry.tags)
-                ? entry.tags.filter((t): t is string => typeof t === "string")
-                : [],
             },
           ),
         );
@@ -259,25 +251,6 @@ function parseJsonImport(parsed: unknown): ImportResult {
       const name = typeof entry.name === "string" ? entry.name : "";
       const notes = typeof entry.notes === "string" ? entry.notes : "";
       const favorite = entry.favorite === true;
-      const folderId =
-        typeof entry.folderId === "string" ? entry.folderId : undefined;
-      const tags =
-        folderId && folderNames.has(folderId)
-          ? [folderNames.get(folderId)!]
-          : [];
-      const customFields: CredentialCustomField[] = Array.isArray(entry.fields)
-        ? entry.fields
-            .filter(
-              (f): f is Record<string, unknown> =>
-                !!f && typeof f === "object" && !Array.isArray(f),
-            )
-            .map((f) => ({
-              label: typeof f.name === "string" ? f.name : "",
-              value: typeof f.value === "string" ? f.value : "",
-              hidden: f.type === 1,
-            }))
-            .filter((f) => f.label.length > 0 || f.value.length > 0)
-        : [];
 
       if (entry.type === 1) {
         const login =
@@ -303,19 +276,13 @@ function parseJsonImport(parsed: unknown): ImportResult {
             urls: uris,
             totp: typeof login.totp === "string" ? login.totp : "",
             notes,
-            customFields,
             favorite,
-            tags,
           }),
         );
       } else if (entry.type === 2) {
-        const extra = customFields.length
-          ? `\n\n${customFields.map((f) => `${f.label}: ${f.value}`).join("\n")}`
-          : "";
         items.push(
-          makeImportedNote(name, `${notes}${extra}`.trim(), {
+          makeImportedNote(name, notes.trim(), {
             favorite,
-            tags,
           }),
         );
       } else {
@@ -387,7 +354,6 @@ function parseCsvImport(text: string): ImportResult {
     "otp",
   ]);
   const iNotes = headerIndex(headers, ["notes", "note"]);
-  const iFolder = headerIndex(headers, ["folder", "tags", "tag"]);
   const iFavorite = headerIndex(headers, ["favorite"]);
 
   if (iPassword === -1 && iUsername === -1 && iNotes === -1) {
@@ -408,10 +374,6 @@ function parseCsvImport(text: string): ImportResult {
     const password = get(iPassword);
     const totp = get(iTotp).trim();
     const notes = get(iNotes);
-    const rawTags = get(iFolder).trim();
-    const tags = rawTags
-      ? normalizeTags(rawTags.split(/[;,]/))
-      : [];
     const favRaw = get(iFavorite).trim().toLowerCase();
     const favorite = favRaw === "1" || favRaw === "true" || favRaw === "yes";
 
@@ -420,7 +382,7 @@ function parseCsvImport(text: string): ImportResult {
         skipped++;
         continue;
       }
-      items.push(makeImportedNote(title, notes, { favorite, tags }));
+      items.push(makeImportedNote(title, notes, { favorite }));
       continue;
     }
 
@@ -450,7 +412,6 @@ function parseCsvImport(text: string): ImportResult {
         totp,
         notes,
         favorite,
-        tags,
       }),
     );
   }
@@ -508,7 +469,7 @@ export function exportCredentialsToCsv(
   items: readonly ExportedVaultItem[],
 ): string {
   const rows: string[][] = [
-    ["Title", "URL", "Username", "Password", "OTPAuth", "Notes", "Tags", "Favorite"],
+    ["Title", "URL", "Username", "Password", "OTPAuth", "Notes", "Favorite"],
   ];
   for (const item of items) {
     if (item.kind !== "credential") continue;
@@ -521,7 +482,6 @@ export function exportCredentialsToCsv(
         login.password,
         login.totp,
         rec.notes,
-        rec.tags.join(", "),
         rec.favorite ? "true" : "",
       ]);
     }

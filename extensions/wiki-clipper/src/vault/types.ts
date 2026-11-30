@@ -1,7 +1,6 @@
 // Where: extensions/vault-autofill/src/types.ts
 // What: Shared type definitions for Kinic Vault Chrome extension messaging and UI state.
 // Why: Keep popup, service worker, offscreen engine, and content scripts strongly typed.
-import type { CredentialCustomField } from "@kinic/vault-crypto/credential";
 
 export type VaultSummary = {
   idHex: string;
@@ -21,7 +20,6 @@ export type VaultItemSummary = {
   domains: string[];
   hasTotp: boolean;
   favorite: boolean;
-  tags: string[];
   updatedAtMs: number;
 };
 
@@ -48,9 +46,7 @@ export type DecryptedItemView = {
   totpSecret: string;
   totp: LiveTotpView | null;
   notes: string;
-  customFields: CredentialCustomField[];
   favorite: boolean;
-  tags: string[];
   rawText: string;
 };
 
@@ -78,9 +74,7 @@ export type SaveCredentialInput = {
   urls?: string[];
   totp?: string;
   notes?: string;
-  customFields?: CredentialCustomField[];
   favorite?: boolean;
-  tags?: string[];
 };
 
 export type PendingSavePrompt = {

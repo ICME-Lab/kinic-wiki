@@ -87,11 +87,7 @@ describe("vault import and bulk export portability", () => {
     expect(imported.items[0].kind).toBe("credential");
     expect(imported.items[1].kind).toBe("note");
     if (imported.items[0].kind === "credential") {
-      expect(imported.items[0].metadata.tags).toEqual(["Work"]);
       expect(imported.items[0].metadata.favorite).toBe(true);
-      expect(imported.items[0].record.customFields).toEqual([
-        { label: "Account ID", value: "abc", hidden: false },
-      ]);
     }
   });
 
@@ -115,9 +111,7 @@ describe("vault import and bulk export portability", () => {
             urls: ["https://linear.app"],
             totp: "JBSWY3DPEHPK3PXP",
             notes: "Team workspace",
-            customFields: [],
             favorite: true,
-            tags: ["work"],
           },
         },
         {
@@ -125,7 +119,6 @@ describe("vault import and bulk export portability", () => {
           title: "Recovery",
           body: "Keep offline",
           favorite: false,
-          tags: ["personal"],
         },
       ],
       1,

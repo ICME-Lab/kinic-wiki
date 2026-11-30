@@ -56,8 +56,6 @@ struct VaultItemEditorView: View {
     @State private var confirmsDiscard = false
 
     private let initialFingerprint: String
-    private let preservedTags: [String]
-    private let preservedCustomFields: [VaultCustomField]
 
     init(
         model: VaultWorkspaceModel,
@@ -76,8 +74,6 @@ struct VaultItemEditorView: View {
         let initTotp: String
         let initNotes: String
         let initFavorite: Bool
-        let initTags: [String]
-        let initCustomFields: [VaultCustomField]
 
         switch mode {
         case .create:
@@ -89,12 +85,9 @@ struct VaultItemEditorView: View {
             initTotp = ""
             initNotes = ""
             initFavorite = false
-            initTags = []
-            initCustomFields = []
         case .edit(let item):
             initTitle = item.summary.title
             initFavorite = item.summary.favorite
-            initTags = item.summary.tags
             if let cred = item.credential {
                 initUsername = cred.username
                 initPassword = cred.password
@@ -106,7 +99,6 @@ struct VaultItemEditorView: View {
                 }
                 initTotp = cred.totp
                 initNotes = cred.notes
-                initCustomFields = cred.customFields
             } else {
                 initUsername = ""
                 initPassword = ""
@@ -114,7 +106,6 @@ struct VaultItemEditorView: View {
                 initExtraURLs = []
                 initTotp = ""
                 initNotes = item.noteText ?? ""
-                initCustomFields = []
             }
         }
 
@@ -126,8 +117,6 @@ struct VaultItemEditorView: View {
         _totp = State(initialValue: initTotp)
         _notes = State(initialValue: initNotes)
         _favorite = State(initialValue: initFavorite)
-        self.preservedTags = initTags
-        self.preservedCustomFields = initCustomFields
 
         self.initialFingerprint = Self.fingerprint(
             title: initTitle,
@@ -466,9 +455,7 @@ struct VaultItemEditorView: View {
                     additionalLogins: additionalLogins,
                     totp: totp.trimmingCharacters(in: .whitespacesAndNewlines),
                     notes: notes,
-                    customFields: preservedCustomFields,
-                    favorite: favorite,
-                    tags: preservedTags
+                    favorite: favorite
                 )
                 savedID = try await model.saveCredential(
                     existing: mode.existingSummary,
@@ -480,8 +467,7 @@ struct VaultItemEditorView: View {
                     existing: mode.existingSummary,
                     title: title,
                     body: notes,
-                    favorite: favorite,
-                    tags: preservedTags
+                    favorite: favorite
                 )
             case .attachment:
                 throw VaultWorkspaceError.invalidInput("Attachments cannot be edited inline.")

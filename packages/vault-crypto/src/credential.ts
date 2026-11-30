@@ -1,11 +1,5 @@
 import type { Metadata } from "./documents-v3.ts";
 
-export type CredentialCustomField = {
-  label: string;
-  value: string;
-  hidden?: boolean;
-};
-
 export type CredentialAdditionalLogin = {
   username: string;
   password: string;
@@ -21,9 +15,7 @@ export type CredentialRecord = {
   additionalLogins?: CredentialAdditionalLogin[];
   totp: string;
   notes: string;
-  customFields: CredentialCustomField[];
   favorite: boolean;
-  tags: string[];
 };
 
 export function credentialLogins(record: CredentialRecord) {
@@ -34,8 +26,6 @@ export function credentialLogins(record: CredentialRecord) {
 }
 
 export const MAX_CREDENTIAL_DOMAINS = 32;
-const MAX_TAGS = 32;
-const MAX_TAG_LENGTH = 64;
 const MAX_USERNAME_META_LENGTH = 256;
 
 const BLOCKED_SCHEMES = new Set([
@@ -191,25 +181,6 @@ export function truncateMetadataText(text: string, limit: number): string {
   return text.slice(0, limit).replace(/[\uD800-\uDFFF]/gu, "");
 }
 
-export function normalizeTags(tags: readonly string[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of tags) {
-    const trimmed = truncateMetadataText(raw.trim(), MAX_TAG_LENGTH);
-    if (!trimmed) continue;
-    const key = trimmed.toLocaleLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(trimmed);
-    if (out.length >= MAX_TAGS) break;
-  }
-  return out;
-}
-
-export function parseTagsInput(raw: string): string[] {
-  return normalizeTags(raw.split(","));
-}
-
 export function parseCredential(text: string): CredentialRecord {
   const empty: CredentialRecord = {
     label: "",
@@ -219,9 +190,7 @@ export function parseCredential(text: string): CredentialRecord {
     urls: [],
     totp: "",
     notes: "",
-    customFields: [],
     favorite: false,
-    tags: [],
   };
   const trimmed = text.trim();
   if (!trimmed) return empty;
@@ -244,28 +213,6 @@ export function parseCredential(text: string): CredentialRecord {
       [primaryUrl, ...extraUrls].filter((entry) => entry.trim().length > 0),
       MAX_CREDENTIAL_DOMAINS,
     );
-    const customFields: CredentialCustomField[] = Array.isArray(
-      obj.customFields,
-    )
-      ? obj.customFields
-          .filter(
-            (field): field is Record<string, unknown> =>
-              !!field && typeof field === "object" && !Array.isArray(field),
-          )
-          .map((field) => ({
-            label: typeof field.label === "string" ? field.label : "",
-            value: typeof field.value === "string" ? field.value : "",
-            ...(typeof field.hidden === "boolean"
-              ? { hidden: field.hidden }
-              : {}),
-          }))
-          .filter((field) => field.label.length > 0 || field.value.length > 0)
-      : [];
-    const tags = Array.isArray(obj.tags)
-      ? normalizeTags(
-          obj.tags.filter((tag): tag is string => typeof tag === "string"),
-        )
-      : [];
     const additionalLogins: CredentialAdditionalLogin[] = Array.isArray(
       obj.additionalLogins,
     )
@@ -294,9 +241,7 @@ export function parseCredential(text: string): CredentialRecord {
       ...(additionalLogins.length > 0 ? { additionalLogins } : {}),
       totp: typeof obj.totp === "string" ? obj.totp : "",
       notes: typeof obj.notes === "string" ? obj.notes : "",
-      customFields,
       favorite: obj.favorite === true,
-      tags,
     };
   } catch {
     return { ...empty, notes: text };
@@ -321,10 +266,6 @@ export function serializeCredential(
     ? input.URL.trim()
     : urls[0] ?? "";
   const totp = typeof input.totp === "string" ? input.totp.trim() : "";
-  const tags = normalizeTags(input.tags ?? []);
-  const customFields = (input.customFields ?? []).filter(
-    (field) => field.label.trim().length > 0 || field.value.length > 0,
-  );
 
   const payload: Record<string, unknown> = {
     label: input.label ?? "",
@@ -344,9 +285,7 @@ export function serializeCredential(
     }));
   }
   if (totp) payload.totp = totp;
-  if (customFields.length > 0) payload.customFields = customFields;
   if (input.favorite) payload.favorite = true;
-  if (tags.length > 0) payload.tags = tags;
 
   return JSON.stringify(payload);
 }
@@ -363,7 +302,6 @@ export function buildCredentialMetadata(
   const domains = extractDomains(urls);
   const username = truncateMetadataText((record.username ?? "").trim(), MAX_USERNAME_META_LENGTH);
   const hasTotp = Boolean(record.totp && record.totp.trim().length > 0);
-  const tags = normalizeTags(record.tags ?? []);
 
   const metadata: Metadata = {
     kind: "credential",
@@ -373,7 +311,6 @@ export function buildCredentialMetadata(
   if (domains.length > 0) metadata.domains = domains;
   if (hasTotp) metadata.hasTotp = true;
   if (record.favorite) metadata.favorite = true;
-  if (tags.length > 0) metadata.tags = tags;
   return metadata;
 }
 
@@ -389,11 +326,6 @@ export function matchesMetadataQuery(
     metadata.domains?.some((domain) =>
       domain.toLocaleLowerCase().includes(query),
     )
-  ) {
-    return true;
-  }
-  if (
-    metadata.tags?.some((tag) => tag.toLocaleLowerCase().includes(query))
   ) {
     return true;
   }

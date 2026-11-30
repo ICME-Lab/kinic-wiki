@@ -69,7 +69,6 @@ public struct VaultItemSummary: Equatable, Identifiable, Hashable, Sendable {
     public let domains: [String]
     public let hasTotp: Bool
     public let favorite: Bool
-    public let tags: [String]
     public let filename: String?
     public let mime: String?
 
@@ -82,7 +81,6 @@ public struct VaultItemSummary: Equatable, Identifiable, Hashable, Sendable {
         domains: [String] = [],
         hasTotp: Bool = false,
         favorite: Bool = false,
-        tags: [String] = [],
         filename: String? = nil,
         mime: String? = nil
     ) {
@@ -94,7 +92,6 @@ public struct VaultItemSummary: Equatable, Identifiable, Hashable, Sendable {
         self.domains = domains
         self.hasTotp = hasTotp
         self.favorite = favorite
-        self.tags = tags
         self.filename = filename
         self.mime = mime
     }
@@ -106,7 +103,6 @@ public struct VaultItemSummary: Equatable, Identifiable, Hashable, Sendable {
         if title.lowercased().contains(lowered)
             || username.lowercased().contains(lowered)
             || domains.contains(where: { $0.lowercased().contains(lowered) })
-            || tags.contains(where: { $0.lowercased().contains(lowered) })
             || (filename?.lowercased().contains(lowered) ?? false)
         {
             return true
@@ -158,7 +154,6 @@ extension VaultAutoFillSnapshot {
                     domains: parsed.metadata.domains ?? [],
                     hasTotp: parsed.metadata.hasTotp ?? false,
                     favorite: parsed.metadata.favorite ?? false,
-                    tags: parsed.metadata.tags ?? [],
                     filename: parsed.metadata.filename,
                     mime: parsed.metadata.mime
                 )
@@ -197,7 +192,6 @@ extension VaultAutoFillSnapshot {
             domains: meta.domains ?? [],
             hasTotp: meta.hasTotp ?? false,
             favorite: meta.favorite ?? false,
-            tags: meta.tags ?? [],
             filename: meta.filename,
             mime: meta.mime
         )

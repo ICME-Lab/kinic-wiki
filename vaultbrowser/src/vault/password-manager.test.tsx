@@ -58,33 +58,6 @@ function makeClient(overrides: Partial<VaultClient> = {}) {
 }
 
 describe("VaultDocuments password manager features", () => {
-  it("preserves custom fields when editing an imported credential and clears them for a new login", async () => {
-    const { client, read, save } = makeClient();
-    const metadata: Metadata = { kind: "credential", title: "Imported" };
-    const item = { metadata, revision: { object: new Uint8Array(16).fill(1), revision: 1n, deleted: false } } as Item;
-    const fields = [{ label: "Account", value: "  keep spaces  ", hidden: false }, { label: "Recovery", value: "private-secret", hidden: true }];
-    read.mockImplementation(async () => ({ metadata, plaintext: new TextEncoder().encode(JSON.stringify({ username: "alice", password: "pw", customFields: fields })) }));
-    const saved: unknown[] = [];
-    save.mockImplementation(async (meta, plain) => {
-      saved.push(JSON.parse(new TextDecoder().decode(plain)));
-      return { object: new Uint8Array(16).fill(1), revision: 2n, deleted: false, manifest: new Uint8Array(), chunk_count: 1, total_size: 10n, created_at: 1n, metadata: meta };
-    });
-    render(<VaultDocuments onCommitted={vi.fn()} client={client} items={[item]} disabled={false} writesDisabled={false} refresh={async () => {}} run={f => { void f(); }} />);
-    fireEvent.click(screen.getByRole("button", { name: "Imported" }));
-    await waitFor(() => expect((screen.getByLabelText("Username") as HTMLInputElement).value).toBe("alice"));
-    fireEvent.change(screen.getByLabelText("Document title"), { target: { value: "Renamed" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save document" }));
-    await waitFor(() => expect(saved).toHaveLength(1));
-    expect((saved[0] as { customFields: unknown[] }).customFields).toEqual(fields);
-    fireEvent.click(screen.getByRole("button", { name: "New document" }));
-    fireEvent.change(screen.getByLabelText("Document type"), { target: { value: "credential" } });
-    fireEvent.change(screen.getByLabelText("Document title"), { target: { value: "New login" } });
-    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "bob" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save document" }));
-    await waitFor(() => expect(saved).toHaveLength(2));
-    expect((saved[1] as { customFields?: unknown[] }).customFields).toBeUndefined();
-  });
-
   it("keeps an import-owned pending save out of the editor recovery controls", async () => {
     const { client, save } = makeClient();
     save.mockImplementationOnce(async () => { Object.assign(client, { hasPendingSave: true }); throw Error("NetworkError"); });

@@ -29,16 +29,11 @@ struct KinicVaultCoreTests {
 
     @Test func metadataUsesTheWebUTF16Limits() throws {
         let emoji = "🗝"
-        let longTag = String(repeating: emoji, count: 40)
-        let record = VaultCredentialRecord(username: String(repeating: emoji, count: 150), tags: [longTag])
+        let record = VaultCredentialRecord(username: String(repeating: emoji, count: 150))
         let metadata = VaultCredentialCodec.buildMetadata(title: String(repeating: emoji, count: 300), record: record)
         #expect(metadata.title.utf16.count == 512)
         #expect(metadata.username?.utf16.count == 256)
-        #expect(metadata.tags?.first?.utf16.count == 64)
         try metadata.validate()
-        #expect(throws: VaultCryptoError.invalidMetadata) {
-            try VaultMetadata(kind: .note, title: "Test", tags: [longTag]).validate()
-        }
     }
 
     @Test func findsLegacyWebCredentialsByDomain() throws {
@@ -98,7 +93,6 @@ struct KinicVaultCoreTests {
         #expect(decrypted.metadata.domains == ["github.com", "gist.github.com"])
         #expect(decrypted.metadata.hasTotp == true)
         #expect(decrypted.metadata.favorite == true)
-        #expect(decrypted.metadata.tags == ["work", "dev"])
 
         let cred = VaultCredentialCodec.parse(decrypted.plaintext)
         #expect(cred.username == "alice@example.com")
@@ -120,8 +114,7 @@ struct KinicVaultCoreTests {
             urls: ["https://linear.app/login"],
             totp: "JBSWY3DPEHPK3PXP",
             notes: "Team SSO fallback",
-            favorite: true,
-            tags: ["work"]
+            favorite: true
         )
         let meta = VaultCredentialCodec.buildMetadata(title: "Linear", record: record)
         let plain = try VaultCredentialCodec.serialize(record)
@@ -385,9 +378,7 @@ struct KinicVaultCoreTests {
             urls: ["https://github.com/login", "https://gist.github.com"],
             totp: "JBSWY3DPEHPK3PXP",
             notes: "Work account",
-            customFields: [VaultCustomField(label: "Recovery PIN", value: "9988", hidden: true)],
-            favorite: true,
-            tags: ["work", "dev"]
+            favorite: true
         )
         let credMeta = VaultCredentialCodec.buildMetadata(title: "GitHub", record: credRecord)
         let credEncrypted = try VaultDocumentV3.encrypt(
@@ -400,7 +391,7 @@ struct KinicVaultCoreTests {
         )
 
         let noteObject = Data(repeating: 11, count: 16)
-        let noteMeta = VaultMetadata(kind: .note, title: "SSH Backup", favorite: true, tags: ["ops"])
+        let noteMeta = VaultMetadata(kind: .note, title: "SSH Backup", favorite: true)
         let noteEncrypted = try VaultDocumentV3.encrypt(
             rootKey: key,
             context: context,
@@ -438,7 +429,6 @@ struct KinicVaultCoreTests {
         #expect(items.count == 2)
         #expect(items.first(where: { $0.kind == .credential })?.favorite == true)
         #expect(items.first(where: { $0.kind == .credential })?.matches(query: "gist.github.com") == true)
-        #expect(items.first(where: { $0.kind == .note })?.matches(query: "ops") == true)
 
         // AutoFill candidates remain strictly credential-only.
         let candidates = try store.listCandidates(rootKey: key)
@@ -446,7 +436,6 @@ struct KinicVaultCoreTests {
         #expect(candidates[0].title == "GitHub")
 
         let decryptedCred = try store.decryptItem(objectIdBase64URL: Base64URL.encode(credObject), rootKey: key)
-        #expect(decryptedCred?.credential?.customFields == [VaultCustomField(label: "Recovery PIN", value: "9988", hidden: true)])
         #expect(decryptedCred?.credential?.urls == ["https://github.com/login", "https://gist.github.com"])
 
         let decryptedNote = try store.decryptItem(objectIdBase64URL: Base64URL.encode(noteObject), rootKey: key)

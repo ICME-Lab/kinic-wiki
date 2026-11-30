@@ -46,7 +46,6 @@ export type Metadata = {
   domains?: string[];
   hasTotp?: boolean;
   favorite?: boolean;
-  tags?: string[];
 };
 export type Manifest = {
   version: 3;
@@ -83,8 +82,7 @@ function validMetadata(value: unknown): value is Metadata {
       (typeof m.username === "string" && m.username.length <= 256)) &&
     validStringList(m.domains, 32, 255) &&
     (m.hasTotp === undefined || typeof m.hasTotp === "boolean") &&
-    (m.favorite === undefined || typeof m.favorite === "boolean") &&
-    validStringList(m.tags, 32, 64)
+    (m.favorite === undefined || typeof m.favorite === "boolean")
   );
 }
 function validLength(metadata: Metadata, length: number) {

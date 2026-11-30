@@ -19,12 +19,10 @@ import {
 import { bytes, type Item, type VaultClient } from "@kinic/vault-client";
 import { utf8 } from "@kinic/vault-crypto";
 import {
-  type CredentialCustomField,
   buildCredentialMetadata,
   extractDomains,
   matchesMetadataQuery,
   parseCredential,
-  parseTagsInput,
   serializeCredential,
   truncateMetadataText,
 } from "@kinic/vault-crypto/credential";
@@ -108,9 +106,7 @@ function Documents({
   const [logins, setLogins] = useState<(CredentialLogin & { id: number; focusUsername?: boolean })[]>([{ ...emptyLogin, id: 0 }]);
   const [extraUrls, setExtraUrls] = useState("");
   const [totp, setTotp] = useState("");
-  const [customFields, setCustomFields] = useState<CredentialCustomField[]>([]);
   const [favorite, setFavorite] = useState(false);
-  const [tagsText, setTagsText] = useState("");
   // Focus moves to Add login after the confirm dialog has closed and returned focus.
   const focusAddLogin = useRef(false);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -152,9 +148,7 @@ function Documents({
     setLogins([{ ...emptyLogin, id: 0 }]);
     setExtraUrls("");
     setTotp("");
-    setCustomFields([]);
     setFavorite(false);
-    setTagsText("");
     setNotesOpen(false);
     setFile(undefined);
     setHistory(undefined);
@@ -209,15 +203,12 @@ function Documents({
         const others = record.urls.filter((entry) => entry !== record.URL);
         setExtraUrls(others.join("\n"));
         setTotp(record.totp);
-        setCustomFields(record.customFields);
         setBody(record.notes);
         setFavorite(record.favorite || doc.metadata.favorite === true);
-        setTagsText((record.tags.length ? record.tags : doc.metadata.tags ?? []).join(", "));
       } else if (doc.metadata.kind === "note") {
         setBody(text);
         setSavedBody(text);
         setFavorite(doc.metadata.favorite === true);
-        setTagsText((doc.metadata.tags ?? []).join(", "));
       }
     } finally {
       doc.plaintext.fill(0);
@@ -301,7 +292,6 @@ function Documents({
       try {
         const documentTitle = truncateMetadataText(title, 512);
         let metadata: Metadata = { kind, title: documentTitle };
-        const parsedTags = parseTagsInput(tagsText);
         if (kind === "attachment") {
           if (!file || file.size > 10 * 1024 * 1024) throw Error("SizeLimit");
           plain = new Uint8Array(await file.arrayBuffer());
@@ -324,10 +314,8 @@ function Documents({
               URL: url,
             })),
             totp: totp.trim(),
-            customFields,
             notes: body,
             favorite,
-            tags: parsedTags,
           };
           metadata = buildCredentialMetadata(documentTitle, credentialPayload);
           plain = utf8.encode(serializeCredential(credentialPayload));
@@ -336,7 +324,6 @@ function Documents({
             kind: "note",
             title: documentTitle,
             ...(favorite ? { favorite: true } : {}),
-            ...(parsedTags.length > 0 ? { tags: parsedTags } : {}),
           };
           plain = utf8.encode(body);
         }

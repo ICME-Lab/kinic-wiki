@@ -1,17 +1,5 @@
 import Foundation
 
-public struct VaultCustomField: Codable, Equatable, Sendable {
-    public let label: String
-    public let value: String
-    public let hidden: Bool?
-
-    public init(label: String, value: String, hidden: Bool? = nil) {
-        self.label = label
-        self.value = value
-        self.hidden = hidden
-    }
-}
-
 public struct VaultAdditionalLogin: Codable, Equatable, Sendable {
     public var username: String
     public var password: String
@@ -54,9 +42,7 @@ public struct VaultCredentialRecord: Equatable, Sendable {
     public var additionalLogins: [VaultAdditionalLogin]
     public var totp: String
     public var notes: String
-    public var customFields: [VaultCustomField]
     public var favorite: Bool
-    public var tags: [String]
 
     public init(
         label: String = "",
@@ -67,9 +53,7 @@ public struct VaultCredentialRecord: Equatable, Sendable {
         additionalLogins: [VaultAdditionalLogin] = [],
         totp: String = "",
         notes: String = "",
-        customFields: [VaultCustomField] = [],
-        favorite: Bool = false,
-        tags: [String] = []
+        favorite: Bool = false
     ) {
         self.label = label
         self.username = username
@@ -79,9 +63,7 @@ public struct VaultCredentialRecord: Equatable, Sendable {
         self.additionalLogins = additionalLogins
         self.totp = totp
         self.notes = notes
-        self.customFields = customFields
         self.favorite = favorite
-        self.tags = tags
     }
 }
 
@@ -95,9 +77,7 @@ private struct CredentialWirePayload: Codable {
     var additionalLogins: [VaultAdditionalLogin]?
     var totp: String?
     var notes: String?
-    var customFields: [VaultCustomField]?
     var favorite: Bool?
-    var tags: [String]?
 }
 
 public enum VaultCredentialCodec {
@@ -218,9 +198,7 @@ public enum VaultCredentialCodec {
             additionalLogins: payload.additionalLogins ?? [],
             totp: payload.totp ?? "",
             notes: payload.notes ?? "",
-            customFields: payload.customFields ?? [],
-            favorite: payload.favorite ?? false,
-            tags: payload.tags ?? []
+            favorite: payload.favorite ?? false
         )
     }
 
@@ -247,9 +225,7 @@ public enum VaultCredentialCodec {
             additionalLogins: record.additionalLogins.isEmpty ? nil : record.additionalLogins,
             totp: totp.isEmpty ? nil : totp,
             notes: record.notes,
-            customFields: record.customFields.isEmpty ? nil : record.customFields,
-            favorite: record.favorite ? true : nil,
-            tags: record.tags.isEmpty ? nil : record.tags
+            favorite: record.favorite ? true : nil
         )
         return try JSONEncoder().encode(wire)
     }
@@ -257,7 +233,6 @@ public enum VaultCredentialCodec {
     public static func buildMetadata(title: String, record: VaultCredentialRecord) -> VaultMetadata {
         let domains = extractDomains([record.url] + record.urls + record.additionalLogins.map(\.url))
         let trimmedUser = VaultMetadata.truncateText(record.username.trimmingCharacters(in: .whitespacesAndNewlines), limit: 256)
-        let tags = record.tags.map { VaultMetadata.truncateText($0, limit: 64) }.filter { !$0.isEmpty }.prefix(32)
         let hasTotp = !record.totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return VaultMetadata(
             kind: .credential,
@@ -265,8 +240,7 @@ public enum VaultCredentialCodec {
             username: trimmedUser.isEmpty ? nil : trimmedUser,
             domains: domains.isEmpty ? nil : domains,
             hasTotp: hasTotp ? true : nil,
-            favorite: record.favorite ? true : nil,
-            tags: tags.isEmpty ? nil : Array(tags)
+            favorite: record.favorite ? true : nil
         )
     }
 }

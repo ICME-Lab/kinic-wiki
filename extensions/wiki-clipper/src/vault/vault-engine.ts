@@ -639,9 +639,7 @@ export class VaultEngine {
         totpSecret: "",
         totp: null,
         notes: rawText,
-        customFields: [],
         favorite: Boolean(item.metadata.favorite),
-        tags: item.metadata.tags ? [...item.metadata.tags] : [],
         rawText
       };
     }
@@ -673,9 +671,7 @@ export class VaultEngine {
       totpSecret: record.totp,
       totp,
       notes: record.notes,
-      customFields: record.customFields,
       favorite: record.favorite,
-      tags: record.tags,
       rawText
     };
   }
@@ -720,9 +716,7 @@ export class VaultEngine {
       totp: input.totp?.trim() ?? "",
       notes: input.notes ?? "",
       additionalLogins: existingRecord?.additionalLogins,
-      customFields: input.customFields ?? [],
-      favorite: Boolean(input.favorite),
-      tags: input.tags ?? []
+      favorite: Boolean(input.favorite)
     };
 
     if (input.loginIndex !== undefined && input.loginIndex !== 0) {
