@@ -557,9 +557,6 @@ function renderDetail(): void {
   if (item.urls.length > 1) {
     addField("Websites", item.urls.join("\n"));
   }
-  if (item.tags.length > 0) {
-    addField("Tags", item.tags.join(", "));
-  }
   if (item.notes) {
     addField("Notes", item.notes);
   }
