@@ -333,33 +333,43 @@ proptest! {
                 let records: Vec<String> = sqlite::query_map(&mut stmt, params![], |r| sqlite::row_get(r, 0)).unwrap();
                 for raw in records {
                     let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
-                    if let Some(status) = v.get("status").and_then(|s| s.as_str()) {
-                        if status == "InFlight" || status == "Unknown" {
-                            if let (Some(ben), Some(credits)) = (
-                                v.pointer("/request/beneficiary").and_then(|s| s.as_str()),
-                                v.get("credits").and_then(|n| n.as_i64()),
-                            ) {
-                                if credits > 0 {
-                                    *expected.entry(("beneficiary".into(), ben.into())).or_default() += credits;
-                                }
-                            }
-                        }
+                    if let Some(status) = v.get("status").and_then(|s| s.as_str())
+                        && (status == "InFlight" || status == "Unknown")
+                        && let (Some(ben), Some(credits)) = (
+                            v.pointer("/request/beneficiary").and_then(|s| s.as_str()),
+                            v.get("credits").and_then(|n| n.as_i64()),
+                        )
+                        && credits > 0
+                    {
+                        *expected
+                            .entry(("beneficiary".into(), ben.into()))
+                            .or_default() += credits;
                     }
                     if let Some(credit) = v.pointer("/bridge_v1/Credit") {
                         let status = credit.get("status").and_then(|s| s.as_str());
                         let owner = credit.pointer("/offer/vault_owner").and_then(|s| s.as_str());
-                        let amount = credit.pointer("/offer/amount_cycles").and_then(|n| n.as_i64()).unwrap_or(0);
+                        let amount = credit
+                            .pointer("/offer/amount_cycles")
+                            .and_then(|n| n.as_i64())
+                            .unwrap_or(0);
                         let day = credit.get("day").and_then(|d| d.as_u64());
                         if status == Some("Prepared") && amount > 0 {
                             if let Some(o) = owner {
-                                *expected.entry(("beneficiary".into(), o.into())).or_default() += amount;
+                                *expected
+                                    .entry(("beneficiary".into(), o.into()))
+                                    .or_default() += amount;
                             }
-                            *expected.entry(("bridge_prepared".into(), String::new())).or_default() += amount;
+                            *expected
+                                .entry(("bridge_prepared".into(), String::new()))
+                                .or_default() += amount;
                         }
-                        if status == Some("Accepted") && amount > 0 {
-                            if let Some(d) = day {
-                                *expected.entry(("bridge_day".into(), d.to_string())).or_default() += amount;
-                            }
+                        if status == Some("Accepted")
+                            && amount > 0
+                            && let Some(d) = day
+                        {
+                            *expected
+                                .entry(("bridge_day".into(), d.to_string()))
+                                .or_default() += amount;
                         }
                     }
                 }

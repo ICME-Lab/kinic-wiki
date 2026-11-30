@@ -902,7 +902,7 @@ async fn status_and_drain_use_target_project_state_outside_project() {
             json: true,
         };
         hooks::handle(&client,&c,"codex",None,&state,json!({"event":"UserPromptSubmit","cwd":root,"session_id":"target-job","turn_id":"1","prompt":"portable advice"})).await.unwrap();
-        codex_stop(&client, &c, &state, &root, "target-job").await;
+        codex_stop(&client, &c, &state, root, "target-job").await;
     }
     let state = StateArgs {
         state_dir: None,

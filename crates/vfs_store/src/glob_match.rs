@@ -202,7 +202,7 @@ mod tests {
         let t_linear = Instant::now();
         let linear_res = matches_path(pattern, path);
         let linear_ns = t_linear.elapsed().as_nanos();
-        assert_eq!(linear_res.unwrap(), false);
+        assert!(!linear_res.unwrap());
         println!(
             "glob_bench repeated_double_star: legacy_ns={legacy_ns} (failed at {steps} steps) linear_ns={linear_ns} speedup={:.1}x",
             legacy_ns as f64 / (linear_ns.max(1) as f64)

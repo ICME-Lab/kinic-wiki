@@ -60,14 +60,14 @@ proptest! {
                 1 => Some(AccessRole::Viewer),
                 _ => Some(AccessRole::Editor),
             };
-            if let Some(role) = role.clone() {
+            if let Some(role) = role {
                 e.transaction(|db| set_member(db, owner, &h.id, member, role)).unwrap();
             } else {
                 e.transaction(|db| remove_member(db, owner, &h.id, member)).unwrap();
             }
             let entries = e.transaction(|db| accessible(db, member, &[])).unwrap().entries;
             prop_assert_eq!(entries.len(), usize::from(role.is_some()));
-            prop_assert_eq!(entries.first().map(|v| v.role.clone()), role.clone());
+            prop_assert_eq!(entries.first().map(|v| v.role), role);
             let usage = e.transaction(store::content::usage).unwrap();
             if role.is_some() {
                 prop_assert!(usage > baseline);
