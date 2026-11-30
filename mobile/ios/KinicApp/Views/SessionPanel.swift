@@ -27,7 +27,7 @@ struct SessionPanel: View {
     }
 }
 
-/// The first impression: a living aurora mark, one confident promise, one clear action.
+/// The first impression: the Kinic mark, one confident promise, one clear action.
 struct KinicWelcomeHero: View {
     @Bindable var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -35,7 +35,17 @@ struct KinicWelcomeHero: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
-            KinicAuroraOrb(size: 84, isActive: model.isSigningIn)
+            Image("KinicMark")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 84, height: 84)
+                .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 19, style: .continuous)
+                        .strokeBorder(.white.opacity(0.14), lineWidth: 1)
+                }
+                .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
+                .accessibilityHidden(true)
                 .padding(.top, 24)
 
             VStack(alignment: .leading, spacing: 12) {
