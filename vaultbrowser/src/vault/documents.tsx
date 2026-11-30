@@ -863,7 +863,6 @@ function Documents({
                     {logins.map(({ id, focusUsername, ...login }, index) => (
                       <CredentialLoginFields
                         key={`${editorKey}:${id}`}
-                        client={client}
                         login={login}
                         number={index + 1}
                         focusUsername={focusUsername}

@@ -965,9 +965,6 @@ body {
 .vault-password .vault-input {
   padding-right: 60px;
 }
-.vault-password--with-generator .vault-input {
-  padding-right: 88px;
-}
 .vault-input-actions,
 .vault-password-actions {
   position: absolute;
@@ -1668,69 +1665,17 @@ body {
   flex-shrink: 0;
 }
 
-.vault-credential-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-}
-
 .vault-inline-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
 
-.vault-generator-wrap {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  justify-items: start;
-}
-
-.vault-inline-actions .vault-button,
-.vault-generator-wrap .vault-button {
+.vault-inline-actions .vault-button {
   height: auto;
   min-height: 32px;
   white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.vault-generator {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-  padding: 6px 8px 6px 10px;
-  border: 1px solid rgb(var(--line));
-  border-radius: var(--vault-radius-sm);
-  background: rgb(var(--paper));
-}
-
-.vault-generator-actions {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 4px;
-}
-
-.vault-generator-use {
-  width: 28px;
-  height: 28px;
-}
-
-.vault-generator-use svg {
-  width: 14px;
-  height: 14px;
-}
-
-.vault-generator-code {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 13px;
   overflow-wrap: anywhere;
 }
 

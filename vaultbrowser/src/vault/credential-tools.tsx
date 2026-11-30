@@ -1,10 +1,5 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { Check, Copy, RefreshCw, X } from "lucide-react";
-import type { VaultClient } from "@kinic/vault-client";
-import {
-  DEFAULT_PASSWORD_OPTIONS,
-  generatePassword,
-} from "@kinic/vault-crypto/password";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Check, Copy, X } from "lucide-react";
 import { VaultButton } from "./ui";
 
 export function CopyValueButton({
@@ -65,70 +60,5 @@ export function CopyValueButton({
       <Icon aria-hidden />
       <span className="sr-only" aria-live="polite">{status}</span>
     </VaultButton>
-  );
-}
-
-export function PasswordGeneratorPanel({
-  client,
-  disabled,
-  onUse,
-  onClose,
-}: {
-  client: VaultClient;
-  disabled: boolean;
-  onUse: (password: string) => void;
-  onClose: () => void;
-}) {
-  const [preview, setPreview] = useState(() =>
-    generatePassword(DEFAULT_PASSWORD_OPTIONS),
-  );
-
-  const regenerate = useCallback(() => {
-    setPreview(generatePassword(DEFAULT_PASSWORD_OPTIONS));
-  }, []);
-
-  useLayoutEffect(() => {
-    const detach = client.session.addLockCleanup(() => {
-      setPreview("");
-      onClose();
-    });
-    return () => {
-      detach();
-    };
-  }, [client, onClose]);
-
-  return (
-    <section className="vault-generator" aria-label="Password generator">
-      <code className="vault-generator-code" data-vault-sensitive="true">
-        {preview}
-      </code>
-      <div className="vault-generator-actions">
-        <VaultButton
-          size="icon"
-          tone="ghost"
-          className="vault-icon-button"
-          aria-label="Regenerate"
-          title="Regenerate"
-          onClick={regenerate}
-        >
-          <RefreshCw aria-hidden />
-        </VaultButton>
-        <VaultButton
-          size="icon"
-          tone="primary"
-          className="vault-generator-use"
-          aria-label="Use password"
-          title="Use password"
-          disabled={!preview || disabled}
-          onClick={() => {
-            onUse(preview);
-            setPreview("");
-            onClose();
-          }}
-        >
-          <Check aria-hidden />
-        </VaultButton>
-      </div>
-    </section>
   );
 }
