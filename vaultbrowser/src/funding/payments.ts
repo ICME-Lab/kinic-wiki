@@ -1,7 +1,8 @@
+import { bytesToHex } from "@kinic/vault-client/hex";
 import type { Payment } from "@kinic/vault-client/contracts";
 
 export function paymentId(payment: Payment): string {
-  return Array.from(payment.request.operation, b => b.toString(16).padStart(2, "0")).join("");
+  return bytesToHex(payment.request.operation);
 }
 
 export function isPendingPayment({ status }: Payment): boolean {

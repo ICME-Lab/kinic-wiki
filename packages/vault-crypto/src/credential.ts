@@ -273,49 +273,24 @@ export function createDomainIndex<T>(
     match(queryHost: string): T[] {
       const target = normalizeDomain(queryHost);
       if (!target) return [];
-      const exact = exactMap.get(target);
-      let matchedIndices: number[] | null = null;
-      let seen: Set<number> | null = null;
-
-      const collect = (bucket: number[] | undefined) => {
-        if (!bucket) return;
-        if (!matchedIndices) {
-          if (bucket.length === 1) {
-            matchedIndices = [bucket[0]!];
-            return;
-          }
-          matchedIndices = bucket.slice();
-          return;
-        }
-        if (!seen) {
-          seen = new Set(matchedIndices);
-        }
-        for (let i = 0; i < bucket.length; i++) {
-          const id = bucket[i]!;
-          if (!seen.has(id)) {
-            seen.add(id);
-            matchedIndices.push(id);
-          }
-        }
-      };
-
-      collect(exact);
+      const matchedIndices = new Set(exactMap.get(target));
+      let matchedParent = false;
 
       // Walk parent suffixes of target: "a.b.example.com" -> "b.example.com" -> "example.com"
       let dot = target.indexOf(".");
       while (dot !== -1 && dot + 1 < target.length) {
         const suffix = target.slice(dot + 1);
-        collect(parentMap.get(suffix));
+        const bucket = parentMap.get(suffix);
+        if (bucket) {
+          matchedParent = true;
+          for (const id of bucket) matchedIndices.add(id);
+        }
         dot = target.indexOf(".", dot + 1);
       }
 
-      if (!matchedIndices) return [];
-      if (seen) matchedIndices.sort((a, b) => a - b);
-      const out = new Array<T>(matchedIndices.length);
-      for (let i = 0; i < matchedIndices.length; i++) {
-        out[i] = items[matchedIndices[i]!]!;
-      }
-      return out;
+      const indices = Array.from(matchedIndices);
+      if (matchedParent) indices.sort((a, b) => a - b);
+      return indices.map(index => items[index]!);
     },
   };
 }

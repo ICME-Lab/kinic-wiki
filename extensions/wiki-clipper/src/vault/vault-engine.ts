@@ -5,6 +5,7 @@
 import { Actor, HttpAgent, type Identity } from "@icp-sdk/core/agent";
 import { idlFactory } from "@kinic/vault-candid";
 import { VaultClient, bytes, type Item } from "@kinic/vault-client";
+import { bytesToHex as encodeHex } from "@kinic/vault-client/hex";
 import type { Header, VaultActor } from "@kinic/vault-client/contracts";
 import {
   MAX_CREDENTIAL_DOMAINS,
@@ -117,12 +118,7 @@ async function defaultCreateVaultClient(
 }
 
 export function bytesToHex(input: Uint8Array | number[]): string {
-  const view = bytes(input);
-  let out = "";
-  for (let i = 0; i < view.length; i++) {
-    out += view[i].toString(16).padStart(2, "0");
-  }
-  return out;
+  return encodeHex(bytes(input));
 }
 
 export function hexToBytes(hex: string): Uint8Array {

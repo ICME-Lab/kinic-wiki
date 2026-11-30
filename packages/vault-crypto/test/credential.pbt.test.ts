@@ -113,7 +113,7 @@ describe("vault-crypto credential & domain property-based invariants", () => {
       const out = truncateMetadataText(text, limit);
       expect(out.length).toBeLessThanOrEqual(limit);
       // Well-formed UTF-16 check (no lone surrogates)
-      expect(out.isWellFormed()).toBe(true);
+      expect(new TextDecoder().decode(new TextEncoder().encode(out))).toBe(out);
     }
   });
 
@@ -154,7 +154,7 @@ describe("vault-crypto credential & domain property-based invariants", () => {
       expect(meta.domains).toEqual(
         extractDomains(credentialLogins(parsed).flatMap((login) => login.urls)),
       );
-      expect(meta.tags.length).toBeLessThanOrEqual(32);
+      expect(meta.tags!.length).toBeLessThanOrEqual(32);
     }
   });
 
