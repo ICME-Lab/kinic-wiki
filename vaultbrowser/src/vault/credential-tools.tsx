@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, Copy, RefreshCw, ShieldCheck, Wand2 } from "lucide-react";
+import type { VaultClient } from "@kinic/vault-client";
 import {
   DEFAULT_PASSPHRASE_OPTIONS,
   DEFAULT_PASSWORD_OPTIONS,
