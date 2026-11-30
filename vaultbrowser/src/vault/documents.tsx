@@ -9,6 +9,7 @@ import {
   History,
   LoaderCircle,
   Paperclip,
+  Pencil,
   Plus,
   Save,
   Search,
@@ -598,14 +599,14 @@ function Documents({
                     {item.metadata.title || "Untitled"}
                     {item.revision.deleted ? " (deleted)" : ""}
                   </span>
-                  <span aria-hidden className="vault-document-meta">
-                    {item.metadata.favorite ? (
-                      <Star size={11} className="vault-meta-star" />
-                    ) : null}
-                    {item.metadata.username ||
-                      item.metadata.domains?.[0] ||
-                      kindLabel(item.metadata.kind)}
-                  </span>
+                  {item.metadata.favorite || item.metadata.username || item.metadata.domains?.[0] ? (
+                    <span aria-hidden className="vault-document-meta">
+                      {item.metadata.favorite ? (
+                        <Star size={11} className="vault-meta-star" />
+                      ) : null}
+                      {item.metadata.username || item.metadata.domains?.[0]}
+                    </span>
+                  ) : null}
                 </span>
               </VaultButton>
               {canEdit && (canPurge || !item.revision.deleted) ? <DocumentActions
@@ -687,8 +688,8 @@ function Documents({
               {canEdit && kind === "note" && !displayedRevision?.deleted ? (
                 <fieldset className="vault-view-switch">
                   <legend className="sr-only">Note view</legend>
-                  <VaultButton size="sm" tone="ghost" aria-pressed={noteView === "edit"} onClick={() => setNoteView("edit")}>Edit</VaultButton>
-                  <VaultButton size="sm" tone="ghost" aria-pressed={noteView === "preview"} onClick={() => setNoteView("preview")}>Preview</VaultButton>
+                  <VaultButton size="icon" tone="ghost" className="vault-icon-button" aria-label="Edit" title="Edit" aria-pressed={noteView === "edit"} onClick={() => setNoteView("edit")}><Pencil aria-hidden /></VaultButton>
+                  <VaultButton size="icon" tone="ghost" className="vault-icon-button" aria-label="Preview" title="Preview" aria-pressed={noteView === "preview"} onClick={() => setNoteView("preview")}><Eye aria-hidden /></VaultButton>
                 </fieldset>
               ) : null}
               {current ? (
@@ -911,6 +912,19 @@ function Documents({
                         Add login
                       </VaultButton>
                     ) : null}
+                    {!showNotes && !readOnly ? (
+                      <VaultButton
+                        size="sm"
+                        tone="ghost"
+                        onClick={() => {
+                          setNotesOpen(true);
+                          requestAnimationFrame(() => notesInput.current?.focus());
+                        }}
+                      >
+                        <Plus size={14} aria-hidden />
+                        Add notes
+                      </VaultButton>
+                    ) : null}
                     <VaultButton
                       size="icon"
                       tone="ghost"
@@ -970,19 +984,6 @@ function Documents({
                         }}
                       />
                     </label>
-                  ) : !readOnly ? (
-                    <VaultButton
-                      size="sm"
-                      tone="ghost"
-                      className="vault-credential-add vault-credential-wide"
-                      onClick={() => {
-                        setNotesOpen(true);
-                        requestAnimationFrame(() => notesInput.current?.focus());
-                      }}
-                    >
-                      <Plus size={14} aria-hidden />
-                      Add notes
-                    </VaultButton>
                   ) : null}
                 </div>
               ) : (
