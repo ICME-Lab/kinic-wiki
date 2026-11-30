@@ -192,17 +192,11 @@
               <div class="gen-output-card">
                 <code id="gen-output" class="gen-output"></code>
                 <div class="gen-meta">
-                  <span id="gen-strength" class="strength-badge">Strong</span>
                   <div class="gen-actions">
                     <button id="btn-gen-refresh" class="btn secondary compact" type="button">Regenerate</button>
                     <button id="btn-gen-copy" class="btn primary compact" type="button">Copy</button>
                   </div>
                 </div>
-              </div>
-
-              <div class="segmented" role="tablist">
-                <button class="seg-btn active" data-gen-mode="password" type="button">Password</button>
-                <button class="seg-btn" data-gen-mode="passphrase" type="button">Passphrase</button>
               </div>
 
               <div id="gen-password-opts" class="gen-opts">
@@ -216,20 +210,6 @@
                 <label class="checkbox-row"><input id="gen-digits" type="checkbox" checked /><span>Numbers (0–9)</span></label>
                 <label class="checkbox-row"><input id="gen-symbols" type="checkbox" checked /><span>Symbols (!@#$…)</span></label>
                 <label class="checkbox-row"><input id="gen-ambiguous" type="checkbox" /><span>Exclude ambiguous (Il1O0)</span></label>
-              </div>
-
-              <div id="gen-passphrase-opts" class="gen-opts" hidden>
-                <div class="range-row">
-                  <label for="gen-words">Words</label>
-                  <strong id="gen-words-val">5</strong>
-                </div>
-                <input id="gen-words" type="range" min="3" max="10" value="5" />
-                <div class="field">
-                  <label for="gen-separator">Separator</label>
-                  <input id="gen-separator" type="text" value="-" maxlength="3" />
-                </div>
-                <label class="checkbox-row"><input id="gen-capitalize" type="checkbox" checked /><span>Capitalize words</span></label>
-                <label class="checkbox-row"><input id="gen-include-number" type="checkbox" checked /><span>Include number</span></label>
               </div>
             </div>
           </main>

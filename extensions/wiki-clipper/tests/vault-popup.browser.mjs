@@ -181,12 +181,6 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
     const nav = page.locator(".nav-btn");
     await nav.filter({ hasText: "Generator" }).click();
     await expect(page.locator("#gen-password-opts")).toBeVisible();
-    await expect(page.locator("#gen-passphrase-opts")).toBeHidden();
-    await expect(page.locator("#gen-output")).not.toBeEmpty();
-    await page.getByRole("button", { name: "Passphrase", exact: true }).click();
-    await expect(page.locator("#gen-password-opts")).toBeHidden();
-    await expect(page.locator("#gen-passphrase-opts")).toBeVisible();
-    await expect(page.getByRole("slider", { name: "Words", exact: true })).toBeVisible();
     await expect(page.locator("#gen-output")).not.toBeEmpty();
 
     await nav.filter({ hasText: "Settings" }).click();

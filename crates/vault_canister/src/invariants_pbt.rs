@@ -64,11 +64,26 @@ fn read_account(owner: &str) -> (i64, i64, i64, i64) {
 
 #[derive(Debug, Clone)]
 enum AccountingOp {
-    TrackStorage { bytes: u64, dt_ms: u32 },
-    SettleTimer { dt_ms: u32 },
-    ChargeExecution { amount: u64, dt_ms: u32 },
-    Credit { amount: u64, dt_ms: u32 },
-    ReserveAndSettle { reserve: u64, actual_pct: u8, dt_ms: u32 },
+    TrackStorage {
+        bytes: u64,
+        dt_ms: u32,
+    },
+    SettleTimer {
+        dt_ms: u32,
+    },
+    ChargeExecution {
+        amount: u64,
+        dt_ms: u32,
+    },
+    Credit {
+        amount: u64,
+        dt_ms: u32,
+    },
+    ReserveAndSettle {
+        reserve: u64,
+        actual_pct: u8,
+        dt_ms: u32,
+    },
 }
 
 fn accounting_op_strategy() -> impl Strategy<Value = AccountingOp> {
@@ -120,15 +135,22 @@ fn payment_op_strategy() -> impl Strategy<Value = PaymentOp> {
                 credits,
             }
         ),
-        (0u8..6u8, 0u8..4u8, 1u8..4u8, 0u64..=1_000_000_000u64, 19_000u64..=19_003u64).prop_map(
-            |(slot, status_idx, owner, amount, day)| PaymentOp::UpsertBridge {
-                slot,
-                status_idx,
-                owner,
-                amount,
-                day,
-            }
-        ),
+        (
+            0u8..6u8,
+            0u8..4u8,
+            1u8..4u8,
+            0u64..=1_000_000_000u64,
+            19_000u64..=19_003u64
+        )
+            .prop_map(
+                |(slot, status_idx, owner, amount, day)| PaymentOp::UpsertBridge {
+                    slot,
+                    status_idx,
+                    owner,
+                    amount,
+                    day,
+                }
+            ),
         (0u8..6u8).prop_map(|slot| PaymentOp::Delete { slot }),
     ]
 }

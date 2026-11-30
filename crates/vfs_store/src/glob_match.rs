@@ -80,12 +80,7 @@ fn matches_segment(pattern: &str, segment: &str) -> bool {
     matches_slice(&pattern_chars, &segment_chars, '*', '?')
 }
 
-fn matches_slice<T: Copy + PartialEq>(
-    pattern: &[T],
-    segment: &[T],
-    star: T,
-    question: T,
-) -> bool {
+fn matches_slice<T: Copy + PartialEq>(pattern: &[T], segment: &[T], star: T, question: T) -> bool {
     let mut pattern_index = 0usize;
     let mut segment_index = 0usize;
     let mut star_index = None;
