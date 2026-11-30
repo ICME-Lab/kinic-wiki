@@ -946,21 +946,66 @@ body {
 }
 .vault-credential-login {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr) 32px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid rgb(var(--line));
+  border-radius: var(--vault-radius);
+  background: rgb(var(--paper) / 0.55);
+}
+.vault-credential-login--editing {
+  background: rgb(var(--surface));
+  border-color: rgb(var(--accent-line));
+}
+.vault-credential-login-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 6px;
   min-width: 0;
 }
-.vault-credential-index {
+.vault-credential-login-head > .vault-credential-url {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.vault-credential-url-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: hsl(var(--muted));
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  line-height: 32px;
-  text-align: right;
+  font-size: 12.5px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vault-credential-login-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+}
+.vault-credential-edit-done {
+  color: rgb(var(--surface));
+}
+.vault-credential-edit-done:hover:not(:disabled) {
+  color: rgb(var(--surface));
+}
+.vault-credential-login-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
 }
 .vault-credential-login .vault-input {
   height: 32px;
   font-size: 13px;
+}
+.vault-credential-login .vault-input[readonly] {
+  border-color: transparent;
+  background: rgb(var(--surface));
+  box-shadow: none;
+  cursor: default;
 }
 .vault-input-with-action,
 .vault-password {
@@ -994,15 +1039,11 @@ body {
   width: 14px;
   height: 14px;
 }
-.vault-credential-remove.vault-icon-button {
-  margin-block-start: 2px;
-}
 .vault-credential-remove.vault-icon-button:hover:not(:disabled) {
   color: hsl(var(--destructive));
 }
 .vault-credential-add {
   justify-self: start;
-  margin-left: 20px;
 }
 
 /* Attachment */
@@ -1341,39 +1382,8 @@ body {
   .vault-editor-body {
     padding: 10px 10px 12px;
   }
-  .vault-credential-login {
-    grid-template-columns: minmax(0, 1fr) auto;
-    padding: 6px 0;
-    border-bottom: 1px solid rgb(var(--line));
-  }
-  .vault-credential-login:not(:has(button.vault-credential-remove)) {
+  .vault-credential-login-fields {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .vault-credential-login:not(:has(button.vault-credential-remove)) > .vault-credential-index,
-  .vault-credential-login:not(:has(button.vault-credential-remove)) > .vault-credential-remove {
-    display: none;
-  }
-  .vault-credential-index {
-    grid-column: 1;
-    grid-row: 1;
-    line-height: 24px;
-    text-align: left;
-    font-weight: 550;
-  }
-  .vault-credential-index::before {
-    content: "Login ";
-  }
-  .vault-credential-remove {
-    grid-column: 2;
-    grid-row: 1;
-    width: 24px;
-    height: 24px;
-    margin-block-start: 0;
-  }
-  .vault-credential-login > .vault-input-with-action,
-  .vault-credential-login > .vault-password,
-  .vault-credential-url {
-    grid-column: 1 / -1;
   }
   .vault-credential-add {
     margin-left: 0;
