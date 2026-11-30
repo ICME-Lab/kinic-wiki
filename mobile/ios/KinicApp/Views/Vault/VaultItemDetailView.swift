@@ -5,68 +5,6 @@
 import KinicVaultCore
 import SwiftUI
 
-struct VaultTOTPLiveCard: View {
-    let secret: String
-    let onCopy: (String) -> Void
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            if let code = try? VaultTOTP.generate(input: secret, now: context.date) {
-                let progress = Double(code.remainingSeconds) / Double(max(1, code.period))
-                let isExpiringSoon = code.remainingSeconds <= 5
-                HStack(spacing: 14) {
-                    ZStack {
-                        Circle()
-                            .stroke(Color.secondary.opacity(0.2), lineWidth: 3.5)
-                        Circle()
-                            .trim(from: 0, to: progress)
-                            .stroke(
-                                isExpiringSoon ? KinicDesign.errorRed : KinicDesign.hotPink,
-                                style: StrokeStyle(lineWidth: 3.5, lineCap: .round)
-                            )
-                            .rotationEffect(.degrees(-90))
-                            .animation(.linear(duration: 0.25), value: code.remainingSeconds)
-                        Text("\(code.remainingSeconds)")
-                            .font(.caption2.monospacedDigit().weight(.bold))
-                            .foregroundStyle(isExpiringSoon ? KinicDesign.errorRed : .secondary)
-                    }
-                    .frame(width: 36, height: 36)
-                    .accessibilityLabel("\(code.remainingSeconds) seconds remaining")
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("One-Time Password")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text(VaultTOTP.formatCode(code.code))
-                            .font(.system(.title2, design: .monospaced).weight(.semibold))
-                            .foregroundStyle(isExpiringSoon ? KinicDesign.errorRed : .primary)
-                            .contentTransition(.numericText())
-                    }
-
-                    Spacer()
-
-                    Button {
-                        onCopy(code.code)
-                    } label: {
-                        Image(systemName: "doc.on.doc")
-                            .font(.body)
-                            .foregroundStyle(KinicDesign.hotPink)
-                            .frame(width: 36, height: 36)
-                            .background(KinicDesign.hotPink.opacity(0.12), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Copy one-time verification code")
-                }
-                .padding(.vertical, 4)
-            } else {
-                Label("Invalid TOTP secret or URI", systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
-                    .foregroundStyle(KinicDesign.errorRed)
-            }
-        }
-    }
-}
-
 struct VaultItemDetailView: View {
     @Bindable var model: VaultWorkspaceModel
     let objectId: String
@@ -80,6 +18,7 @@ struct VaultItemDetailView: View {
     @State private var isShowingEditor = false
     @State private var confirmsDelete = false
     @State private var isDeleting = false
+    @State private var revealedAdditionalLoginIndices: Set<Int> = []
 
     private var summary: VaultItemSummary? {
         model.items.first(where: { $0.objectIdBase64URL == objectId }) ?? decrypted?.summary
@@ -145,6 +84,7 @@ struct VaultItemDetailView: View {
             decrypted = nil
             isPasswordVisible = false
             revealedCustomFieldIndices.removeAll()
+            revealedAdditionalLoginIndices.removeAll()
         }
         .onChange(of: model.isUnlocked) { _, unlocked in
             if !unlocked {
@@ -301,11 +241,96 @@ struct VaultItemDetailView: View {
                     VaultPasswordStrengthBadge(password: credential.password)
                 }
             }
+        }
 
-            if !credential.totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                VaultTOTPLiveCard(secret: credential.totp) { code in
-                    VaultClipboardHelper.copy(code, kind: .totp)
-                    showToast("2FA code copied · clears in 90s")
+        if !credential.additionalLogins.isEmpty {
+            Section("Additional Logins") {
+                ForEach(Array(credential.additionalLogins.enumerated()), id: \.offset) { index, login in
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Account \(index + 2)")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            if !login.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Text("·")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(VaultCredentialCodec.normalizeDomain(login.url) ?? login.url)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                        }
+
+                        if !login.username.isEmpty {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Username")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    Text(login.username)
+                                        .font(.body)
+                                        .textSelection(.enabled)
+                                }
+                                Spacer()
+                                Button {
+                                    VaultClipboardHelper.copy(login.username, kind: .plain)
+                                    showToast("Username copied")
+                                } label: {
+                                    Image(systemName: "doc.on.doc")
+                                        .frame(width: 40, height: 40)
+                                }
+                                .buttonStyle(.borderless)
+                                .tint(KinicDesign.hotPink)
+                                .accessibilityLabel("Copy additional username \(index + 2)")
+                            }
+                        }
+
+                        if !login.password.isEmpty {
+                            let isRevealed = revealedAdditionalLoginIndices.contains(index)
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Password")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    if isRevealed {
+                                        Text(login.password)
+                                            .font(.system(.body, design: .monospaced))
+                                    } else {
+                                        Text(String(repeating: "•", count: min(20, max(8, login.password.count))))
+                                            .font(.system(.body, design: .monospaced))
+                                    }
+                                }
+                                Spacer()
+                                Button {
+                                    if isRevealed {
+                                        revealedAdditionalLoginIndices.remove(index)
+                                    } else {
+                                        revealedAdditionalLoginIndices.insert(index)
+                                    }
+                                } label: {
+                                    Image(systemName: isRevealed ? "eye.slash" : "eye")
+                                        .frame(width: 36, height: 36)
+                                }
+                                .buttonStyle(.borderless)
+                                .foregroundStyle(.secondary)
+                                .accessibilityLabel(isRevealed ? "Hide additional password \(index + 2)" : "Show additional password \(index + 2)")
+
+                                Button {
+                                    VaultClipboardHelper.copy(login.password, kind: .password)
+                                    showToast("Password copied · clears in 60s")
+                                } label: {
+                                    Image(systemName: "doc.on.doc")
+                                        .frame(width: 40, height: 40)
+                                }
+                                .buttonStyle(.borderless)
+                                .tint(KinicDesign.hotPink)
+                                .accessibilityLabel("Copy additional password \(index + 2)")
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
                 }
             }
         }

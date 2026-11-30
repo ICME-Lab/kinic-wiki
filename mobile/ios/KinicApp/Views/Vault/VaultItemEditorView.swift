@@ -51,14 +51,12 @@ struct VaultItemEditorView: View {
     @State private var password: String
     @State private var primaryURL: String
     @State private var extraURLs: [String]
-    @State private var totp: String
     @State private var notes: String
     @State private var favorite: Bool
     @State private var tagsText: String
     @State private var customFields: [EditableCustomField]
 
     @State private var isPasswordVisible = false
-    @State private var isTotpVisible = false
     @State private var isShowingGenerator = false
     @State private var isSaving = false
     @State private var saveError: String?
@@ -81,7 +79,6 @@ struct VaultItemEditorView: View {
         let initPassword: String
         let initPrimaryURL: String
         let initExtraURLs: [String]
-        let initTotp: String
         let initNotes: String
         let initFavorite: Bool
         let initTags: [String]
@@ -94,7 +91,6 @@ struct VaultItemEditorView: View {
             initPassword = ""
             initPrimaryURL = ""
             initExtraURLs = []
-            initTotp = ""
             initNotes = ""
             initFavorite = false
             initTags = []
@@ -112,7 +108,6 @@ struct VaultItemEditorView: View {
                     let t = $0.trimmingCharacters(in: .whitespacesAndNewlines)
                     return !t.isEmpty && t != primary
                 }
-                initTotp = cred.totp
                 initNotes = cred.notes
                 initCustomFields = cred.customFields.map {
                     EditableCustomField(label: $0.label, value: $0.value, hidden: $0.hidden ?? false)
@@ -122,7 +117,6 @@ struct VaultItemEditorView: View {
                 initPassword = ""
                 initPrimaryURL = ""
                 initExtraURLs = []
-                initTotp = ""
                 initNotes = item.noteText ?? ""
                 initCustomFields = []
             }
@@ -134,7 +128,6 @@ struct VaultItemEditorView: View {
         _password = State(initialValue: initPassword)
         _primaryURL = State(initialValue: initPrimaryURL)
         _extraURLs = State(initialValue: initExtraURLs)
-        _totp = State(initialValue: initTotp)
         _notes = State(initialValue: initNotes)
         _favorite = State(initialValue: initFavorite)
         _tagsText = State(initialValue: initTagsText)
@@ -147,7 +140,6 @@ struct VaultItemEditorView: View {
             password: initPassword,
             primaryURL: initPrimaryURL,
             extraURLs: initExtraURLs,
-            totp: initTotp,
             notes: initNotes,
             favorite: initFavorite,
             tagsText: initTagsText,
@@ -161,14 +153,13 @@ struct VaultItemEditorView: View {
         password: String,
         primaryURL: String,
         extraURLs: [String],
-        totp: String,
         notes: String,
         favorite: Bool,
         tagsText: String,
         customFields: [EditableCustomField]
     ) -> String {
         let fields = customFields.map { "\($0.label)|\($0.value)|\($0.hidden)" }.joined(separator: ";")
-        return [title, username, password, primaryURL, extraURLs.joined(separator: ","), totp, notes, "\(favorite)", tagsText, fields].joined(separator: "\u{1F}")
+        return [title, username, password, primaryURL, extraURLs.joined(separator: ","), notes, "\(favorite)", tagsText, fields].joined(separator: "\u{1F}")
     }
 
     private var hasUnsavedChanges: Bool {
@@ -178,7 +169,6 @@ struct VaultItemEditorView: View {
             password: password,
             primaryURL: primaryURL,
             extraURLs: extraURLs,
-            totp: totp,
             notes: notes,
             favorite: favorite,
             tagsText: tagsText,
@@ -201,31 +191,64 @@ struct VaultItemEditorView: View {
         )
     }
 
-    private var totpValidationError: String? {
-        let trimmed = totp.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        do {
-            _ = try VaultTOTP.parse(trimmed)
-            return nil
-        } catch {
-            return "Enter a valid Base32 secret or otpauth://totp/ URI."
-        }
-    }
-
-    private var canSubmit: Bool {
-        model.isUnlocked && !isSaving
+    static func canSubmit(isUnlocked: Bool, isSaving: Bool, title: String) -> Bool {
+        isUnlocked && !isSaving
             && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && (mode.kind != .credential || totpValidationError == nil)
     }
 
-    private var validationHint: String? {
+    static func validationHint(title: String) -> String? {
         if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "Enter a title to enable Save."
         }
-        if mode.kind == .credential, let totpValidationError {
-            return totpValidationError
-        }
         return nil
+    }
+
+    static func makeCredentialRecord(
+        mode: Mode,
+        title: String,
+        username: String,
+        password: String,
+        primaryURL: String,
+        extraURLs: [String],
+        notes: String,
+        customFields: [VaultCustomField],
+        favorite: Bool,
+        tags: [String]
+    ) -> VaultCredentialRecord {
+        let cleanedExtraURLs = extraURLs
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let trimmedPrimary = primaryURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let additionalLogins: [VaultAdditionalLogin]
+        let preservedTotp: String
+        if case .edit(let item) = mode {
+            additionalLogins = item.credential?.additionalLogins ?? []
+            preservedTotp = item.credential?.totp ?? ""
+        } else {
+            additionalLogins = []
+            preservedTotp = ""
+        }
+        return VaultCredentialRecord(
+            label: title.trimmingCharacters(in: .whitespacesAndNewlines),
+            username: username.trimmingCharacters(in: .whitespacesAndNewlines),
+            password: password,
+            url: trimmedPrimary,
+            urls: ([trimmedPrimary] + cleanedExtraURLs).filter { !$0.isEmpty },
+            additionalLogins: additionalLogins,
+            totp: preservedTotp,
+            notes: notes,
+            customFields: customFields,
+            favorite: favorite,
+            tags: tags
+        )
+    }
+
+    private var canSubmit: Bool {
+        Self.canSubmit(isUnlocked: model.isUnlocked, isSaving: isSaving, title: title)
+    }
+
+    private var validationHint: String? {
+        Self.validationHint(title: title)
     }
 
     var body: some View {
@@ -427,46 +450,6 @@ struct VaultItemEditorView: View {
         }
 
         Section {
-            HStack {
-                Group {
-                    if isTotpVisible {
-                        TextField("Paste setup key or otpauth://totp/ URI", text: $totp)
-                            .font(.system(.body, design: .monospaced))
-                    } else {
-                        SecureField("Paste setup key or otpauth://totp/ URI", text: $totp)
-                            .font(.system(.body, design: .monospaced))
-                    }
-                }
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-
-                Button {
-                    isTotpVisible.toggle()
-                } label: {
-                    Image(systemName: isTotpVisible ? "eye.slash" : "eye")
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(isTotpVisible ? "Hide setup key" : "Show setup key")
-            }
-
-            if let totpValidationError {
-                Text(totpValidationError)
-                    .font(.caption)
-                    .foregroundStyle(KinicDesign.errorRed)
-            } else if !totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                VaultTOTPLiveCard(secret: totp) { code in
-                    VaultClipboardHelper.copy(code, kind: .totp)
-                }
-            }
-        } header: {
-            Text("Two-Factor Authentication (TOTP)")
-        } footer: {
-            Text("Paste the Base32 setup key or otpauth:// URI from your service's 2FA setup.")
-        }
-
-        Section {
             DisclosureGroup("Custom Fields & Notes", isExpanded: $isAdvancedExpanded) {
                 ForEach($customFields) { $field in
                     VStack(alignment: .leading, spacing: 6) {
@@ -541,24 +524,13 @@ struct VaultItemEditorView: View {
                         )
                     }
                     .filter { !$0.label.isEmpty || !$0.value.isEmpty }
-                let cleanedExtraURLs = extraURLs
-                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .filter { !$0.isEmpty }
-                let trimmedPrimary = primaryURL.trimmingCharacters(in: .whitespacesAndNewlines)
-                let additionalLogins: [VaultAdditionalLogin]
-                if case .edit(let item) = mode {
-                    additionalLogins = item.credential?.additionalLogins ?? []
-                } else {
-                    additionalLogins = []
-                }
-                let record = VaultCredentialRecord(
-                    label: title.trimmingCharacters(in: .whitespacesAndNewlines),
-                    username: username.trimmingCharacters(in: .whitespacesAndNewlines),
+                let record = Self.makeCredentialRecord(
+                    mode: mode,
+                    title: title,
+                    username: username,
                     password: password,
-                    url: trimmedPrimary,
-                    urls: ([trimmedPrimary] + cleanedExtraURLs).filter { !$0.isEmpty },
-                    additionalLogins: additionalLogins,
-                    totp: totp.trimmingCharacters(in: .whitespacesAndNewlines),
+                    primaryURL: primaryURL,
+                    extraURLs: extraURLs,
                     notes: notes,
                     customFields: cleanedFields,
                     favorite: favorite,
