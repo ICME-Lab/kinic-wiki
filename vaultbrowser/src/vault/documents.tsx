@@ -33,7 +33,6 @@ import type { Revision } from "@kinic/vault-client/contracts";
 import { MarkdownEditor } from "@kinic/ui/editor";
 import { credentialProblem, emptyLogin, isBlankLogin, type CredentialLogin } from "./credential";
 import { CredentialLoginFields } from "./credential-login-fields";
-import { TotpLiveDisplay } from "./credential-tools";
 import { VaultPortabilityPanel } from "./portability";
 import { VaultPreview } from "./preview";
 import { VaultReadOnly } from "./read-only";
@@ -607,9 +606,6 @@ function Documents({
                     {item.metadata.username ||
                       item.metadata.domains?.[0] ||
                       kindLabel(item.metadata.kind)}
-                    {item.metadata.hasTotp ? (
-                      <KeyRound size={11} className="vault-meta-totp" />
-                    ) : null}
                   </span>
                 </span>
               </VaultButton>
@@ -935,23 +931,6 @@ function Documents({
                   <p className="vault-field-hint vault-credential-wide">
                     The clipboard is not cleared automatically.
                   </p>
-                  <div className="vault-credential-wide vault-totp-section">
-                    <VaultField
-                      label="Authenticator key (TOTP)"
-                      placeholder="Base32 secret or otpauth://totp/..."
-                      value={totp}
-                      disabled={readOnly}
-                      onChange={(e) => {
-                        setTotp(e.target.value);
-                        changed();
-                      }}
-                    />
-                    <TotpLiveDisplay
-                      client={client}
-                      secret={totp}
-                      disabled={disabled}
-                    />
-                  </div>
                   <label className="vault-field vault-credential-wide">
                     <span>Additional URLs (one per line)</span>
                     <textarea
