@@ -51,7 +51,6 @@ struct VaultItemEditorView: View {
     @State private var password: String
     @State private var primaryURL: String
     @State private var extraURLs: [String]
-    @State private var totp: String
     @State private var notes: String
     @State private var favorite: Bool
     @State private var tagsText: String
@@ -80,7 +79,6 @@ struct VaultItemEditorView: View {
         let initPassword: String
         let initPrimaryURL: String
         let initExtraURLs: [String]
-        let initTotp: String
         let initNotes: String
         let initFavorite: Bool
         let initTags: [String]
@@ -93,7 +91,6 @@ struct VaultItemEditorView: View {
             initPassword = ""
             initPrimaryURL = ""
             initExtraURLs = []
-            initTotp = ""
             initNotes = ""
             initFavorite = false
             initTags = []
@@ -111,7 +108,6 @@ struct VaultItemEditorView: View {
                     let t = $0.trimmingCharacters(in: .whitespacesAndNewlines)
                     return !t.isEmpty && t != primary
                 }
-                initTotp = cred.totp
                 initNotes = cred.notes
                 initCustomFields = cred.customFields.map {
                     EditableCustomField(label: $0.label, value: $0.value, hidden: $0.hidden ?? false)
@@ -121,7 +117,6 @@ struct VaultItemEditorView: View {
                 initPassword = ""
                 initPrimaryURL = ""
                 initExtraURLs = []
-                initTotp = ""
                 initNotes = item.noteText ?? ""
                 initCustomFields = []
             }
@@ -133,7 +128,6 @@ struct VaultItemEditorView: View {
         _password = State(initialValue: initPassword)
         _primaryURL = State(initialValue: initPrimaryURL)
         _extraURLs = State(initialValue: initExtraURLs)
-        _totp = State(initialValue: initTotp)
         _notes = State(initialValue: initNotes)
         _favorite = State(initialValue: initFavorite)
         _tagsText = State(initialValue: initTagsText)
@@ -146,7 +140,6 @@ struct VaultItemEditorView: View {
             password: initPassword,
             primaryURL: initPrimaryURL,
             extraURLs: initExtraURLs,
-            totp: initTotp,
             notes: initNotes,
             favorite: initFavorite,
             tagsText: initTagsText,
@@ -160,14 +153,13 @@ struct VaultItemEditorView: View {
         password: String,
         primaryURL: String,
         extraURLs: [String],
-        totp: String,
         notes: String,
         favorite: Bool,
         tagsText: String,
         customFields: [EditableCustomField]
     ) -> String {
         let fields = customFields.map { "\($0.label)|\($0.value)|\($0.hidden)" }.joined(separator: ";")
-        return [title, username, password, primaryURL, extraURLs.joined(separator: ","), totp, notes, "\(favorite)", tagsText, fields].joined(separator: "\u{1F}")
+        return [title, username, password, primaryURL, extraURLs.joined(separator: ","), notes, "\(favorite)", tagsText, fields].joined(separator: "\u{1F}")
     }
 
     private var hasUnsavedChanges: Bool {
@@ -177,7 +169,6 @@ struct VaultItemEditorView: View {
             password: password,
             primaryURL: primaryURL,
             extraURLs: extraURLs,
-            totp: totp,
             notes: notes,
             favorite: favorite,
             tagsText: tagsText,
@@ -200,16 +191,64 @@ struct VaultItemEditorView: View {
         )
     }
 
-    private var canSubmit: Bool {
-        model.isUnlocked && !isSaving
+    static func canSubmit(isUnlocked: Bool, isSaving: Bool, title: String) -> Bool {
+        isUnlocked && !isSaving
             && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private var validationHint: String? {
+    static func validationHint(title: String) -> String? {
         if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "Enter a title to enable Save."
         }
         return nil
+    }
+
+    static func makeCredentialRecord(
+        mode: Mode,
+        title: String,
+        username: String,
+        password: String,
+        primaryURL: String,
+        extraURLs: [String],
+        notes: String,
+        customFields: [VaultCustomField],
+        favorite: Bool,
+        tags: [String]
+    ) -> VaultCredentialRecord {
+        let cleanedExtraURLs = extraURLs
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let trimmedPrimary = primaryURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let additionalLogins: [VaultAdditionalLogin]
+        let preservedTotp: String
+        if case .edit(let item) = mode {
+            additionalLogins = item.credential?.additionalLogins ?? []
+            preservedTotp = item.credential?.totp ?? ""
+        } else {
+            additionalLogins = []
+            preservedTotp = ""
+        }
+        return VaultCredentialRecord(
+            label: title.trimmingCharacters(in: .whitespacesAndNewlines),
+            username: username.trimmingCharacters(in: .whitespacesAndNewlines),
+            password: password,
+            url: trimmedPrimary,
+            urls: ([trimmedPrimary] + cleanedExtraURLs).filter { !$0.isEmpty },
+            additionalLogins: additionalLogins,
+            totp: preservedTotp,
+            notes: notes,
+            customFields: customFields,
+            favorite: favorite,
+            tags: tags
+        )
+    }
+
+    private var canSubmit: Bool {
+        Self.canSubmit(isUnlocked: model.isUnlocked, isSaving: isSaving, title: title)
+    }
+
+    private var validationHint: String? {
+        Self.validationHint(title: title)
     }
 
     var body: some View {
@@ -485,24 +524,13 @@ struct VaultItemEditorView: View {
                         )
                     }
                     .filter { !$0.label.isEmpty || !$0.value.isEmpty }
-                let cleanedExtraURLs = extraURLs
-                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .filter { !$0.isEmpty }
-                let trimmedPrimary = primaryURL.trimmingCharacters(in: .whitespacesAndNewlines)
-                let additionalLogins: [VaultAdditionalLogin]
-                if case .edit(let item) = mode {
-                    additionalLogins = item.credential?.additionalLogins ?? []
-                } else {
-                    additionalLogins = []
-                }
-                let record = VaultCredentialRecord(
-                    label: title.trimmingCharacters(in: .whitespacesAndNewlines),
-                    username: username.trimmingCharacters(in: .whitespacesAndNewlines),
+                let record = Self.makeCredentialRecord(
+                    mode: mode,
+                    title: title,
+                    username: username,
                     password: password,
-                    url: trimmedPrimary,
-                    urls: ([trimmedPrimary] + cleanedExtraURLs).filter { !$0.isEmpty },
-                    additionalLogins: additionalLogins,
-                    totp: totp,
+                    primaryURL: primaryURL,
+                    extraURLs: extraURLs,
                     notes: notes,
                     customFields: cleanedFields,
                     favorite: favorite,
