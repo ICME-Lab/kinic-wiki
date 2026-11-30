@@ -215,9 +215,6 @@ describe("VaultDocuments password manager features", () => {
     fireEvent.change(screen.getByLabelText("Additional URLs (one per line)"), {
       target: { value: "https://gist.github.com" },
     });
-    fireEvent.change(screen.getByLabelText("Tags (comma-separated)"), {
-      target: { value: "work, dev" },
-    });
 
     fireEvent.click(screen.getByRole("button", { name: "Save document" }));
 
@@ -232,7 +229,6 @@ describe("VaultDocuments password manager features", () => {
       domains: ["github.com", "gist.github.com"],
       hasTotp: true,
       favorite: true,
-      tags: ["work", "dev"],
     });
   });
 
@@ -315,16 +311,4 @@ describe("VaultDocuments password manager features", () => {
     // Verify decrypted plaintext buffer was zeroed in finally!
     expect(decryptedBuffers[0].every((b) => b === 0)).toBe(true);
   });
-});
-
-it("shows the entropy of generated word choices in the passphrase preview", () => {
-  const { client } = makeClient();
-  render(<PasswordGeneratorPanel client={client} disabled={false} onUse={() => {}} />);
-  fireEvent.click(screen.getByRole("button", { name: "Generate password" }));
-  fireEvent.click(screen.getByRole("button", { name: "Passphrase" }));
-  fireEvent.change(screen.getByRole("slider"), { target: { value: "3" } });
-  fireEvent.click(screen.getByLabelText("Include number"));
-  expect(screen.getByTitle("Estimated 33 bits of entropy").textContent).toBe("Weak");
-  fireEvent.click(screen.getByLabelText("Capitalize"));
-  expect(screen.getByTitle("Estimated 33 bits of entropy").textContent).toBe("Weak");
 });

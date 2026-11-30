@@ -349,46 +349,6 @@ struct KinicVaultCoreTests {
         #expect(filled?.totpCode == nil)
     }
 
-    @Test("Generates passphrases and measures strength consistently with Web")
-    func passphraseGenerationAndStrength() throws {
-        let phrase = try VaultPasswordGenerator.generatePassphrase(
-            VaultPassphraseOptions(words: 5, separator: "-", capitalize: true, includeNumber: true)
-        )
-        let parts = phrase.split(separator: "-")
-        #expect(parts.count == 5)
-        let generatorStrength = VaultPasswordGenerator.estimatePassphraseStrength(
-            VaultPassphraseOptions(words: 5, separator: "-", capitalize: true, includeNumber: true)
-        )
-        let recognizedStrength = VaultPasswordGenerator.estimateStrength(phrase)
-        #expect(recognizedStrength.level == generatorStrength.level)
-        #expect(abs(recognizedStrength.entropyBits - generatorStrength.entropyBits) < 0.001)
-
-        // Short password is always weak regardless of character diversity.
-        #expect(VaultPasswordGenerator.estimateStrength("Ab1!x").level == .weak)
-        // Formatting choice (capitalization / separator) does not inflate passphrase entropy.
-        let lowerStrength = VaultPasswordGenerator.estimatePassphraseStrength(
-            VaultPassphraseOptions(words: 4, separator: "-", capitalize: false, includeNumber: false)
-        )
-        let capStrength = VaultPasswordGenerator.estimatePassphraseStrength(
-            VaultPassphraseOptions(words: 4, separator: ".", capitalize: true, includeNumber: false)
-        )
-        #expect(lowerStrength == capStrength)
-        #expect(lowerStrength.level == .fair) // 4 * 11 = 44 bits
-        // The default passphrase (5 words + number) is strong: 55 + log2(500) ≈ 64 bits.
-        #expect(VaultPasswordGenerator.estimatePassphraseStrength(VaultPassphraseOptions()).level == .strong)
-    }
-
-    @Test("Uses the same BIP-39 English wordlist as packages/vault-crypto")
-    func passphraseWordlistMatchesWeb() {
-        let words = VaultPassphraseWordlist.words
-        #expect(words.count == 2048)
-        #expect(Set(words).count == 2048)
-        let digest = SHA256.hash(data: Data(words.joined(separator: "\n").utf8))
-        let hex = digest.map { String(format: "%02x", $0) }.joined()
-        // Same digest is asserted in packages/vault-crypto/test/password-generator.test.ts.
-        #expect(hex == "187db04a869dd9bc7be80d21a86497d692c0db6abd3aa8cb6be5d618ff757fae")
-    }
-
     @Test("Formats TOTP codes cleanly for 6-digit and 8-digit displays")
     func formatsTotpCodes() {
         #expect(VaultTOTP.formatCode("123456") == "123 456")

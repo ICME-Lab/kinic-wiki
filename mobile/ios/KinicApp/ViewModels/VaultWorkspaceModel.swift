@@ -99,7 +99,6 @@ final class VaultWorkspaceModel {
 
     var searchQuery = ""
     var selectedCategory: VaultCategoryFilter = .all
-    var selectedTag: String?
 
     var canConnect: Bool { native != nil && authenticator != nil && cache != nil }
     var isSignedIn: Bool { isPreviewFixture ? principal != nil : (principal != nil && session != nil) }
@@ -110,17 +109,10 @@ final class VaultWorkspaceModel {
     var vaultCanisterId: String? { connection?.canisterId }
     var webOriginURL: URL? { connection?.webOrigin }
 
-    var availableTags: [String] {
-        Array(Set(items.flatMap(\.tags))).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
-    }
-
     var filteredItems: [VaultItemSummary] {
         items
             .filter { item in
                 guard selectedCategory.matches(item) else { return false }
-                if let selectedTag, !item.tags.contains(selectedTag) {
-                    return false
-                }
                 return item.matches(query: searchQuery)
             }
             .sorted { lhs, rhs in

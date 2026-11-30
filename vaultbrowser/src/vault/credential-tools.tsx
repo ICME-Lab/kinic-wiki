@@ -1,14 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, Copy, KeyRound, RefreshCw, ShieldCheck, Wand2 } from "lucide-react";
+import { Check, Copy, KeyRound, RefreshCw, Wand2 } from "lucide-react";
 import type { VaultClient } from "@kinic/vault-client";
 import {
-  DEFAULT_PASSPHRASE_OPTIONS,
   DEFAULT_PASSWORD_OPTIONS,
-  estimatePasswordStrength,
-  estimatePassphraseStrength,
-  generatePassphrase,
   generatePassword,
-  type PassphraseOptions,
   type PasswordOptions,
 } from "@kinic/vault-crypto/password";
 import {
@@ -78,30 +73,6 @@ export function CopyValueButton({
   );
 }
 
-const STRENGTH_LABELS: Record<
-  ReturnType<typeof estimatePasswordStrength>["level"],
-  string
-> = {
-  weak: "Weak",
-  fair: "Fair",
-  strong: "Strong",
-  "very-strong": "Very strong",
-};
-
-export function PasswordStrengthBadge({ password, strength }: { password: string; strength?: ReturnType<typeof estimatePasswordStrength> }) {
-  if (!password) return null;
-  const { level, entropyBits } = strength ?? estimatePasswordStrength(password);
-  return (
-    <span
-      className={`vault-strength vault-strength--${level}`}
-      title={`Estimated ${Math.round(entropyBits)} bits of entropy`}
-    >
-      <ShieldCheck size={12} aria-hidden />
-      {STRENGTH_LABELS[level]}
-    </span>
-  );
-}
-
 export function PasswordGeneratorPanel({
   client,
   disabled,
@@ -112,26 +83,14 @@ export function PasswordGeneratorPanel({
   onUse: (password: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<"random" | "passphrase">("random");
   const [passwordOpts, setPasswordOpts] = useState<PasswordOptions>(
     DEFAULT_PASSWORD_OPTIONS,
-  );
-  const [phraseOpts, setPhraseOpts] = useState<PassphraseOptions>(
-    DEFAULT_PASSPHRASE_OPTIONS,
   );
   const [preview, setPreview] = useState("");
 
   const regenerate = useCallback(
-    (
-      nextMode: "random" | "passphrase",
-      nextPasswordOpts: PasswordOptions,
-      nextPhraseOpts: PassphraseOptions,
-    ) => {
-      setPreview(
-        nextMode === "random"
-          ? generatePassword(nextPasswordOpts)
-          : generatePassphrase(nextPhraseOpts),
-      );
+    (nextPasswordOpts: PasswordOptions) => {
+      setPreview(generatePassword(nextPasswordOpts));
     },
     [],
   );
@@ -148,7 +107,7 @@ export function PasswordGeneratorPanel({
 
   const toggleOpen = () => {
     if (!open) {
-      regenerate(mode, passwordOpts, phraseOpts);
+      regenerate(passwordOpts);
     } else {
       setPreview("");
     }
@@ -172,123 +131,55 @@ export function PasswordGeneratorPanel({
       </VaultButton>
       {open ? (
         <section className="vault-generator" aria-label="Password generator">
-          <div className="vault-generator-modes">
-            <VaultButton
-              size="sm"
-              tone={mode === "random" ? "primary" : "ghost"}
-              onClick={() => {
-                setMode("random");
-                regenerate("random", passwordOpts, phraseOpts);
-              }}
-            >
-              Random
-            </VaultButton>
-            <VaultButton
-              size="sm"
-              tone={mode === "passphrase" ? "primary" : "ghost"}
-              onClick={() => {
-                setMode("passphrase");
-                regenerate("passphrase", passwordOpts, phraseOpts);
-              }}
-            >
-              Passphrase
-            </VaultButton>
-          </div>
           <div className="vault-generator-preview">
             <code className="vault-generator-code" data-vault-sensitive="true">
               {preview}
             </code>
-            <PasswordStrengthBadge password={preview} strength={mode === "passphrase" ? estimatePassphraseStrength(phraseOpts) : undefined} />
           </div>
-          {mode === "random" ? (
-            <div className="vault-generator-options">
-              <label className="vault-generator-range">
-                <span>Length: {passwordOpts.length}</span>
-                <input
-                  type="range"
-                  min={8}
-                  max={64}
-                  value={passwordOpts.length}
-                  onChange={(e) => {
-                    const next = { ...passwordOpts, length: Number(e.target.value) };
-                    setPasswordOpts(next);
-                    regenerate("random", next, phraseOpts);
-                  }}
-                />
-              </label>
-              <div className="vault-generator-checks">
-                {(
-                  [
-                    ["uppercase", "A-Z"],
-                    ["lowercase", "a-z"],
-                    ["digits", "0-9"],
-                    ["symbols", "!@#"],
-                    ["excludeAmbiguous", "No 0O1lI"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <label key={key} className="vault-generator-check">
-                    <input
-                      type="checkbox"
-                      checked={passwordOpts[key]}
-                      onChange={(e) => {
-                        const next = { ...passwordOpts, [key]: e.target.checked };
-                        setPasswordOpts(next);
-                        regenerate("random", next, phraseOpts);
-                      }}
-                    />
-                    <span>{label}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="vault-generator-options">
-              <label className="vault-generator-range">
-                <span>Words: {phraseOpts.words}</span>
-                <input
-                  type="range"
-                  min={3}
-                  max={8}
-                  value={phraseOpts.words}
-                  onChange={(e) => {
-                    const next = { ...phraseOpts, words: Number(e.target.value) };
-                    setPhraseOpts(next);
-                    regenerate("passphrase", passwordOpts, next);
-                  }}
-                />
-              </label>
-              <div className="vault-generator-checks">
-                <label className="vault-generator-check">
+          <div className="vault-generator-options">
+            <label className="vault-generator-range">
+              <span>Length: {passwordOpts.length}</span>
+              <input
+                type="range"
+                min={8}
+                max={64}
+                value={passwordOpts.length}
+                onChange={(e) => {
+                  const next = { ...passwordOpts, length: Number(e.target.value) };
+                  setPasswordOpts(next);
+                  regenerate(next);
+                }}
+              />
+            </label>
+            <div className="vault-generator-checks">
+              {(
+                [
+                  ["uppercase", "A-Z"],
+                  ["lowercase", "a-z"],
+                  ["digits", "0-9"],
+                  ["symbols", "!@#"],
+                  ["excludeAmbiguous", "No 0O1lI"],
+                ] as const
+              ).map(([key, label]) => (
+                <label key={key} className="vault-generator-check">
                   <input
                     type="checkbox"
-                    checked={phraseOpts.capitalize}
+                    checked={passwordOpts[key]}
                     onChange={(e) => {
-                      const next = { ...phraseOpts, capitalize: e.target.checked };
-                      setPhraseOpts(next);
-                      regenerate("passphrase", passwordOpts, next);
+                      const next = { ...passwordOpts, [key]: e.target.checked };
+                      setPasswordOpts(next);
+                      regenerate(next);
                     }}
                   />
-                  <span>Capitalize</span>
+                  <span>{label}</span>
                 </label>
-                <label className="vault-generator-check">
-                  <input
-                    type="checkbox"
-                    checked={phraseOpts.includeNumber}
-                    onChange={(e) => {
-                      const next = { ...phraseOpts, includeNumber: e.target.checked };
-                      setPhraseOpts(next);
-                      regenerate("passphrase", passwordOpts, next);
-                    }}
-                  />
-                  <span>Include number</span>
-                </label>
-              </div>
+              ))}
             </div>
-          )}
+          </div>
           <div className="vault-generator-actions">
             <VaultButton
               size="sm"
-              onClick={() => regenerate(mode, passwordOpts, phraseOpts)}
+              onClick={() => regenerate(passwordOpts)}
             >
               <RefreshCw size={14} aria-hidden />
               Regenerate

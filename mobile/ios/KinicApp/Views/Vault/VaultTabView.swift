@@ -250,10 +250,7 @@ struct VaultTabView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     autoFillStatusCard
                     categoryFilterBar
-                    if !model.availableTags.isEmpty {
-                        tagFilterBar
-                    }
-                    if !model.searchQuery.isEmpty || model.selectedCategory != .all || model.selectedTag != nil {
+                    if !model.searchQuery.isEmpty || model.selectedCategory != .all {
                         HStack {
                             Text("Filtered · \(model.filteredItems.count) shown")
                                 .font(.caption)
@@ -262,7 +259,6 @@ struct VaultTabView: View {
                             Button("Clear Filters") {
                                 model.searchQuery = ""
                                 model.selectedCategory = .all
-                                model.selectedTag = nil
                             }
                             .font(.caption.weight(.semibold))
                             .tint(KinicDesign.hotPink)
@@ -295,11 +291,10 @@ struct VaultTabView: View {
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(KinicDesign.actionPink)
-                        } else if !model.searchQuery.isEmpty || model.selectedCategory != .all || model.selectedTag != nil {
+                        } else if !model.searchQuery.isEmpty || model.selectedCategory != .all {
                             Button("Clear Filters") {
                                 model.searchQuery = ""
                                 model.selectedCategory = .all
-                                model.selectedTag = nil
                             }
                         }
                     }
@@ -393,7 +388,7 @@ struct VaultTabView: View {
         .searchable(
             text: $model.searchQuery,
             placement: .navigationBarDrawer(displayMode: .always),
-            prompt: "Search logins, domains, tags"
+            prompt: "Search logins, domains"
         )
         .refreshable {
             if model.isSignedIn {
@@ -531,31 +526,6 @@ struct VaultTabView: View {
                 }
             }
             .padding(.trailing, 12)
-        }
-    }
-
-    private var tagFilterBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(model.availableTags, id: \.self) { tag in
-                    let isSelected = model.selectedTag == tag
-                    Button {
-                        model.selectedTag = isSelected ? nil : tag
-                    } label: {
-                        Text("#\(tag)")
-                            .font(.caption.weight(.medium))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .foregroundStyle(isSelected ? KinicDesign.hotPink : .secondary)
-                            .background(
-                                isSelected ? KinicDesign.hotPink.opacity(0.14) : Color(uiColor: .secondarySystemGroupedBackground),
-                                in: Capsule()
-                            )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 4)
         }
     }
 

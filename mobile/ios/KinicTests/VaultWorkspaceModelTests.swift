@@ -132,9 +132,6 @@ struct VaultWorkspaceModelTests {
         #expect(model.filteredItems.map(\.title) == ["GitHub"])
 
         model.searchQuery = ""
-        model.selectedTag = "ops"
-        #expect(model.filteredItems.map(\.title) == ["SSH & Recovery Checklist"])
-        model.selectedTag = nil
 
         // Create a new login with custom fields and TOTP.
         let newID = try await model.saveCredential(
