@@ -167,4 +167,62 @@ struct VaultWorkspaceModelTests {
             _ = try model.decryptItem(objectId: newID)
         }
     }
+
+    @MainActor
+    @Test func editorAllowsSavingAndPreservesUnparseableTotp() async throws {
+        let model = VaultWorkspaceModel.preview()
+        let unparseableTotp = "not-a-valid-base32-or-otpauth!!!"
+        #expect(throws: Error.self) {
+            _ = try VaultTOTP.parse(unparseableTotp)
+        }
+
+        let itemID = try await model.saveCredential(
+            existing: nil,
+            title: "Legacy Service",
+            record: VaultCredentialRecord(
+                label: "Legacy Service",
+                username: "user@example.com",
+                password: "old-password",
+                url: "https://legacy.example.com",
+                urls: ["https://legacy.example.com"],
+                totp: unparseableTotp,
+                notes: "Existing notes",
+                customFields: [],
+                favorite: false,
+                tags: ["legacy"]
+            )
+        )
+
+        let existing = try #require(try model.decryptItem(objectId: itemID))
+        #expect(existing.credential?.totp == unparseableTotp)
+
+        // Editor save eligibility and validation hint must not be blocked by unparseable stored TOTP.
+        #expect(VaultItemEditorView.canSubmit(isUnlocked: model.isUnlocked, isSaving: false, title: existing.summary.title))
+        #expect(VaultItemEditorView.validationHint(title: existing.summary.title) == nil)
+
+        // Updating the password via the editor's record builder preserves the original TOTP untouched.
+        let updatedRecord = VaultItemEditorView.makeCredentialRecord(
+            mode: .edit(existing),
+            title: existing.summary.title,
+            username: existing.credential?.username ?? "",
+            password: "new-password-456!",
+            primaryURL: existing.credential?.url ?? "",
+            extraURLs: [],
+            notes: existing.credential?.notes ?? "",
+            customFields: existing.credential?.customFields ?? [],
+            favorite: existing.summary.favorite,
+            tags: existing.summary.tags
+        )
+        #expect(updatedRecord.password == "new-password-456!")
+        #expect(updatedRecord.totp == unparseableTotp)
+
+        let savedID = try await model.saveCredential(
+            existing: existing.summary,
+            title: existing.summary.title,
+            record: updatedRecord
+        )
+        let updated = try #require(try model.decryptItem(objectId: savedID))
+        #expect(updated.credential?.password == "new-password-456!")
+        #expect(updated.credential?.totp == unparseableTotp)
+    }
 }
