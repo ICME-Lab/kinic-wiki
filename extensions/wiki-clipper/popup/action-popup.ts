@@ -16,6 +16,7 @@ import { logoutInternetIdentity } from "../src/vault/auth-client.ts";
 import { isWebOriginFillable } from "../src/vault/form-detector.ts";
 import { RUNTIME_CONFIG } from "../src/vault/runtime-config.ts";
 import { resolveFillToastMessage, type FillActiveTabResult } from "./fill-feedback.ts";
+import { buildSavedUrls } from "./editor-urls.ts";
 import { AUTOFILL_ORIGINS } from "../src/vault/autofill-registration.ts";
 import {
   DEFAULT_EXTENSION_SETTINGS,
@@ -520,7 +521,7 @@ async function handleSaveEditor(): Promise<void> {
 
   try {
     const urlValue = el<HTMLInputElement>("ed-url").value.trim();
-    const extraUrls = editingItem?.urls.filter((u) => u !== urlValue) ?? [];
+    const urls = buildSavedUrls(urlValue, editingItem?.url, editingItem?.urls);
     const saved = await sendSw<VaultItemSummary>({
       type: "save-credential",
       input: {
@@ -529,7 +530,7 @@ async function handleSaveEditor(): Promise<void> {
         username: el<HTMLInputElement>("ed-username").value,
         password: el<HTMLInputElement>("ed-password").value,
         url: urlValue,
-        urls: urlValue ? [urlValue, ...extraUrls] : extraUrls,
+        urls,
         totp: editingItem?.totpSecret ?? "",
         notes: el<HTMLTextAreaElement>("ed-notes").value,
         customFields: editingItem?.customFields ?? [],
