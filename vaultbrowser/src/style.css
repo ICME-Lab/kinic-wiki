@@ -1342,29 +1342,38 @@ body {
     padding: 10px 10px 12px;
   }
   .vault-credential-login {
-    grid-template-columns: minmax(0, 1fr) 28px;
+    grid-template-columns: minmax(0, 1fr) auto;
     padding: 6px 0;
     border-bottom: 1px solid rgb(var(--line));
   }
   .vault-credential-login:not(:has(button.vault-credential-remove)) {
     grid-template-columns: minmax(0, 1fr);
   }
+  .vault-credential-login:not(:has(button.vault-credential-remove)) > .vault-credential-index,
   .vault-credential-login:not(:has(button.vault-credential-remove)) > .vault-credential-remove {
     display: none;
   }
   .vault-credential-index {
-    display: none;
+    grid-column: 1;
+    grid-row: 1;
+    line-height: 24px;
+    text-align: left;
+    font-weight: 550;
+  }
+  .vault-credential-index::before {
+    content: "Login ";
+  }
+  .vault-credential-remove {
+    grid-column: 2;
+    grid-row: 1;
+    width: 24px;
+    height: 24px;
+    margin-block-start: 0;
   }
   .vault-credential-login > .vault-input-with-action,
   .vault-credential-login > .vault-password,
   .vault-credential-url {
-    grid-column: 1;
-  }
-  .vault-credential-remove {
-    grid-column: 2;
-    grid-row: 1 / 4;
-    align-self: center;
-    margin-block-start: 0;
+    grid-column: 1 / -1;
   }
   .vault-credential-add {
     margin-left: 0;
