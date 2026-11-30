@@ -752,3 +752,371 @@ fn automatic_refill_operations_are_unique_per_request() {
         Err(Error::Unauthorized)
     );
 }
+
+mod pbt {
+    use super::*;
+    use proptest::prelude::*;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    #[derive(Debug, Clone)]
+    enum LinkOp {
+        Begin { owner: u8, op_id: u8, dt_s: u16 },
+        Consume { slot: u8, wiki: u8, dt_s: u16 },
+        Ack { slot: u8 },
+        Revoke { owner: u8 },
+        FinishRevoke { rev_idx: u8 },
+    }
+
+    fn link_op_strategy() -> impl Strategy<Value = LinkOp> {
+        prop_oneof![
+            (1u8..=3, 1u8..=6, 0u16..=400).prop_map(|(owner, op_id, dt_s)| LinkOp::Begin {
+                owner,
+                op_id,
+                dt_s,
+            }),
+            (0u8..8, 10u8..=13, 0u16..=400).prop_map(|(slot, wiki, dt_s)| LinkOp::Consume {
+                slot,
+                wiki,
+                dt_s,
+            }),
+            (0u8..8).prop_map(|slot| LinkOp::Ack { slot }),
+            (1u8..=3).prop_map(|owner| LinkOp::Revoke { owner }),
+            (0u8..6).prop_map(|rev_idx| LinkOp::FinishRevoke { rev_idx }),
+        ]
+    }
+
+    #[derive(Debug, Clone)]
+    enum CreditOp {
+        Prepare {
+            owner: u8,
+            op_id: u8,
+            amount: u64,
+            ttl_s: u16,
+            dt_s: u32,
+        },
+        Status {
+            slot: u8,
+            dt_s: u32,
+        },
+        Receive {
+            slot: u8,
+            dt_s: u32,
+            tamper_amount: bool,
+        },
+        Ack {
+            slot: u8,
+        },
+    }
+
+    fn credit_op_strategy() -> impl Strategy<Value = CreditOp> {
+        prop_oneof![
+            (
+                1u8..=3,
+                1u8..=10,
+                1u64..=400_000_000,
+                1u16..=300,
+                0u32..=50_000
+            )
+                .prop_map(|(owner, op_id, amount, ttl_s, dt_s)| CreditOp::Prepare {
+                    owner,
+                    op_id,
+                    amount,
+                    ttl_s,
+                    dt_s,
+                }),
+            (0u8..12, 0u32..=50_000).prop_map(|(slot, dt_s)| CreditOp::Status { slot, dt_s }),
+            (0u8..12, 0u32..=50_000, any::<bool>()).prop_map(|(slot, dt_s, tamper_amount)| {
+                CreditOp::Receive {
+                    slot,
+                    dt_s,
+                    tamper_amount,
+                }
+            }),
+            (0u8..12).prop_map(|slot| CreditOp::Ack { slot }),
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(48))]
+
+        #[test]
+        fn bridge_link_state_machine_enforces_binding_and_revocation_fence(
+            ops in prop::collection::vec(link_op_strategy(), 1..40),
+        ) {
+            crate::state::reset_for_test().unwrap();
+            setup();
+            let mut now_ns: u64 = 1_000_000_000;
+            let mut challenges: Vec<(Principal, LinkChallenge)> = Vec::new();
+            let mut bound_wiki: BTreeMap<Vec<u8>, Principal> = BTreeMap::new();
+            let mut revoked_through: BTreeMap<Principal, u64> = BTreeMap::new();
+            let mut revocations: Vec<BridgeRevocation> = Vec::new();
+            let mut max_gen: u64 = 0;
+
+            for op in ops {
+                match op {
+                    LinkOp::Begin { owner, op_id, dt_s } => {
+                        now_ns = now_ns.saturating_add(u64::from(dt_s) * 1_000_000_000);
+                        let owner_p = p(owner);
+                        let mut op_bytes = vec![0u8; 16];
+                        op_bytes[0] = owner;
+                        op_bytes[1] = op_id;
+                        if let Ok(ch) = begin_link(owner_p, op_bytes, now_ns) {
+                            let seen_before = challenges.iter().any(|(_, existing)| existing == &ch);
+                            if !seen_before {
+                                prop_assert!(ch.generation > max_gen);
+                                max_gen = ch.generation;
+                                challenges.push((owner_p, ch));
+                            }
+                        }
+                    }
+                    LinkOp::Consume { slot, wiki, dt_s } => {
+                        now_ns = now_ns.saturating_add(u64::from(dt_s) * 1_000_000_000);
+                        if challenges.is_empty() {
+                            continue;
+                        }
+                        let (owner_p, ch) = &challenges[usize::from(slot) % challenges.len()];
+                        let wiki_p = p(wiki);
+                        let fenced = revoked_through
+                            .get(owner_p)
+                            .is_some_and(|&g| ch.generation <= g);
+                        let res = consume_link(p(9), ch.challenge.clone(), wiki_p, now_ns);
+                        if fenced {
+                            prop_assert!(
+                                matches!(res, Err(Error::Conflict | Error::NotFound)),
+                                "fenced challenge must never be consumed: {res:?}"
+                            );
+                        } else if let Some(&prev_wiki) = bound_wiki.get(&ch.challenge) {
+                            if prev_wiki != wiki_p {
+                                prop_assert!(matches!(
+                                    res,
+                                    Err(Error::Conflict | Error::NotFound)
+                                ));
+                            } else {
+                                // An acknowledged & expired link may be GC'd by a later begin_link.
+                                prop_assert!(matches!(res, Ok(_) | Err(Error::NotFound)));
+                            }
+                        } else if let Ok(proof) = res {
+                            prop_assert_eq!(proof.wiki_owner, wiki_p);
+                            prop_assert_eq!(proof.challenge, ch.clone());
+                            bound_wiki.insert(ch.challenge.clone(), wiki_p);
+                        }
+                    }
+                    LinkOp::Ack { slot } => {
+                        if challenges.is_empty() {
+                            continue;
+                        }
+                        let (owner_p, ch) = &challenges[usize::from(slot) % challenges.len()];
+                        let Some(&wiki_p) = bound_wiki.get(&ch.challenge) else {
+                            continue;
+                        };
+                        let fenced = revoked_through
+                            .get(owner_p)
+                            .is_some_and(|&g| ch.generation <= g);
+                        let res = ack_link(
+                            p(9),
+                            LinkProof {
+                                challenge: ch.clone(),
+                                wiki_owner: wiki_p,
+                            },
+                        );
+                        if fenced {
+                            prop_assert!(
+                                matches!(res, Err(Error::Conflict | Error::NotFound)),
+                                "fenced challenge must never be acknowledged: {res:?}"
+                            );
+                        } else {
+                            // An acknowledged & expired link may be GC'd by a later begin_link.
+                            prop_assert!(matches!(res, Ok(()) | Err(Error::NotFound)));
+                        }
+                    }
+                    LinkOp::Revoke { owner } => {
+                        let owner_p = p(owner);
+                        let rev = revoke(owner_p).unwrap();
+                        prop_assert_eq!(rev.vault_owner, owner_p);
+                        prop_assert!(rev.through_generation >= max_gen);
+                        let entry = revoked_through.entry(owner_p).or_insert(0);
+                        prop_assert!(rev.through_generation >= *entry);
+                        *entry = rev.through_generation;
+                        revocations.push(rev);
+                    }
+                    LinkOp::FinishRevoke { rev_idx } => {
+                        if revocations.is_empty() {
+                            continue;
+                        }
+                        let rev = &revocations[usize::from(rev_idx) % revocations.len()];
+                        prop_assert_eq!(finish_revoke(rev), Ok(()));
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn bridge_credit_state_machine_enforces_exact_once_and_daily_limit(
+            ops in prop::collection::vec(credit_op_strategy(), 1..48),
+        ) {
+            crate::state::reset_for_test().unwrap();
+            setup();
+            let daily_limit: u128 = 1_000_000_000;
+            let mut now_ns: u64 = 1_000_000_000;
+            struct TerminalEntry {
+                status: CreditStatus,
+                expires_at_ns: u64,
+                acknowledged: bool,
+                accepted_day: u64,
+            }
+            let mut offers: Vec<CreditOffer> = Vec::new();
+            let mut terminal: BTreeMap<(Principal, Vec<u8>), TerminalEntry> = BTreeMap::new();
+            let mut credited_offers: BTreeSet<(Principal, Vec<u8>, u64, u64)> = BTreeSet::new();
+            let mut expected_balance: BTreeMap<Principal, u64> = BTreeMap::new();
+
+            for op in ops {
+                match op {
+                    CreditOp::Prepare {
+                        owner,
+                        op_id,
+                        amount,
+                        ttl_s,
+                        dt_s,
+                    } => {
+                        now_ns = now_ns.saturating_add(u64::from(dt_s) * 1_000_000_000);
+                        let owner_p = p(owner);
+                        let mut op_bytes = vec![0u8; 16];
+                        op_bytes[0] = owner;
+                        op_bytes[1] = op_id;
+                        let o = CreditOffer {
+                            operation: op_bytes.clone(),
+                            wiki_owner: p(20),
+                            vault_owner: owner_p,
+                            amount_cycles: amount,
+                            expires_at_ns: now_ns + u64::from(ttl_s) * 1_000_000_000,
+                            link_generation: 1,
+                        };
+                        let key = (owner_p, op_bytes);
+                        if let Ok(rcpt) = prepare(owner_p, p(9), o.clone(), now_ns) {
+                            if let Some(prev) = terminal.get(&key) {
+                                let gc_eligible = prev.acknowledged
+                                    && now_ns / 1_000_000_000 >= prev.expires_at_ns / 1_000_000_000
+                                    && (prev.status != CreditStatus::Accepted
+                                        || now_ns / DAY > prev.accepted_day);
+                                if !gc_eligible {
+                                    prop_assert_eq!(&rcpt.status, &prev.status);
+                                } else {
+                                    // Old acknowledged & expired receipt was legitimately GC'd.
+                                    terminal.remove(&key);
+                                }
+                            }
+                            if !offers.iter().any(|existing| existing == &o) {
+                                offers.push(o);
+                            }
+                        }
+                    }
+                    CreditOp::Status { slot, dt_s } => {
+                        now_ns = now_ns.saturating_add(u64::from(dt_s) * 1_000_000_000);
+                        if offers.is_empty() {
+                            continue;
+                        }
+                        let o = &offers[usize::from(slot) % offers.len()];
+                        if let Ok(rcpt) = status(p(9), o.clone(), now_ns) {
+                            let key = (o.vault_owner, o.operation.clone());
+                            if let Some(prev) = terminal.get(&key) {
+                                prop_assert_eq!(&rcpt.status, &prev.status);
+                            } else if rcpt.status != CreditStatus::Prepared {
+                                terminal.insert(
+                                    key,
+                                    TerminalEntry {
+                                        status: rcpt.status,
+                                        expires_at_ns: o.expires_at_ns,
+                                        acknowledged: false,
+                                        accepted_day: now_ns / DAY,
+                                    },
+                                );
+                            }
+                        }
+                    }
+                    CreditOp::Receive {
+                        slot,
+                        dt_s,
+                        tamper_amount,
+                    } => {
+                        now_ns = now_ns.saturating_add(u64::from(dt_s) * 1_000_000_000);
+                        if offers.is_empty() {
+                            continue;
+                        }
+                        let mut o = offers[usize::from(slot) % offers.len()].clone();
+                        let key = (o.vault_owner, o.operation.clone());
+                        if tamper_amount {
+                            o.amount_cycles = o.amount_cycles.saturating_add(1);
+                            let res = receive(p(9), o.clone(), now_ns, u128::from(o.amount_cycles), |_| {
+                                panic!("tampered offer must never accept cycles")
+                            });
+                            prop_assert!(matches!(res, Err(Error::Conflict | Error::NotFound)));
+                            continue;
+                        }
+                        let mut accepted_cycles = 0u128;
+                        if let Ok(rcpt) = receive(
+                            p(9),
+                            o.clone(),
+                            now_ns,
+                            u128::from(o.amount_cycles),
+                            |n| {
+                                accepted_cycles += n;
+                                n
+                            },
+                        ) {
+                            if accepted_cycles > 0 {
+                                prop_assert_eq!(accepted_cycles, u128::from(o.amount_cycles));
+                                prop_assert_eq!(&rcpt.status, &CreditStatus::Accepted);
+                                prop_assert!(
+                                    credited_offers.insert((
+                                        o.vault_owner,
+                                        o.operation.clone(),
+                                        o.amount_cycles,
+                                        o.expires_at_ns,
+                                    )),
+                                    "same offer must never accept cycles twice"
+                                );
+                                *expected_balance.entry(o.vault_owner).or_insert(0) +=
+                                    o.amount_cycles;
+                            }
+                            if let Some(prev) = terminal.get(&key) {
+                                prop_assert_eq!(&rcpt.status, &prev.status);
+                            } else if rcpt.status != CreditStatus::Prepared {
+                                terminal.insert(
+                                    key,
+                                    TerminalEntry {
+                                        status: rcpt.status,
+                                        expires_at_ns: o.expires_at_ns,
+                                        acknowledged: false,
+                                        accepted_day: now_ns / DAY,
+                                    },
+                                );
+                            }
+                        }
+                    }
+                    CreditOp::Ack { slot } => {
+                        if offers.is_empty() {
+                            continue;
+                        }
+                        let o = &offers[usize::from(slot) % offers.len()];
+                        if ack_credit(p(9), o.clone(), now_ns).is_ok() {
+                            let key = (o.vault_owner, o.operation.clone());
+                            if let Some(entry) = terminal.get_mut(&key) {
+                                entry.acknowledged = true;
+                            }
+                        }
+                    }
+                }
+
+                // Exact-once conservation check on every step.
+                for (owner_p, &exp_bal) in &expected_balance {
+                    let actual = crate::state::State.balance(&owner_p.to_text()).unwrap();
+                    prop_assert_eq!(actual, exp_bal);
+                }
+                // Daily limit invariant check on current day.
+                let day_total = transaction(|db| crate::payment_holds::bridge_day(db, now_ns / DAY))
+                    .unwrap();
+                prop_assert!(day_total <= daily_limit);
+            }
+        }
+    }
+}

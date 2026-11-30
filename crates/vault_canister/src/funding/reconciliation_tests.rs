@@ -614,3 +614,234 @@ fn global_scan_flight_limit_is_eight_and_releases_after_completion() {
     finish_scan(&active[0], Err(Error::KeyService), 3).unwrap();
     assert!(begin_scan(ninth.wallet, &ninth.request.operation, 4).is_ok());
 }
+
+mod pbt {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn non_matching_block(id: u64) -> Block {
+        Block {
+            id: id.into(),
+            block: Value::Map(vec![(
+                "tx".into(),
+                Value::Map(vec![("op".into(), Value::Text("mint".into()))]),
+            )]),
+        }
+    }
+
+    fn matching_block(id: u64, memo: &[u8]) -> Block {
+        Block {
+            id: id.into(),
+            block: Value::Map(vec![(
+                "tx".into(),
+                Value::Map(vec![
+                    ("op".into(), Value::Text("xfer".into())),
+                    ("from".into(), account(91)),
+                    ("to".into(), account(94)),
+                    ("spender".into(), account(95)),
+                    ("amt".into(), Value::Nat(100_000_000u64.into())),
+                    ("fee".into(), Value::Nat(10u64.into())),
+                    ("ts".into(), Value::Nat(0u64.into())),
+                    ("memo".into(), Value::Blob(memo.to_vec())),
+                ]),
+            )]),
+        }
+    }
+
+    #[derive(Debug, Clone)]
+    enum BatchKind {
+        /// Valid contiguous prefix of non-matching blocks, optionally ending with a match.
+        Contiguous {
+            count: u8,
+            extra_end: u8,
+            match_at: Option<u8>,
+            shuffle_reverse: bool,
+        },
+        /// Valid range but missing the very first block (`next`), creating a gap.
+        GapAtStart {
+            count: u8,
+            extra_end: u8,
+        },
+        /// Malformed: end < previous end, duplicate id, or out-of-range id.
+        MalformedRegressingEnd,
+        MalformedDuplicateId,
+        MalformedOutOfRangeId,
+        /// Network / ledger call error.
+        TransportError,
+    }
+
+    fn batch_strategy() -> impl Strategy<Value = BatchKind> {
+        prop_oneof![
+            (0u8..=8, 0u8..=8, prop::option::of(0u8..8), any::<bool>()).prop_map(
+                |(count, extra_end, match_at, shuffle_reverse)| BatchKind::Contiguous {
+                    count,
+                    extra_end,
+                    match_at,
+                    shuffle_reverse,
+                }
+            ),
+            (1u8..=5, 1u8..=5)
+                .prop_map(|(count, extra_end)| BatchKind::GapAtStart { count, extra_end }),
+            Just(BatchKind::MalformedRegressingEnd),
+            Just(BatchKind::MalformedDuplicateId),
+            Just(BatchKind::MalformedOutOfRangeId),
+            Just(BatchKind::TransportError),
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(48))]
+
+        #[test]
+        fn reconciliation_cursor_is_monotonic_and_credits_at_most_once(
+            start in 0u64..1_000,
+            steps in prop::collection::vec(batch_strategy(), 1..20),
+        ) {
+            crate::state::reset_for_test().unwrap();
+            let p = sent();
+            let memo = p.memo.clone();
+            let p = prepare_dispatch(&p, principal(95), start).unwrap();
+            complete_payment(&p, Outcome::Unknown).unwrap();
+
+            let mut now_ns: u64 = 1_000;
+            let mut prev_next = start;
+            let mut prev_end = start;
+            let mut paid_block: Option<u64> = None;
+
+            for step in steps {
+                now_ns += 1_000;
+                let begun = begin_scan(p.wallet, &p.request.operation, now_ns).unwrap();
+                if let Some(expected_block) = paid_block {
+                    prop_assert_eq!(begun.status, Status::Paid(expected_block));
+                    prop_assert_eq!(
+                        crate::state::State.balance(&principal(92).to_text()).unwrap(),
+                        100_000_000
+                    );
+                    continue;
+                }
+
+                let cur_scan = begun.reconciliation.as_ref().unwrap();
+                prop_assert_eq!(cur_scan.next, prev_next);
+                prop_assert_eq!(cur_scan.end, prev_end);
+
+                let mut expected_match_id = None;
+                let mut malformed = false;
+                let batch = match step {
+                    BatchKind::Contiguous {
+                        count,
+                        extra_end,
+                        match_at,
+                        shuffle_reverse,
+                    } => {
+                        let c = u64::from(count);
+                        let new_end = prev_end.max(prev_next + c + u64::from(extra_end));
+                        let mut blocks = Vec::new();
+                        for offset in 0..c {
+                            let id = prev_next + offset;
+                            if match_at.is_some_and(|m| u64::from(m) == offset) {
+                                expected_match_id = Some(id);
+                                blocks.push(matching_block(id, &memo));
+                            } else {
+                                blocks.push(non_matching_block(id));
+                            }
+                        }
+                        if shuffle_reverse {
+                            blocks.reverse();
+                        }
+                        Ok(ScanBatch {
+                            end: new_end,
+                            blocks,
+                        })
+                    }
+                    BatchKind::GapAtStart { count, extra_end } => {
+                        let c = u64::from(count);
+                        let new_end = prev_end.max(prev_next + 1 + c + u64::from(extra_end));
+                        let blocks = (1..=c)
+                            .map(|offset| matching_block(prev_next + offset, &memo))
+                            .collect();
+                        Ok(ScanBatch {
+                            end: new_end,
+                            blocks,
+                        })
+                    }
+                    BatchKind::MalformedRegressingEnd => {
+                        malformed = true;
+                        Ok(ScanBatch {
+                            end: prev_end.saturating_sub(1),
+                            blocks: vec![],
+                        })
+                    }
+                    BatchKind::MalformedDuplicateId => {
+                        malformed = true;
+                        let new_end = prev_end.max(prev_next + 2);
+                        Ok(ScanBatch {
+                            end: new_end,
+                            blocks: vec![
+                                matching_block(prev_next, &memo),
+                                matching_block(prev_next, &memo),
+                            ],
+                        })
+                    }
+                    BatchKind::MalformedOutOfRangeId => {
+                        malformed = true;
+                        let new_end = prev_end.max(prev_next + 2);
+                        Ok(ScanBatch {
+                            end: new_end,
+                            blocks: vec![matching_block(new_end + 5, &memo)],
+                        })
+                    }
+                    BatchKind::TransportError => {
+                        malformed = true;
+                        Err(Error::KeyService)
+                    }
+                };
+
+                now_ns += 1_000;
+                let prog = finish_scan(&begun, batch, now_ns).unwrap();
+                let after = prog.payment.reconciliation.as_ref().unwrap();
+
+                // Cursor monotonicity and bounds.
+                prop_assert!(after.next >= prev_next);
+                prop_assert!(after.end >= prev_end);
+                prop_assert!(after.next <= after.end);
+                prop_assert_eq!(after.lease_until, 0);
+
+                if malformed {
+                    prop_assert_eq!(after.next, prev_next);
+                    if prev_end > 0 || matches!(prog.payment.status, Status::Unknown) {
+                        prop_assert_eq!(prog.scanned, 0);
+                    }
+                    prop_assert!(!matches!(prog.payment.status, Status::Paid(_)));
+                } else if let Some(matched_id) = expected_match_id {
+                    prop_assert_eq!(prog.payment.status, Status::Paid(matched_id));
+                    prop_assert_eq!(after.next, matched_id + 1);
+                    prop_assert!(!prog.can_continue);
+                    paid_block = Some(matched_id);
+                } else {
+                    prop_assert!(!matches!(prog.payment.status, Status::Paid(_)));
+                }
+
+                // Exact-once beneficiary balance invariant.
+                let bal = crate::state::State.balance(&principal(92).to_text()).unwrap();
+                if paid_block.is_some() {
+                    prop_assert_eq!(bal, 100_000_000);
+                } else {
+                    prop_assert_eq!(bal, 0);
+                }
+
+                // Scan slot must be released after every finish_scan.
+                let occupied = transaction(|db| {
+                    Ok(scan_slots(db)?
+                        .into_iter()
+                        .filter(|(_, s)| s.is_some())
+                        .count())
+                })
+                .unwrap();
+                prop_assert_eq!(occupied, 0);
+
+                prev_next = after.next;
+                prev_end = after.end;
+            }
+        }
+    }
+}

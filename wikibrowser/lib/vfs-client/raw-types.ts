@@ -1,19 +1,33 @@
+import type {
+  RawChild as SharedRawChild,
+  RawDatabaseMember,
+  RawDatabaseMetadata,
+  RawDatabaseSummary,
+  RawNode,
+  RawNodeMutationError,
+  RawRecent,
+  RawWriteNodeItem,
+  RawWriteNodeRequest,
+  RawWriteNodeResult,
+  Variant
+} from "@kinic/vfs-client-core/candid-codecs";
 import { type RawSearchHit } from "@/lib/search-normalizer";
 import type {
   DatabaseStatus
 } from "@/lib/types";
 
-export type Variant = Record<string, null>;
-
-export type RawNode = {
-  path: string;
-  kind: Variant;
-  content: string;
-  created_at: bigint;
-  updated_at: bigint;
-  etag: string;
-  metadata_json: string;
-};
+export type {
+  RawDatabaseMember,
+  RawDatabaseMetadata,
+  RawDatabaseSummary,
+  RawNode,
+  RawNodeMutationError,
+  RawRecent,
+  RawWriteNodeItem,
+  RawWriteNodeRequest,
+  RawWriteNodeResult,
+  Variant
+} from "@kinic/vfs-client-core/candid-codecs";
 
 export type RawNodePublication = {
   public_id: string;
@@ -71,25 +85,6 @@ export type RawInitialFreeDatabaseGrantStatus = {
   grant_cycles: bigint;
   database_id: [] | [string];
   created_at_ms: [] | [bigint];
-};
-
-export type RawDatabaseSummary = {
-  status: Variant;
-  role: Variant;
-  logical_size_bytes: bigint;
-  database_id: string;
-  name: string;
-  metadata: [] | [RawDatabaseMetadata];
-  cycles_balance: [] | [bigint];
-  cycles_suspended_at_ms: [] | [bigint];
-  deleted_at_ms: [] | [bigint];
-};
-
-export type RawDatabaseMetadata = {
-  name: string;
-  description: string;
-  llm_summary: [] | [string];
-  tags_json: string;
 };
 
 export type RawDatabaseCycleEntry = {
@@ -299,47 +294,7 @@ export type RawUpdateDatabaseMetadataRequest = RawDatabaseMetadata & {
   database_id: string;
 };
 
-export type RawDatabaseMember = {
-  database_id: string;
-  principal: string;
-  role: Variant;
-  created_at_ms: bigint;
-};
-
-export type RawChild = {
-  path: string;
-  name: string;
-  kind: Variant;
-  updated_at: [] | [bigint];
-  etag: [] | [string];
-  size_bytes: [] | [bigint];
-  is_virtual: boolean;
-  has_children: boolean;
-  is_published: boolean;
-};
-
-export type RawRecent = {
-  path: string;
-  kind: Variant;
-  updated_at: bigint;
-  etag: string;
-};
-
-export type RawWriteNodeRequest = {
-  database_id: string;
-  path: string;
-  kind: Variant;
-  content: string;
-  metadata_json: string;
-  expected_etag: [] | [string];
-};
-
-export type RawWriteNodeResult = {
-  created: boolean;
-  node: RawRecent;
-};
-
-export type RawWriteNodeItem = Omit<RawWriteNodeRequest, "database_id">;
+export type RawChild = SharedRawChild & { is_published: boolean };
 
 export type RawWriteNodesRequest = {
   database_id: string;
@@ -456,13 +411,6 @@ export type RawSourceEvidenceRef = {
 export type RawSourceEvidence = {
   node_path: string;
   refs: RawSourceEvidenceRef[];
-};
-
-export type RawNodeMutationError = {
-  code: Variant;
-  message: string;
-  failed_index: [] | [number];
-  conflict_path: [] | [string];
 };
 
 export type RawQueryContext = {
