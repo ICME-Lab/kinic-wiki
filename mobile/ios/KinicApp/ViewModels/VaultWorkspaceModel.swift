@@ -119,6 +119,7 @@ final class VaultWorkspaceModel {
     private var storedEditorDraft: (context: VaultContext, draft: VaultItemEditorDraft)?
     @ObservationIgnored private var sealedEditorDraft: SealedEditorDraft?
     @ObservationIgnored private var backgroundedAt: ContinuousClock.Instant?
+    @ObservationIgnored private var isInBackground = false
 
     nonisolated static let backgroundLockGraceDuration: Duration = .seconds(5 * 60)
 
@@ -347,6 +348,7 @@ final class VaultWorkspaceModel {
     }
 
     func appDidBecomeActive(now: ContinuousClock.Instant = .now, isProtectedDataAvailable: Bool = true) {
+        isInBackground = false
         if !isProtectedDataAvailable {
             lock()
         } else if let backgroundedAt {
@@ -361,24 +363,20 @@ final class VaultWorkspaceModel {
     }
 
     func appDidEnterBackground(now: ContinuousClock.Instant = .now) {
-        guard !isAuthenticating, isUnlocked else { return }
+        isInBackground = true
         if backgroundedAt == nil {
             backgroundedAt = now
         }
     }
 
     func deviceWillLock() {
-        guard !isAuthenticating else { return }
         lock()
     }
 
     func deviceProtectedDataDidBecomeAvailable() {
-        guard !isAuthenticating else { return }
-        // If the device was locked while the app was suspended, protectedDataWillBecomeUnavailable
-        // may not have been delivered before suspension; lock on unlock detection to fail closed.
-        if backgroundedAt != nil {
-            lock()
-        }
+        // Always fail closed when protected data transitions from locked -> unlocked,
+        // even if `.active` already cleared `backgroundedAt` before this notification arrived.
+        lock()
     }
 
     func lock() {
@@ -767,7 +765,7 @@ final class VaultWorkspaceModel {
     }
 
     func showWorkspace(_ payload: VaultAutoFillSyncPayload, items: [VaultItemSummary], unlockTicket: Int?) {
-        guard unlockTicket == unlockRevision else { return }
+        guard unlockTicket == unlockRevision, !isInBackground else { return }
         if let storedEditorDraft, storedEditorDraft.context != payload.snapshot.context {
             self.storedEditorDraft = nil
         }

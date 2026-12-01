@@ -388,5 +388,28 @@ struct VaultWorkspaceModelTests {
         suspendedLockModel.appDidEnterBackground(now: t0)
         suspendedLockModel.deviceProtectedDataDidBecomeAvailable()
         #expect(!suspendedLockModel.isUnlocked)
+
+        // Even if `.active` arrives before `protectedDataDidBecomeAvailable` (clearing backgroundedAt),
+        // the late protected-data unlock notification still locks.
+        let reorderedNotificationModel = VaultWorkspaceModel.preview()
+        reorderedNotificationModel.appDidEnterBackground(now: t0)
+        reorderedNotificationModel.appDidBecomeActive(now: t0.advanced(by: .seconds(10)), isProtectedDataAvailable: true)
+        #expect(reorderedNotificationModel.isUnlocked)
+        reorderedNotificationModel.deviceProtectedDataDidBecomeAvailable()
+        #expect(!reorderedNotificationModel.isUnlocked)
+
+        // Returning active while protected data is unavailable fails closed immediately.
+        let unavailableDataModel = VaultWorkspaceModel.preview()
+        unavailableDataModel.appDidEnterBackground(now: t0)
+        unavailableDataModel.appDidBecomeActive(now: t0.advanced(by: .seconds(5)), isProtectedDataAvailable: false)
+        #expect(!unavailableDataModel.isUnlocked)
+
+        // Late sync completion while backgrounded must not unlock the workspace.
+        let backgroundSyncModel = VaultWorkspaceModel.preview()
+        backgroundSyncModel.lock()
+        let ticket = backgroundSyncModel.unlockRevision
+        backgroundSyncModel.appDidEnterBackground(now: t0)
+        backgroundSyncModel.showWorkspace(try emptyPersonalVault(), items: [], unlockTicket: ticket)
+        #expect(!backgroundSyncModel.isUnlocked)
     }
 }

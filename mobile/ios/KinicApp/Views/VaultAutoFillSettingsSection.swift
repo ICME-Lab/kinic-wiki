@@ -10,6 +10,7 @@ struct VaultAutoFillSettingsSection: View {
     @State private var showsVaultSignOutConfirmation = false
     @State private var pendingVaultSelection: Data?
     @State private var didCopyPrincipal = false
+    @State private var copyFeedbackCount = 0
     @State private var copyResetTask: Task<Void, Never>?
 
     private var autoFillTarget: Data? {
@@ -107,6 +108,7 @@ struct VaultAutoFillSettingsSection: View {
                                 ) {
                                     UIPasteboard.general.string = principal
                                     didCopyPrincipal = true
+                                    copyFeedbackCount += 1
                                     copyResetTask?.cancel()
                                     copyResetTask = Task {
                                         try? await Task.sleep(for: .seconds(1.5))
@@ -119,7 +121,7 @@ struct VaultAutoFillSettingsSection: View {
                                 .buttonStyle(.borderless)
                                 .frame(minWidth: 44, minHeight: 44)
                                 .tint(KinicDesign.hotPink)
-                                .sensoryFeedback(.success, trigger: didCopyPrincipal)
+                                .sensoryFeedback(.success, trigger: copyFeedbackCount)
                             }
                             Text(principal)
                                 .font(.caption.monospaced())
@@ -128,6 +130,14 @@ struct VaultAutoFillSettingsSection: View {
                         }
                     }
                     .font(.footnote)
+                    .onChange(of: model.principal) {
+                        copyResetTask?.cancel()
+                        didCopyPrincipal = false
+                    }
+                    .onDisappear {
+                        copyResetTask?.cancel()
+                        didCopyPrincipal = false
+                    }
                 }
 
                 if model.principal != nil || model.hasOfflineSnapshot {

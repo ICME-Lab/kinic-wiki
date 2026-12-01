@@ -275,6 +275,7 @@ private struct VaultItemEditorForm: View {
     @State private var visiblePasswordLoginIDs: Set<UUID> = []
     @State private var passwordGeneratorLoginID: UUID?
     @State private var pendingGeneratedPassword: (loginID: UUID, password: String)?
+    @State private var showsReplacePasswordConfirmation = false
     @State private var isSaving = false
     @State private var saveError: String?
     @State private var confirmsDiscard = false
@@ -365,27 +366,18 @@ private struct VaultItemEditorForm: View {
                 isPresented: Binding(
                     get: { passwordGeneratorLoginID != nil },
                     set: { if !$0 { passwordGeneratorLoginID = nil } }
-                )
+                ),
+                onDismiss: applyPendingGeneratedPassword
             ) {
                 VaultPasswordGeneratorSheet { generated in
-                    if let targetID = passwordGeneratorLoginID,
-                       let idx = draft.fields.logins.firstIndex(where: { $0.id == targetID }) {
-                        if draft.fields.logins[idx].password.isEmpty {
-                            draft.fields.logins[idx].password = generated
-                            visiblePasswordLoginIDs.insert(targetID)
-                        } else {
-                            pendingGeneratedPassword = (loginID: targetID, password: generated)
-                        }
+                    if let targetID = passwordGeneratorLoginID {
+                        pendingGeneratedPassword = (loginID: targetID, password: generated)
                     }
-                    passwordGeneratorLoginID = nil
                 }
             }
             .alert(
                 "Replace Password?",
-                isPresented: Binding(
-                    get: { pendingGeneratedPassword != nil },
-                    set: { if !$0 { pendingGeneratedPassword = nil } }
-                )
+                isPresented: $showsReplacePasswordConfirmation
             ) {
                 Button("Cancel", role: .cancel) { pendingGeneratedPassword = nil }
                 Button("Replace", role: .destructive) {
@@ -534,6 +526,21 @@ private struct VaultItemEditorForm: View {
         Section("Secure Note") {
             TextEditor(text: $draft.fields.notes)
                 .frame(minHeight: 220)
+        }
+    }
+
+    private func applyPendingGeneratedPassword() {
+        guard let pending = pendingGeneratedPassword else { return }
+        guard let idx = draft.fields.logins.firstIndex(where: { $0.id == pending.loginID }) else {
+            pendingGeneratedPassword = nil
+            return
+        }
+        if draft.fields.logins[idx].password.isEmpty {
+            draft.fields.logins[idx].password = pending.password
+            visiblePasswordLoginIDs.insert(pending.loginID)
+            pendingGeneratedPassword = nil
+        } else {
+            showsReplacePasswordConfirmation = true
         }
     }
 
