@@ -13,6 +13,7 @@ struct HomeView: View {
     @State private var homePath = NavigationPath()
     @State private var homeDatabaseId: String
     @State private var isShowingSettings = false
+    @State private var vaultLockBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
 
     init(model: AppModel, workItemModel: WorkItemModel? = nil) {
         self.model = model
@@ -101,6 +102,7 @@ struct HomeView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
+                endVaultLockBackgroundTask()
                 if !UIApplication.shared.isProtectedDataAvailable {
                     model.vaultAutoFill.deviceWillLock()
                 }
@@ -109,11 +111,15 @@ struct HomeView: View {
                 Task { await workItemModel.importQueuedCaptures() }
             } else if phase == .background {
                 model.vaultAutoFill.appDidEnterBackground()
+                if model.vaultAutoFill.isUnlocked {
+                    beginVaultLockBackgroundTask()
+                }
             }
             if phase != .inactive { model.assistantConversation.sceneChanged(active: phase == .active) }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
             model.vaultAutoFill.deviceWillLock()
+            endVaultLockBackgroundTask()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
             model.vaultAutoFill.deviceProtectedDataDidBecomeAvailable()
@@ -157,6 +163,22 @@ struct HomeView: View {
         }
         model.consumeWorkItemDetailRequest(request)
         homePath.append(request.itemId)
+    }
+
+    private func beginVaultLockBackgroundTask() {
+        endVaultLockBackgroundTask()
+        vaultLockBackgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "KinicVaultLockObserver") {
+            Task { @MainActor in
+                endVaultLockBackgroundTask()
+            }
+        }
+    }
+
+    private func endVaultLockBackgroundTask() {
+        guard vaultLockBackgroundTaskID != .invalid else { return }
+        let taskID = vaultLockBackgroundTaskID
+        vaultLockBackgroundTaskID = .invalid
+        UIApplication.shared.endBackgroundTask(taskID)
     }
 }
 

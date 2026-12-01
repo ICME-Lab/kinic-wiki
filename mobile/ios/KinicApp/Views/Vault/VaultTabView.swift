@@ -534,7 +534,7 @@ struct VaultTabView: View {
             if model.offlineAutoFillVault != model.selectedVault,
                let name = model.vaults.first(where: { $0.id == model.offlineAutoFillVault })?.name {
                 "Using \(name) · Updated \(syncedAt.formatted(.relative(presentation: .named)))"
-            } else if count == 0 && model.itemCount(for: .logins) > 0 {
+            } else if count == 0 && model.itemCount(for: .logins) > 0 && model.offlineAutoFillVault == model.selectedVault {
                 "Add a URL to a login for AutoFill · Updated \(syncedAt.formatted(.relative(presentation: .named)))"
             } else {
                 "Updated \(syncedAt.formatted(.relative(presentation: .named)))"

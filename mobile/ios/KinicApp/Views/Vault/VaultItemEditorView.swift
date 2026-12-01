@@ -518,7 +518,7 @@ private struct VaultItemEditorForm: View {
         } header: {
             Text("Notes")
         } footer: {
-            Text("Vault locks when your iPhone locks or after 5 minutes in the background. Unlock it to continue editing.")
+            Text("Vault locks automatically when you return after 5 minutes in the background. Unlock it to continue editing.")
         }
     }
 

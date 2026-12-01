@@ -409,7 +409,10 @@ struct VaultWorkspaceModelTests {
         backgroundSyncModel.lock()
         let ticket = backgroundSyncModel.unlockRevision
         backgroundSyncModel.appDidEnterBackground(now: t0)
-        backgroundSyncModel.showWorkspace(try emptyPersonalVault(), items: [], unlockTicket: ticket)
+        let didUnlockWhileBackgrounded = backgroundSyncModel.showWorkspace(
+            try emptyPersonalVault(), items: [], unlockTicket: ticket
+        )
+        #expect(!didUnlockWhileBackgrounded)
         #expect(!backgroundSyncModel.isUnlocked)
     }
 }

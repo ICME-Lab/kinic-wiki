@@ -560,7 +560,7 @@ final class VaultWorkspaceModel {
                 }
                 let payload = VaultAutoFillSyncPayload(snapshot: snapshot, rootKey: rootKey)
                 let loadedItems = try snapshot.listItems(rootKey: rootKey)
-                showWorkspace(payload, items: loadedItems, unlockTicket: unlockTicket)
+                guard showWorkspace(payload, items: loadedItems, unlockTicket: unlockTicket) else { return }
                 status = isSignedIn
                     ? "Vault unlocked."
                     : "Viewing offline Vault. Sign in to sync or edit items."
@@ -764,8 +764,9 @@ final class VaultWorkspaceModel {
         }
     }
 
-    func showWorkspace(_ payload: VaultAutoFillSyncPayload, items: [VaultItemSummary], unlockTicket: Int?) {
-        guard unlockTicket == unlockRevision, !isInBackground else { return }
+    @discardableResult
+    func showWorkspace(_ payload: VaultAutoFillSyncPayload, items: [VaultItemSummary], unlockTicket: Int?) -> Bool {
+        guard unlockTicket == unlockRevision, !isInBackground else { return false }
         if let storedEditorDraft, storedEditorDraft.context != payload.snapshot.context {
             self.storedEditorDraft = nil
         }
@@ -777,6 +778,7 @@ final class VaultWorkspaceModel {
         self.items = items
         isUnlocked = true
         restoreSealedEditorDraftIfPresent(payload: payload)
+        return true
     }
 
     private func restoreSealedEditorDraftIfPresent(payload: VaultAutoFillSyncPayload) {
