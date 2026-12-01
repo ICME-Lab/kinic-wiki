@@ -1,0 +1,204 @@
+{
+  "schema_version": 1,
+  "datasets": [
+    {
+      "slug": "llm-api-mcp-specs",
+      "track": "retention",
+      "name": "LLM API & MCP Spec Pack",
+      "description": "Up-to-date Model Context Protocol specifications, OpenAI/Anthropic/Gemini API breaking changes, rate limits, and tool-calling patterns.",
+      "domain": "llm-api",
+      "jurisdictions": ["global"],
+      "source": "github:modelcontextprotocol/specification",
+      "cadence": "weekly",
+      "plain_tags": ["MCP", "OpenAI", "Anthropic", "Gemini", "API", "Agents"],
+      "when_to_use": "Questions about MCP server/client protocol specs, tool schemas, LLM API rate limits, pricing, or breaking changes.",
+      "when_not_to_use": "Legal statutes, tax filing, or unrelated general conversation.",
+      "upstream_sources": [
+        {
+          "id": "mcp-spec",
+          "title": "Model Context Protocol Specification",
+          "url": "https://github.com/modelcontextprotocol/specification",
+          "license": "MIT"
+        },
+        {
+          "id": "anthropic-docs",
+          "title": "Anthropic API Release Notes",
+          "url": "https://docs.anthropic.com/",
+          "license": "Reference URL"
+        }
+      ],
+      "topics": [
+        {
+          "path": "mcp/transport",
+          "title": "MCP Streamable HTTP & Tool Contracts",
+          "deterministic_rules": [
+            "Streamable HTTP transport uses POST for JSON-RPC requests and optional SSE for streaming responses.",
+            "Tool definitions must expose valid JSON Schema inputSchema; outputSchema enables structuredContent validation."
+          ],
+          "edge_cases": [
+            "Client-specific limits on tool count, description length, and structuredContent support vary across hosts."
+          ]
+        }
+      ],
+      "skills": [
+        {
+          "slug": "audit-mcp-server",
+          "title": "Audit MCP Server Compatibility",
+          "goal": "Verify an MCP server's tool schemas, error handling, and transport compliance against the latest spec."
+        }
+      ]
+    },
+    {
+      "slug": "security-review-checklists",
+      "track": "retention",
+      "name": "Security Review & OWASP Pack",
+      "description": "Actionable web, API, and agent security checklists grounded in OWASP Top 10, ASVS, and common vulnerability patterns.",
+      "domain": "security",
+      "jurisdictions": ["global"],
+      "source": "github:OWASP/ASVS",
+      "cadence": "weekly",
+      "plain_tags": ["OWASP", "Security", "ASVS", "Auth", "SSRF", "CodeReview"],
+      "when_to_use": "Code reviews, threat modeling, authentication/OAuth checks, API hardening, or OWASP vulnerability verification.",
+      "when_not_to_use": "Tax regulations, privacy statute comparisons, or casual conversation.",
+      "upstream_sources": [
+        {
+          "id": "owasp-asvs",
+          "title": "OWASP Application Security Verification Standard (ASVS)",
+          "url": "https://github.com/OWASP/ASVS",
+          "license": "CC-BY-SA-4.0"
+        }
+      ],
+      "topics": [
+        {
+          "path": "api/auth",
+          "title": "API & OAuth Token Validation",
+          "deterministic_rules": [
+            "Validate JWT signature, issuer, audience, and expiration on every protected request.",
+            "Enforce constant-time comparison for secret tokens and reject unsigned or alg=none tokens."
+          ],
+          "edge_cases": [
+            "Multi-tenant RBAC and delegated OAuth scopes require verifying resource ownership beyond token validity."
+          ]
+        }
+      ],
+      "skills": [
+        {
+          "slug": "pr-security-review",
+          "title": "PR Security Review Checklist",
+          "goal": "Systematically check a pull request for auth bypasses, injection vectors, SSRF, and secret leakage."
+        }
+      ]
+    },
+    {
+      "slug": "global-privacy-law",
+      "track": "showcase",
+      "name": "Global Privacy & Data Law Pack",
+      "description": "Cross-border data protection rules for Japan APPI, EU GDPR, Singapore PDPA, and US state privacy frameworks, separating deterministic obligations from judicial discretion.",
+      "domain": "privacy",
+      "jurisdictions": ["jp", "eu", "sg", "us"],
+      "source": "github:cool-japan/legalis",
+      "cadence": "weekly",
+      "plain_tags": ["GDPR", "APPI", "PDPA", "Privacy", "個人情報保護法", "Compliance"],
+      "when_to_use": "Questions comparing privacy compliance, consent requirements, breach notification deadlines, or cross-border data transfers across JP, EU, SG, or US.",
+      "when_not_to_use": "Tax filing, invoice rules, or general programming tutorials.",
+      "upstream_sources": [
+        {
+          "id": "legalis-rs",
+          "title": "Legalis-RS Multi-Jurisdiction Statutory Models (Apache-2.0)",
+          "url": "https://github.com/cool-japan/legalis",
+          "license": "Apache-2.0"
+        },
+        {
+          "id": "eur-lex-gdpr",
+          "title": "Regulation (EU) 2016/679 (GDPR)",
+          "url": "https://eur-lex.europa.eu/eli/reg/2016/679/oj",
+          "license": "Official Statute"
+        },
+        {
+          "id": "egov-appi",
+          "title": "Japan Act on the Protection of Personal Information (e-Gov)",
+          "url": "https://laws.e-gov.go.jp/",
+          "license": "Official Statute"
+        }
+      ],
+      "topics": [
+        {
+          "path": "eu/gdpr-breach",
+          "title": "EU GDPR Breach Notification & Consent",
+          "deterministic_rules": [
+            "Article 33: Notify the competent supervisory authority without undue delay and, where feasible, not later than 72 hours after becoming aware of a personal data breach.",
+            "Article 7: Consent must be freely given, specific, informed, unambiguous, and as easy to withdraw as to give."
+          ],
+          "edge_cases": [
+            "Determining whether a breach is 'unlikely to result in a risk to the rights and freedoms of natural persons' requires case-by-case legal assessment (Judicial Discretion)."
+          ]
+        },
+        {
+          "path": "jp/appi-transfer",
+          "title": "Japan APPI Cross-Border Transfer & Reporting",
+          "deterministic_rules": [
+            "Cross-border transfers to third parties outside Japan generally require prior principal consent with destination country disclosures, an adequacy designation, or equivalent safeguards.",
+            "Mandatory reporting to the PPC (Personal Information Protection Commission) applies to qualifying data breaches (prompt initial report + confirmed report within 30 days, or 60 days for unauthorized access)."
+          ],
+          "edge_cases": [
+            "Assessing whether a foreign vendor qualifies as 'entrustment' versus 'third-party provision' depends on actual operational control and contract terms."
+          ]
+        }
+      ],
+      "skills": [
+        {
+          "slug": "cross-border-privacy-check",
+          "title": "Cross-Border Privacy Readiness Check",
+          "goal": "Given a product architecture and target regions (JP/EU/SG/US), identify deterministic compliance items and flag areas requiring legal counsel."
+        }
+      ]
+    },
+    {
+      "slug": "japan-freelance-tax",
+      "track": "showcase",
+      "name": "Japan Freelance & Tax Pack",
+      "description": "日本の確定申告・青色申告・インボイス制度・フリーランス新法の実務ルールと一次ソースを整理したデータセット。",
+      "domain": "tax-jp",
+      "jurisdictions": ["jp"],
+      "source": "official:nta.go.jp",
+      "cadence": "monthly",
+      "plain_tags": ["確定申告", "インボイス", "青色申告", "フリーランス", "消費税", "Tax"],
+      "when_to_use": "確定申告、青色申告特別控除、インボイス制度（適格請求書）、2割特例、フリーランス新法に関する質問。",
+      "when_not_to_use": "海外のプライバシー規制（GDPR等）や一般的なプログラミングの質問。",
+      "upstream_sources": [
+        {
+          "id": "nta-taxanswer",
+          "title": "国税庁 タックスアンサー（よくある税の質問）",
+          "url": "https://www.nta.go.jp/taxes/shiraberu/taxanswer/index2.htm",
+          "license": "Official Reference"
+        },
+        {
+          "id": "egov-freelance",
+          "title": "特定受託事業者に係る取引の適正化等に関する法律（フリーランス法）",
+          "url": "https://laws.e-gov.go.jp/",
+          "license": "Official Statute"
+        }
+      ],
+      "topics": [
+        {
+          "path": "jp/invoice-system",
+          "title": "インボイス制度（適格請求書等保存方式）",
+          "deterministic_rules": [
+            "適格請求書発行事業者の登録番号（T + 13桁）の記載、適用税率、税率ごとの消費税額等の記載が必須。",
+            "課税売上高1,000万円以下の免税事業者がインボイス登録した場合の経過措置（2割特例等）は適用期間・要件を年度ごとに一次ソースで確認する。"
+          ],
+          "edge_cases": [
+            "簡易課税制度と2割特例・本則課税のどれが有利かは業種（みなし仕入率）や設備投資予定により異なるため、最終判断は税理士または国税庁最新手引きで確認が必要。"
+          ]
+        }
+      ],
+      "skills": [
+        {
+          "slug": "freelance-tax-checklist",
+          "title": "個人事業主・フリーランス確定申告チェックリスト",
+          "goal": "取引形態・インボイス登録状況・青色申告要件をヒアリングし、確認すべき一次ソースと手続き漏れを洗い出す。"
+        }
+      ]
+    }
+  ]
+}

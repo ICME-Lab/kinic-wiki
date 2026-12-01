@@ -1,0 +1,101 @@
+# Kinic Wiki Knowledge Hub — Dataset & Auto-Routing Specification
+
+This document defines the dataset layout, routing metadata conventions, and MCP auto-routing contract for **Kinic Wiki Knowledge Hub**.
+
+All conventions are **100% backward-compatible** with the existing Kinic Wiki canister VFS schema (`DatabaseSummary`, `/Sources`, `/Knowledge`, `/Skills`, `/Memory`, `/Sessions`).
+
+---
+
+## 1. Goals
+
+1. **Zero-setup discovery & mounting**: Users connect a single MCP endpoint (`/hub/mcp`) and ask normal questions; the Hub automatically selects the right dataset(s) and cites primary sources.
+2. **Unified AI-readable structure**: Every dataset—whether mirrored from GitHub (e.g. `cool-japan/legalis`, OWASP, official API docs) or curated by a domain expert—uses the same VFS roots and metadata format.
+3. **Noise-free routing**: General chitchat or out-of-scope questions return `matched: false` instead of injecting irrelevant context.
+4. **Transparent provenance & freshness**: Every routed answer exposes the dataset name, domain, upstream source, last sync date, and cited `/Sources/...` nodes.
+
+---
+
+## 2. Standard Directory Layout (VFS)
+
+Every Knowledge Hub dataset database follows this layout:
+
+```text
+/Sources/
+  └── <upstream-slug>/       # Raw or normalized primary evidence (commits, official URLs, licenses)
+      └── ...
+
+/Knowledge/
+  ├── index.md               # Dataset overview, scope, update cadence, and entry links
+  └── <topic-or-jurisdiction>/
+      ├── overview.md        # Scope, applicability, and effective date
+      ├── rules.md           # Deterministic rules (thresholds, deadlines, API specs) with /Sources links
+      └── edge-cases.md      # Discretion / caveats / breaking changes / where human or legal review is required
+
+/Skills/
+  └── <workflow-slug>/
+      └── SKILL.md           # Step-by-step agent checklist or audit workflow grounded in /Knowledge
+```
+
+### Separation of Deterministic Rules vs. Discretion
+
+Inspired by `cool-japan/legalis` (*Deterministic Logic vs. Judicial Discretion*), high-stakes datasets (legal, tax, compliance, security) should explicitly separate:
+- **Deterministic facts/rules** (`rules.md`): verifiable thresholds, deadlines, required fields, API limits, exact clauses.
+- **Discretion / caveats** (`edge-cases.md`): areas requiring human judgment, jurisdiction-specific counsel, or runtime verification.
+
+---
+
+## 3. Routing Metadata Conventions (Backward-Compatible)
+
+Datasets advertise routing metadata through existing `DatabaseSummary` fields (`tagsJson`, `llmSummary`, `description`) so no canister schema migration is required for Phase 1.
+
+### 3.1 Structured Tags (`tagsJson`)
+
+`tagsJson` remains a JSON array of strings. Hub-aware routers parse the following optional `key:value` prefixes while preserving plain tags:
+
+| Prefix | Example | Purpose |
+| :--- | :--- | :--- |
+| `hub:dataset` | `"hub:dataset"` | Marks the database as a curated Knowledge Hub dataset |
+| `domain:<slug>` | `"domain:privacy"`, `"domain:llm-api"`, `"domain:security"` | Primary domain for filtering and routing |
+| `jurisdiction:<code>` | `"jurisdiction:jp"`, `"jurisdiction:eu"`, `"jurisdiction:global"` | Geographic or regulatory scope |
+| `source:<ref>` | `"source:github:cool-japan/legalis"` | Upstream repository or official source identifier |
+| `synced:<YYYY-MM-DD>` | `"synced:2026-12-01"` | Last successful upstream sync date (freshness badge) |
+| `cadence:<freq>` | `"cadence:weekly"`, `"cadence:daily"` | Expected refresh cadence |
+
+### 3.2 Routing Guidance (`llmSummary`)
+
+`llmSummary` may include explicit routing cues in plain text (or JSON):
+
+```text
+Summary: Cross-border data protection rules for JP APPI, EU GDPR, SG PDPA, and US state privacy laws.
+When to use: Questions comparing privacy compliance, consent, breach notification deadlines, or cross-border data transfers across JP, EU, SG, or US.
+When not to use: General coding help, casual conversation, or unrelated criminal/family law questions.
+```
+
+The Hub router parses `When to use:` and `When not to use:` (case-insensitive) to boost relevant datasets and penalize out-of-scope matches.
+
+---
+
+## 4. MCP Auto-Routing (`/hub/mcp` and `ask_hub`)
+
+To preserve the strict descriptor hash contract of existing `/mcp` endpoints (public 7-tool and private 16-tool surfaces), Hub auto-routing is exposed on `/hub/mcp` (or `createServer(env, { hubMode: true })`) via the `ask_hub` tool.
+
+### `ask_hub` Flow
+
+1. **Candidate retrieval**: Fetches databases visible to the caller (`listDatabases`), parses Hub metadata, applies optional `domain` / `preferred_database_ids` filters/boosts, and scores candidates using multilingual (ASCII + CJK) token matching plus `when_to_use` / `when_not_to_use` signals.
+2. **Noise guard**: If no candidate exceeds the minimum relevance threshold, returns `{ matched: false, reason: "no_relevant_dataset", datasets: [], results: [] }` without querying any canister nodes.
+3. **Optional Jev reranking**: When `MCP_SEARCH_RERANK_ENABLED="true"` and `TYPESAFE_API_KEY` is configured, candidates are reranked with `@kinic/jev-reranker` (with automatic fallback to deterministic lexical scoring on timeout/error).
+4. **Parallel context fetch**: Queries `queryContext` in parallel across the top `max_databases` (default `2`, max `3`) selected datasets, tolerating partial failures.
+5. **Provenance-rich response**: Returns each selected dataset's metadata (`database_id`, `name`, `domain`, `source`, `last_synced_at`, `url`, `routing_score`) alongside its retrieved `context` nodes and `/Sources` evidence.
+
+---
+
+## 5. Starter Dataset Portfolio (Phase 1)
+
+| Track | Dataset Slug | Domain | Primary Upstream / Reference |
+| :--- | :--- | :--- | :--- |
+| Retention 1 | `llm-api-mcp-specs` | `llm-api` | OpenAI / Anthropic / Google / MCP official docs & releases |
+| Retention 2 | `security-review-checklists` | `security` | OWASP Top 10 / ASVS / API Security checklists |
+| Showcase 1 | `global-privacy-law` | `privacy` | `cool-japan/legalis` (`jp`, `eu`, `sg`, `us`) + official statute URLs |
+| Showcase 2 | `japan-freelance-tax` | `tax-jp` | National Tax Agency (NTA) / e-Gov Freelance Act references |
+
+Datasets can be scaffolded, validated, and prepared for ingestion using `scripts/knowledge-hub/build-dataset.mjs`.

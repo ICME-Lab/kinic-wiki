@@ -1,4 +1,5 @@
 import apiGuidance from "@kinic/vfs-client-core/api-guidance" with { type: "json" };
+import { routeAndQueryHub, type AskHubInput } from "./hub-router.js";
 import { retrievalSearch } from "./retrieval-search.js";
 import { RetrievalSearchUnavailable } from "./vfs.js";
 // Where: workers/wiki-mcp/src/index.ts
@@ -283,6 +284,70 @@ const contextOutputSchema = z.object({
   search_hits: z.array(contextSearchHitOutputSchema)
 });
 
+const askHubInputSchema = {
+  question: z.string().min(1).max(2000),
+  domain: z.string().min(1).max(64).optional(),
+  preferred_database_ids: z.array(z.string().min(1)).max(20).optional(),
+  max_databases: z.number().int().min(1).max(3).optional(),
+  budget_tokens: z.number().int().min(1000).max(16000).optional(),
+  include_evidence: z.boolean().optional(),
+  depth: z.number().int().min(0).max(2).optional()
+};
+
+const hubDatasetSummaryOutputSchema = z.object({
+  database_id: z.string(),
+  name: z.string(),
+  domain: z.string().nullable(),
+  jurisdictions: z.array(z.string()),
+  source: z.string().nullable(),
+  last_synced_at: z.string().nullable(),
+  url: z.string(),
+  routing_score: z.number(),
+  routing_method: z.enum(["lexical", "jev_rerank"])
+});
+
+const askHubOutputSchema = z.object({
+  matched: z.boolean(),
+  reason: z.enum(["matched", "no_relevant_dataset", "no_visible_databases", "empty_question"]),
+  question: z.string(),
+  routing_method: z.enum(["lexical", "jev_rerank", "none"]),
+  selected_databases: z.array(hubDatasetSummaryOutputSchema),
+  results: z.array(
+    hubDatasetSummaryOutputSchema.extend({
+      context: z
+        .object({
+          task: z.string(),
+          namespace: z.string(),
+          truncated: z.boolean(),
+          nodes: z.array(
+            z.object({
+              path: z.string(),
+              kind: z.string(),
+              content: z.string(),
+              etag: z.string(),
+              updated_at: z.string()
+            })
+          ),
+          evidence: z.array(
+            z.object({
+              node_path: z.string(),
+              refs: z.array(
+                z.object({
+                  source_path: z.string(),
+                  link_text: z.string(),
+                  raw_href: z.string(),
+                  source_updated_at: z.string().nullable()
+                })
+              )
+            })
+          )
+        })
+        .nullable(),
+      error: z.string().nullable()
+    })
+  )
+});
+
 const nodeKindSchema = z.enum(["file", "source", "folder"]);
 const writeNodeInputSchema = {
   database_id: z.string().min(1),
@@ -469,7 +534,8 @@ export async function handleMcpRequest(
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }
       }));
     }
-    if (url.pathname !== "/mcp" || (request.method !== "POST" && request.method !== "GET")) {
+    const isHubEndpoint = url.pathname === "/hub/mcp";
+    if ((url.pathname !== "/mcp" && !isHubEndpoint) || (request.method !== "POST" && request.method !== "GET")) {
       return withCors(Response.json({ error: "not found" }, { status: 404 }));
     }
     if (request.method === "GET") {
@@ -510,7 +576,12 @@ export async function handleMcpRequest(
         }
       };
     }
-    const server = createServer(requestEnv, { accessPolicy, writesAvailable, includeConnectionProfile });
+    const server = createServer(requestEnv, {
+      accessPolicy,
+      writesAvailable,
+      includeConnectionProfile,
+      hubMode: isHubEndpoint
+    });
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     await server.connect(transport);
     return withCors(await transport.handleRequest(request, { parsedBody }));
@@ -541,7 +612,12 @@ function openAiAppsChallengeResponse(env: RuntimeEnv) {
 
 export function createServer(
   env: RuntimeEnv,
-  options: { accessPolicy?: McpAccessPolicy; writesAvailable?: boolean; includeConnectionProfile?: boolean } = {}
+  options: {
+    accessPolicy?: McpAccessPolicy;
+    writesAvailable?: boolean;
+    includeConnectionProfile?: boolean;
+    hubMode?: boolean;
+  } = {}
 ): McpServer {
   const accessPolicy = options.accessPolicy ?? "public";
   const writesAvailable = options.writesAvailable ?? false;
@@ -666,6 +742,21 @@ export function createServer(
         })
     )
   );
+
+  if (options.hubMode) {
+    server.registerTool(
+      "ask_hub",
+      {
+        description:
+          "Automatically select the most relevant Kinic Wiki Knowledge Hub dataset(s) for a user question and return grounded context with dataset provenance and source evidence. Returns matched=false when no dataset is relevant.",
+        inputSchema: askHubInputSchema,
+        outputSchema: askHubOutputSchema,
+        annotations: TOOL_ANNOTATIONS,
+        _meta: readToolMeta
+      },
+      async (input: AskHubInput) => toToolResult(await routeAndQueryHub(env, input))
+    );
+  }
 
   if (writesAvailable) {
     registerMutationTools(server, env, writeToolMeta);
