@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as CyclesRouteImport } from './routes/cycles'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as DocsRouteImport } from './routes/docs'
+import { Route as ExploreRouteImport } from './routes/explore'
 import { Route as FaviconDoticoRouteImport } from './routes/favicon[.]ico'
 import { Route as IosRouteImport } from './routes/ios'
 import { Route as IosAuthCallbackRouteImport } from './routes/ios-auth-callback'
@@ -70,6 +71,11 @@ const DashboardRoute = DashboardRouteImport.update({
 const DocsRoute = DocsRouteImport.update({
   id: '/docs',
   path: '/docs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExploreRoute = ExploreRouteImport.update({
+  id: '/explore',
+  path: '/explore',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FaviconDoticoRoute = FaviconDoticoRouteImport.update({
@@ -274,6 +280,7 @@ export interface FileRoutesByFullPath {
   '/cycles': typeof CyclesRoute
   '/dashboard': typeof DashboardRouteWithChildren
   '/docs': typeof DocsRouteWithChildren
+  '/explore': typeof ExploreRoute
   '/favicon.ico': typeof FaviconDoticoRoute
   '/ios': typeof IosRoute
   '/ios-auth-callback': typeof IosAuthCallbackRoute
@@ -316,6 +323,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/cycles': typeof CyclesRoute
+  '/explore': typeof ExploreRoute
   '/favicon.ico': typeof FaviconDoticoRoute
   '/ios': typeof IosRoute
   '/ios-auth-callback': typeof IosAuthCallbackRoute
@@ -358,6 +366,7 @@ export interface FileRoutesById {
   '/cycles': typeof CyclesRoute
   '/dashboard': typeof DashboardRouteWithChildren
   '/docs': typeof DocsRouteWithChildren
+  '/explore': typeof ExploreRoute
   '/favicon.ico': typeof FaviconDoticoRoute
   '/ios': typeof IosRoute
   '/ios-auth-callback': typeof IosAuthCallbackRoute
@@ -404,6 +413,7 @@ export interface FileRouteTypes {
     | '/cycles'
     | '/dashboard'
     | '/docs'
+    | '/explore'
     | '/favicon.ico'
     | '/ios'
     | '/ios-auth-callback'
@@ -446,6 +456,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/cycles'
+    | '/explore'
     | '/favicon.ico'
     | '/ios'
     | '/ios-auth-callback'
@@ -487,6 +498,7 @@ export interface FileRouteTypes {
     | '/cycles'
     | '/dashboard'
     | '/docs'
+    | '/explore'
     | '/favicon.ico'
     | '/ios'
     | '/ios-auth-callback'
@@ -532,6 +544,7 @@ export interface RootRouteChildren {
   CyclesRoute: typeof CyclesRoute
   DashboardRoute: typeof DashboardRouteWithChildren
   DocsRoute: typeof DocsRouteWithChildren
+  ExploreRoute: typeof ExploreRoute
   FaviconDoticoRoute: typeof FaviconDoticoRoute
   IosRoute: typeof IosRoute
   IosAuthCallbackRoute: typeof IosAuthCallbackRoute
@@ -583,6 +596,13 @@ declare module '@tanstack/react-router' {
       path: '/docs'
       fullPath: '/docs'
       preLoaderRoute: typeof DocsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/explore': {
+      id: '/explore'
+      path: '/explore'
+      fullPath: '/explore'
+      preLoaderRoute: typeof ExploreRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/favicon.ico': {
@@ -941,6 +961,7 @@ const rootRouteChildren: RootRouteChildren = {
   CyclesRoute: CyclesRoute,
   DashboardRoute: DashboardRouteWithChildren,
   DocsRoute: DocsRouteWithChildren,
+  ExploreRoute: ExploreRoute,
   FaviconDoticoRoute: FaviconDoticoRoute,
   IosRoute: IosRoute,
   IosAuthCallbackRoute: IosAuthCallbackRoute,
