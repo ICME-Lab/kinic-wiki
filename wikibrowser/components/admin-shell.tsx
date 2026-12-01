@@ -8,7 +8,7 @@ import { AppLink as Link } from "@/components/app-link";
 import { useAppPathname } from "@/lib/app-router";
 import { type ReactNode, useState } from "react";
 import * as Collapsible from "@radix-ui/react-collapsible";
-import { BookOpen, ChevronDown, FileText, LayoutDashboard, LockKeyhole, PanelLeft, PowerOff, Store, type LucideIcon, UserRound, Wallet } from "lucide-react";
+import { BookOpen, ChevronDown, Compass, FileText, LayoutDashboard, LockKeyhole, PanelLeft, PowerOff, Store, type LucideIcon, UserRound, Wallet } from "lucide-react";
 import { useAppSession } from "@/app/app-session-provider";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
@@ -26,6 +26,7 @@ type AdminNavItem = AdminNavChild & {
 const vaultURL = import.meta.env.VITE_PRIVATE_VAULT_URL?.trim();
 const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/explore", label: "Explore Hub", icon: Compass },
   ...(vaultURL ? [{ href: vaultURL, label: "Private Vault", icon: LockKeyhole, external: true }] : []),
   { href: "/marketplace", label: "Marketplace", icon: Store },
   { href: "/cycles", label: "Cycles", icon: Wallet },

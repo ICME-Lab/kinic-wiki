@@ -4,9 +4,9 @@
 
 import { JevError, rerankWithJev } from "@kinic/jev-reranker";
 import { parseHubDatasetMetadata, parseTagsJson, type HubDatasetMetadata } from "@kinic/vfs-client-core/hub-metadata";
-import { listDatabases, queryContext, type DatabaseSummary, type QueryContext, type RuntimeEnv } from "./vfs.js";
+import { listDatabases, listMarketListings, queryContext, type DatabaseSummary, type MarketListingSummary, type QueryContext, type RuntimeEnv } from "./vfs.js";
 
-export { parseTagsJson, type HubDatasetMetadata };
+export { parseTagsJson, type HubDatasetMetadata, type MarketListingSummary };
 
 export type ScoredHubCandidate = {
   database: DatabaseSummary;
@@ -50,16 +50,6 @@ export type HubRoutedResultItem = HubRoutedDatasetSummary & {
     }>;
   } | null;
   error: string | null;
-};
-
-export type MarketListingSummary = {
-  listingId: string;
-  databaseId: string;
-  priceE8s: string;
-  name: string;
-  description: string;
-  llmSummary: string | null;
-  tagsJson: string;
 };
 
 export type HubPurchasableListing = {
@@ -267,7 +257,7 @@ export async function routeAndQueryHub(
 
   const [databases, marketListings] = await Promise.all([
     (deps.listDatabases ?? listDatabases)(env),
-    deps.listMarketListings ? deps.listMarketListings(env).catch(() => []) : Promise.resolve([])
+    (deps.listMarketListings ?? listMarketListings)(env).catch(() => [])
   ]);
 
   const publicOrigin = (env.KINIC_WIKI_PUBLIC_ORIGIN ?? "https://wiki.kinic.xyz").replace(/\/+$/u, "");

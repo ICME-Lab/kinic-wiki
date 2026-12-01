@@ -17,6 +17,7 @@ const idl = readFileSync(new URL("../src/vfs.ts", import.meta.url), "utf8")
 const didTypeAliases = {
   ...sharedAliases,
   ResultNodes: "Result_35",
+  ResultMarketListingPage: "Result_41",
   ResultMutationBatch: "Result_48"
 };
 
@@ -73,7 +74,12 @@ const expectedTypes = {
     "ResultWriteNodes",
     "ResultDeleteNode",
     "ResultMkdirNode",
-    "ResultMoveNode"
+    "ResultMoveNode",
+    "MarketListingStatus",
+    "MarketListing",
+    "MarketListingView",
+    "MarketListingPage",
+    "ResultMarketListingPage"
   ]),
   NodeEntry: {
     kind: "record",

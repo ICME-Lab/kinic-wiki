@@ -70,6 +70,16 @@ export type DatabaseSummary = {
   status: string;
 };
 
+export type MarketListingSummary = {
+  listingId: string;
+  databaseId: string;
+  priceE8s: string;
+  name: string;
+  description: string;
+  llmSummary: string | null;
+  tagsJson: string;
+};
+
 export type SearchPreviewMode = "light" | "content-start" | "none";
 
 export type SearchHit = {
@@ -414,11 +424,27 @@ type RawQueryContext = {
   namespace: string;
 };
 
+type RawMarketListingView = {
+  listing: {
+    listing_id: string;
+    database_id: string;
+    price_e8s: bigint;
+    status: Variant;
+  };
+  database_metadata: RawDatabaseMetadata;
+};
+
+type RawMarketListingPage = {
+  listings: RawMarketListingView[];
+  next_cursor: [] | [string];
+};
+
 type VfsActor = {
   search_nodes_for_retrieval: (request: {
     database_id: string; query_text: string; intent: string; prefix: [] | [string]; top_k: number;
   }) => Promise<Result<Array<{ hit: RawSearchHit; rerank_excerpt: string }>>>;
   list_databases: () => Promise<Result<RawDatabaseSummary[]>>;
+  market_list_listings: (cursor: [] | [string], limit: number) => Promise<Result<RawMarketListingPage>>;
   list_nodes: (request: { database_id: string; prefix: string; recursive: boolean; limit: number }) => Promise<Result<RawNodeEntry[]>>;
   search_nodes: (request: {
     database_id: string;
@@ -638,6 +664,23 @@ export async function memoryManifest(env: RuntimeEnv, databaseId: string): Promi
       env
     )
   );
+}
+
+export async function listMarketListings(env: RuntimeEnv, limit = 50): Promise<MarketListingSummary[]> {
+  const actor = await createVfsActor(env);
+  const page = unwrap(
+    await callVfs(env, "market_list_listings", () => actor.market_list_listings([], limit)),
+    env
+  );
+  return page.listings.map(({ listing, database_metadata }) => ({
+    listingId: listing.listing_id,
+    databaseId: listing.database_id,
+    priceE8s: listing.price_e8s.toString(),
+    name: database_metadata.name,
+    description: database_metadata.description,
+    llmSummary: database_metadata.llm_summary[0] ?? null,
+    tagsJson: database_metadata.tags_json
+  }));
 }
 
 export async function sourceEvidence(env: RuntimeEnv, databaseId: string, nodePath: string): Promise<SourceEvidence> {
@@ -1352,8 +1395,26 @@ const idlFactory: ActorInterfaceFactory = ({ IDL: idl }) => {
   const ResultMemoryManifest = idl.Variant({ Ok: MemoryManifest, Err: idl.Text });
   const ResultQueryContext = idl.Variant({ Ok: QueryContext, Err: idl.Text });
   const ResultSourceEvidence = idl.Variant({ Ok: SourceEvidence, Err: idl.Text });
+  const MarketListingStatus = idl.Variant({ Paused: idl.Null, Active: idl.Null });
+  const MarketListing = idl.Record({
+    status: MarketListingStatus,
+    report_count: idl.Nat64,
+    updated_at_ms: idl.Int64,
+    created_at_ms: idl.Int64,
+    seller_principal: idl.Text,
+    payout_principal: idl.Text,
+    purchase_count: idl.Nat64,
+    database_id: idl.Text,
+    listing_id: idl.Text,
+    revision: idl.Nat64,
+    price_e8s: idl.Nat64
+  });
+  const MarketListingView = idl.Record({ listing: MarketListing, database_metadata: DatabaseMetadata });
+  const MarketListingPage = idl.Record({ listings: idl.Vec(MarketListingView), next_cursor: idl.Opt(idl.Text) });
+  const ResultMarketListingPage = idl.Variant({ Ok: MarketListingPage, Err: idl.Text });
   return idl.Service({
     list_databases: idl.Func([], [ResultDatabases], ["query"]),
+    market_list_listings: idl.Func([idl.Opt(idl.Text), idl.Nat32], [ResultMarketListingPage], ["query"]),
     list_nodes: idl.Func([ListNodesRequest], [ResultNodes], ["query"]),
     search_nodes_for_retrieval: idl.Func([SearchNodesForRetrievalRequest], [ResultRetrievalSearch], ["query"]),
     search_nodes: idl.Func([SearchNodesRequest], [ResultSearch], ["query"]),
