@@ -21,7 +21,8 @@ impl Grant {
     /// Check the operation as well as its connection before accessing credentials.
     /// Positional database arguments must not widen a saved connection grant.
     pub fn check_command(&self, command: &crate::cli::Command) -> Result<()> {
-        use crate::cli::{Command, DatabaseCommand};
+        use crate::cli::{Command, DatabaseCommand, IdentityCommand};
+        use vfs_cli::cli::CyclesCommand;
         match command {
             Command::Database { command } => match command {
                 DatabaseCommand::Metadata { database_id, .. }
@@ -60,15 +61,25 @@ impl Grant {
                 | DatabaseCommand::Current { .. }
                 | DatabaseCommand::Unlink => {}
             },
-            // Read-only account/public inspection commands do not mutate or cross into another private DB.
-            Command::Market { .. } | Command::Cycles { .. } | Command::ReadPublicNode { .. } => {}
+            Command::Market { .. } => {
+                anyhow::bail!(
+                    "scoped identity grant cannot authorize this command; use a separately authorized administration workspace"
+                );
+            }
+            // Read-only canister/public inspection commands (exhaustively matched so future mutating variants require a policy decision).
+            Command::Cycles { command } => match command {
+                CyclesCommand::Config { .. } => {}
+            },
+            Command::Identity { command } => match command {
+                IdentityCommand::Show { .. } => {}
+            },
+            Command::ReadPublicNode { .. } => {}
             // These commands use the checked connection's database (or are local).
             // Keep this exhaustive so new command families require a scope decision.
             Command::Agent { .. }
             | Command::Learn { .. }
             | Command::Eval { .. }
             | Command::Dsh { .. }
-            | Command::Identity { .. }
             | Command::Skill { .. }
             | Command::Hermes { .. }
             | Command::Codex { .. }
@@ -126,26 +137,20 @@ impl Grant {
         let actual_host = connection.replica_host.trim_end_matches('/');
         ensure!(
             expected_host == actual_host,
-            "scoped identity grant destination mismatch: replica_host `{actual_host}` does not match authorized `{expected_host}`; review agent setup --authorize-keyring"
+            "scoped identity grant destination mismatch: replica_host does not match authorized grant; review agent setup --authorize-keyring"
         );
         ensure!(
             self.canister_id == connection.canister_id,
-            "scoped identity grant destination mismatch: canister_id `{}` does not match authorized `{}`; review agent setup --authorize-keyring",
-            connection.canister_id,
-            self.canister_id
+            "scoped identity grant destination mismatch: canister_id does not match authorized grant; review agent setup --authorize-keyring"
         );
         match connection.database_id.as_deref() {
             Some(actual_db) => ensure!(
                 self.database_id == actual_db,
-                "scoped identity grant destination mismatch: database_id `{actual_db}` does not match authorized `{}`; review agent setup --authorize-keyring",
-                self.database_id
+                "scoped identity grant destination mismatch: database_id does not match authorized grant; review agent setup --authorize-keyring"
             ),
             None => ensure!(
                 command.is_some_and(allows_unspecified_database),
-                "scoped identity grant destination mismatch: no database_id selected (authorized database: `{}`); pass --database-id {}, run `kinic-vfs-cli database link {}`, or review agent setup --authorize-keyring",
-                self.database_id,
-                self.database_id,
-                self.database_id
+                "scoped identity grant destination mismatch: no database_id selected; pass --database-id <authorized-db>, run `kinic-vfs-cli database link <authorized-db>`, or review agent setup --authorize-keyring"
             ),
         }
         Ok(())
@@ -201,19 +206,25 @@ fn read_grant(path: &Path) -> Result<Grant> {
         .map_err(|_| anyhow::anyhow!("invalid scoped identity grant"))
 }
 pub fn allows_unspecified_database(command: &crate::cli::Command) -> bool {
-    use crate::cli::{Command, DatabaseCommand};
-    matches!(
-        command,
-        Command::Identity { .. }
-            | Command::Database {
-                command: DatabaseCommand::List { .. }
-                    | DatabaseCommand::Current { .. }
-                    | DatabaseCommand::Unlink
-            }
-            | Command::Market { .. }
-            | Command::Cycles { .. }
-            | Command::ReadPublicNode { .. }
-    )
+    use crate::cli::{Command, DatabaseCommand, IdentityCommand};
+    use vfs_cli::cli::CyclesCommand;
+    match command {
+        Command::Identity { command } => match command {
+            IdentityCommand::Show { .. } => true,
+        },
+        Command::Database { command } => matches!(
+            command,
+            DatabaseCommand::List { .. }
+                | DatabaseCommand::Current { .. }
+                | DatabaseCommand::Unlink
+                | DatabaseCommand::Link { .. }
+        ),
+        Command::Cycles { command } => match command {
+            CyclesCommand::Config { .. } => true,
+        },
+        Command::ReadPublicNode { .. } => true,
+        _ => false,
+    }
 }
 
 pub fn lookup(home: &Path, root: &Path, connection: &ResolvedConnection) -> Result<Option<Grant>> {
@@ -320,13 +331,11 @@ mod tests {
         let base = connection();
         assert!(g.check_target(&base).is_ok());
         let mut changed = base.clone();
-        changed.replica_host = "https://foreign.example".into();
-        assert!(
-            g.check_target(&changed)
-                .unwrap_err()
-                .to_string()
-                .contains("replica_host")
-        );
+        changed.replica_host = "https://user:secret@foreign.example?token=1".into();
+        let host_err = g.check_target(&changed).unwrap_err().to_string();
+        assert!(host_err.contains("replica_host"));
+        assert!(!host_err.contains("secret"));
+        assert!(!host_err.contains("token=1"));
         let mut changed = base.clone();
         changed.canister_id = "foreign".into();
         assert!(
@@ -337,21 +346,18 @@ mod tests {
         );
         let mut changed = base.clone();
         changed.database_id = Some("foreign".into());
-        assert!(
-            g.check_target(&changed)
-                .unwrap_err()
-                .to_string()
-                .contains("database_id")
-        );
+        let db_err = g.check_target(&changed).unwrap_err().to_string();
+        assert!(db_err.contains("database_id"));
+        assert!(!db_err.contains("private-db"));
         let mut no_db = base;
         no_db.database_id = None;
         let missing_db_err = g.check_target(&no_db).unwrap_err().to_string();
         assert!(missing_db_err.contains("no database_id selected"));
-        assert!(missing_db_err.contains("private-db"));
+        assert!(!missing_db_err.contains("private-db"));
         for args in [
             vec!["kinic", "database", "list"],
+            vec!["kinic", "database", "link", "private-db"],
             vec!["kinic", "identity", "show"],
-            vec!["kinic", "market", "entitlements"],
             vec!["kinic", "cycles", "config"],
             vec!["kinic", "read-public-node", "--public-id", "pub-1"],
         ] {
@@ -362,8 +368,16 @@ mod tests {
                     .is_ok()
             );
         }
-        let create = crate::cli::Cli::try_parse_from(["kinic", "database", "create", "x"]).unwrap();
-        assert!(g.check_command(&create.command).is_err());
+        let link_other =
+            crate::cli::Cli::try_parse_from(["kinic", "database", "link", "other-db"]).unwrap();
+        assert!(g.check_command(&link_other.command).is_err());
+        for denied in [
+            vec!["kinic", "database", "create", "x"],
+            vec!["kinic", "market", "entitlements"],
+        ] {
+            let parsed = crate::cli::Cli::try_parse_from(denied).unwrap();
+            assert!(g.check_command(&parsed.command).is_err());
+        }
         let read_node =
             crate::cli::Cli::try_parse_from(["kinic", "read-node", "--path", "/index.md"]).unwrap();
         assert!(
