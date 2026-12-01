@@ -84,3 +84,26 @@ test("blocks shell injection, unsafe slugs, path traversal, and symlink escapes"
     rmSync(base, { recursive: true, force: true });
   }
 });
+
+test("Property: collectParentFolders is always topologically sorted (parent before child) and shellQuote always wraps safely", () => {
+  const segs = ["alpha", "beta", "gamma", "delta", "v1.0", "sub_dir"];
+  let seed = 12345;
+  const next = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+
+  for (let i = 0; i < 100; i++) {
+    const depth = 1 + Math.floor(next() * 4);
+    const parts = Array.from({ length: depth }, () => segs[Math.floor(next() * segs.length)]);
+    const filePath = `/Knowledge/${parts.join("/")}/doc.md`;
+    const folders = collectParentFolders([filePath]);
+    const indexByFolder = new Map(folders.map((f, idx) => [f, idx]));
+    for (const f of folders) {
+      const parent = f.slice(0, f.lastIndexOf("/"));
+      if (parent !== "/Knowledge") {
+        assert.ok(indexByFolder.get(parent) < indexByFolder.get(f), `Parent ${parent} must precede ${f}`);
+      }
+    }
+    const hostile = `a'$(id)\`rm\`"${i}"`;
+    const quoted = shellQuote(hostile);
+    assert.ok(quoted.startsWith("'") && quoted.endsWith("'"));
+  }
+});

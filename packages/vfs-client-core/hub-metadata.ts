@@ -43,7 +43,10 @@ export function parseHubDatasetMetadata(tagsJson: string, llmSummary?: string | 
     const lower = tag.toLowerCase();
     if (lower === "hub:dataset") isHubDataset = true;
     else if (lower.startsWith("domain:") && tag.length > 7) domain = tag.slice(7).trim().toLowerCase();
-    else if (lower.startsWith("jurisdiction:") && tag.length > 13) jurisdictions.push(tag.slice(13).trim().toLowerCase());
+    else if (lower.startsWith("jurisdiction:") && tag.length > 13) {
+      const code = tag.slice(13).trim().toLowerCase();
+      if (code && !jurisdictions.includes(code)) jurisdictions.push(code);
+    }
     else if (lower.startsWith("source:") && tag.length > 7) source = tag.slice(7).trim();
     else if (lower.startsWith("synced:") && tag.length > 7) lastSyncedAt = tag.slice(7).trim();
     else if (lower.startsWith("cadence:") && tag.length > 8) cadence = tag.slice(8).trim().toLowerCase();

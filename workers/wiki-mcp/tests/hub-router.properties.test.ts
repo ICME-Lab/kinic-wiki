@@ -107,43 +107,47 @@ describe("hub-router property-based tests & formal invariants", () => {
     }
   });
 
-  it("Property 4 (When-not-to-use non-pollution invariant): negative-only terms never produce a positive match", () => {
+  it("Property 4 (When-not-to-use non-pollution invariant): negative-only terms never produce a positive match in text or JSON summaries", () => {
     const rng = createRng(9001);
     for (let i = 0; i < 100; i++) {
       const negOnly = `forbidden_term_${i}`;
-      const db = makeDb(`db_neg_${i}`, ["gdpr", "privacy"], [negOnly], "privacy");
-      const hits = selectHubCandidates([db], `${negOnly} ${pick(rng, STOP_ONLY)}`);
-      expect(hits).toEqual([]);
+      const textDb = makeDb(`db_neg_${i}`, ["gdpr", "privacy"], [negOnly], "privacy");
+      const jsonDb: DatabaseSummary = {
+        ...textDb,
+        databaseId: `db_neg_json_${i}`,
+        llmSummary: JSON.stringify({ summary: "gdpr privacy", when_to_use: "gdpr", when_not_to_use: negOnly })
+      };
+      expect(selectHubCandidates([textDb, jsonDb], `${negOnly} ${pick(rng, STOP_ONLY)}`)).toEqual([]);
     }
   });
 
-  it("Property 5 (Bounded output & truncated equivalence): every node <= MAX_HUB_NODE_CONTENT_CHARS", async () => {
+  it("Property 5 (Bounded output, surrogate-pair safety & truncated equivalence): no lone surrogates and every node <= limit", async () => {
     const rng = createRng(777);
     const db = makeDb("db_size", ["gdpr", "privacy", "breach"], ["tax"], "privacy");
+    const hasLoneSurrogate = (s: string) => /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(s);
 
     for (let i = 0; i < 60; i++) {
-      const lengths = [
-        Math.floor(rng() * 15_000),
-        Math.floor(rng() * 15_000)
-      ];
+      const counts = [Math.floor(rng() * 6_000), Math.floor(rng() * 6_000)];
+      const rawBodies = counts.map((n, idx) => (idx === 0 ? "😀🚀".repeat(n) : "x".repeat(n * 2)));
       const upstreamTruncated = rng() > 0.5;
-      const expectedTruncated = upstreamTruncated || lengths.some((len) => len > MAX_HUB_NODE_CONTENT_CHARS);
+      const expectedTruncated = upstreamTruncated || rawBodies.some((b) => b.length > MAX_HUB_NODE_CONTENT_CHARS);
 
       const result = await routeAndQueryHub(
         {},
         { question: "gdpr privacy breach", max_databases: 1 },
         {
           listDatabases: async () => [db],
+          listMarketListings: async () => [],
           queryContext: async (): Promise<QueryContext> => ({
             task: "gdpr privacy breach",
             namespace: "/Knowledge",
             truncated: upstreamTruncated,
-            nodes: lengths.map((len, idx) => ({
+            nodes: rawBodies.map((body, idx) => ({
               node: {
                 path: `/Knowledge/n${idx}.md`,
                 kind: "file",
-                content: "x".repeat(len),
-                contentSize: len,
+                content: body,
+                contentSize: body.length,
                 createdAt: "0",
                 updatedAt: "0",
                 etag: `e${idx}`,
@@ -164,6 +168,7 @@ describe("hub-router property-based tests & formal invariants", () => {
       expect(ctx.truncated).toBe(expectedTruncated);
       for (const node of ctx.nodes) {
         expect(node.content.length).toBeLessThanOrEqual(MAX_HUB_NODE_CONTENT_CHARS);
+        expect(hasLoneSurrogate(node.content)).toBe(false);
       }
     }
   });
@@ -175,24 +180,68 @@ describe("hub-router property-based tests & formal invariants", () => {
 
     for (let i = 0; i < 50; i++) {
       const q = Array.from({ length: 4 }, () => pick(rng, STOP_ONLY)).join(" ");
-      const res = await routeAndQueryHub({}, { question: q }, { listDatabases: async () => dbs, queryContext: queryContextMock });
+      const res = await routeAndQueryHub({}, { question: q }, { listDatabases: async () => dbs, listMarketListings: async () => [], queryContext: queryContextMock });
       expect(res.matched).toBe(false);
     }
     expect(queryContextMock).not.toHaveBeenCalled();
   });
 
-  it("Benchmark: inverted index + WeakMap cache achieves >20x speedup over naive per-query scan on 1,000 DBs", () => {
+  it("Property 7 (Total token budget invariant): summed per-DB budgets never exceed requested budget_tokens", async () => {
+    const rng = createRng(2026);
+    const dbs = [
+      makeDb("db_a", ["gdpr", "privacy"], ["tax"], "privacy"),
+      makeDb("db_b", ["gdpr", "privacy"], ["tax"], "privacy"),
+      makeDb("db_c", ["gdpr", "privacy"], ["tax"], "privacy")
+    ];
+
+    for (let i = 0; i < 50; i++) {
+      const budget = 1_000 + Math.floor(rng() * 15_000);
+      const maxDbs = 1 + Math.floor(rng() * 3);
+      const seenBudgets: number[] = [];
+      await routeAndQueryHub(
+        {},
+        { question: "gdpr privacy", budget_tokens: budget, max_databases: maxDbs },
+        {
+          listDatabases: async () => dbs,
+          listMarketListings: async () => [],
+          queryContext: async (_e, params) => {
+            seenBudgets.push(params.budgetTokens);
+            return { task: params.task, namespace: "/Knowledge", truncated: false, nodes: [], graphLinks: [], evidence: [], searchHits: [] };
+          }
+        }
+      );
+      const totalRequested = seenBudgets.reduce((a, b) => a + b, 0);
+      expect(totalRequested).toBeLessThanOrEqual(budget);
+      expect(seenBudgets.length).toBeLessThanOrEqual(maxDbs);
+    }
+  });
+
+  it("Property 8 (Marketplace dedup & malformed price safety): always picks lowest valid price per DB without throwing", async () => {
+    const rng = createRng(8080);
+    const baseListings = [
+      { listingId: "l_high", databaseId: "db_paid_1", priceE8s: "500000000", name: "OWASP Audit Pack", description: "OWASP security audit", llmSummary: "When to use: OWASP audit", tagsJson: JSON.stringify(["hub:dataset", "domain:security", "OWASP"]) },
+      { listingId: "l_low", databaseId: "db_paid_1", priceE8s: "100000000", name: "OWASP Audit Pack", description: "OWASP security audit", llmSummary: "When to use: OWASP audit", tagsJson: JSON.stringify(["hub:dataset", "domain:security", "OWASP"]) },
+      { listingId: "l_bad", databaseId: "db_paid_1", priceE8s: "not-a-number", name: "OWASP Audit Pack", description: "OWASP security audit", llmSummary: "When to use: OWASP audit", tagsJson: JSON.stringify(["hub:dataset", "domain:security", "OWASP"]) }
+    ];
+
+    for (let i = 0; i < 40; i++) {
+      const res = await routeAndQueryHub(
+        {},
+        { question: "OWASP security audit" },
+        { listDatabases: async () => [], listMarketListings: async () => shuffle(rng, baseListings) }
+      );
+      expect(res.reason).toBe("paid_dataset_available");
+      expect(res.purchasable_listings).toHaveLength(1);
+      expect(res.purchasable_listings[0]?.listing_id).toBe("l_low");
+    }
+  });
+
+  it("Benchmark: L1 snapshot and L2 fresh-array inverted index caches outperform naive per-query scan on 1,000 DBs", () => {
     const dbs: DatabaseSummary[] = Array.from({ length: 1_000 }, (_, i) =>
-      makeDb(
-        `db_${i}`,
-        [`topic_${i}`, i % 200 === 0 ? "gdpr" : `domain_kw_${i}`],
-        [`neg_${i}`],
-        `dom_${i % 25}`
-      )
+      makeDb(`db_${i}`, [`topic_${i}`, i % 200 === 0 ? "gdpr" : `domain_kw_${i}`], [`neg_${i}`], `dom_${i % 25}`)
     );
     const queries = Array.from({ length: 200 }, (_, i) => `gdpr topic_${(i * 7) % 1_000} details`);
 
-    // Baseline: naive scan (re-parse JSON + NFKC + lowercase + includes across all 1,000 DBs per query).
     const naiveStart = performance.now();
     for (const q of queries) {
       const toks = tokenizeMultilingual(q);
@@ -206,17 +255,25 @@ describe("hub-router property-based tests & formal invariants", () => {
     }
     const naiveMs = performance.now() - naiveStart;
 
-    // Warm the index once (amortized across queries on the same DB list), then run 200 queries.
+    // L1: cached snapshot (same array ref, as served by 30s public catalog cache)
     selectHubCandidates(dbs, queries[0]!);
-    const fastStart = performance.now();
+    const l1Start = performance.now();
     for (const q of queries) {
-      const hits = selectHubCandidates(dbs, q);
-      expect(hits.length).toBeGreaterThan(0);
+      expect(selectHubCandidates(dbs, q).length).toBeGreaterThan(0);
     }
-    const fastMs = performance.now() - fastStart;
+    const l1Ms = performance.now() - l1Start;
 
-    const speedup = naiveMs / Math.max(fastMs, 0.01);
-    console.log(JSON.stringify({ event: "hub_router_benchmark", dbs: 1000, queries: 200, naiveMs: +naiveMs.toFixed(2), fastMs: +fastMs.toFixed(2), speedup: `${speedup.toFixed(1)}x` }));
-    expect(speedup).toBeGreaterThan(20);
+    // L2: fresh array per request (fingerprint cache)
+    const l2Start = performance.now();
+    for (const q of queries) {
+      expect(selectHubCandidates([...dbs], q).length).toBeGreaterThan(0);
+    }
+    const l2Ms = performance.now() - l2Start;
+
+    const l1Speedup = naiveMs / Math.max(l1Ms, 0.01);
+    const l2Speedup = naiveMs / Math.max(l2Ms, 0.01);
+    console.log(JSON.stringify({ event: "hub_router_benchmark", dbs: 1000, queries: 200, naiveMs: +naiveMs.toFixed(2), l1Ms: +l1Ms.toFixed(2), l1Speedup: `${l1Speedup.toFixed(1)}x`, l2Ms: +l2Ms.toFixed(2), l2Speedup: `${l2Speedup.toFixed(1)}x` }));
+    expect(l1Speedup).toBeGreaterThan(20);
+    expect(l2Speedup).toBeGreaterThan(5);
   });
 });
