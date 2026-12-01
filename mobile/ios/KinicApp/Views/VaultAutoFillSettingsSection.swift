@@ -9,6 +9,9 @@ struct VaultAutoFillSettingsSection: View {
     @Bindable var model: VaultWorkspaceModel
     @State private var showsVaultSignOutConfirmation = false
     @State private var pendingVaultSelection: Data?
+    @State private var didCopyPrincipal = false
+    @State private var copyFeedbackCount = 0
+    @State private var copyResetTask: Task<Void, Never>?
 
     private var autoFillTarget: Data? {
         model.offlineAutoFillVault ?? (model.vaults.count == 1 ? model.vaults.first?.id : nil)
@@ -93,10 +96,33 @@ struct VaultAutoFillSettingsSection: View {
 
                 if let principal = model.principal {
                     DisclosureGroup("Vault Details") {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Vault Principal")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 8) {
+                                Text("Vault Principal")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+
+                                Button(
+                                    didCopyPrincipal ? "Vault Principal copied" : "Copy Vault Principal",
+                                    systemImage: didCopyPrincipal ? "checkmark" : "doc.on.doc"
+                                ) {
+                                    UIPasteboard.general.string = principal
+                                    didCopyPrincipal = true
+                                    copyFeedbackCount += 1
+                                    copyResetTask?.cancel()
+                                    copyResetTask = Task {
+                                        try? await Task.sleep(for: .seconds(1.5))
+                                        if !Task.isCancelled {
+                                            didCopyPrincipal = false
+                                        }
+                                    }
+                                }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.borderless)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .tint(KinicDesign.hotPink)
+                                .sensoryFeedback(.success, trigger: copyFeedbackCount)
+                            }
                             Text(principal)
                                 .font(.caption.monospaced())
                                 .foregroundStyle(.secondary)
@@ -104,10 +130,18 @@ struct VaultAutoFillSettingsSection: View {
                         }
                     }
                     .font(.footnote)
+                    .onChange(of: model.principal) {
+                        copyResetTask?.cancel()
+                        didCopyPrincipal = false
+                    }
+                    .onDisappear {
+                        copyResetTask?.cancel()
+                        didCopyPrincipal = false
+                    }
                 }
 
                 if model.principal != nil || model.hasOfflineSnapshot {
-                    Button("Sign Out", role: .destructive) {
+                    Button("Sign Out of Vault", role: .destructive) {
                         showsVaultSignOutConfirmation = true
                     }
                     .disabled(model.busy)

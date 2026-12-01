@@ -339,4 +339,80 @@ struct VaultWorkspaceModelTests {
         #expect(updated.credential?.password == "new-password-456!")
         #expect(updated.credential?.totp == unparseableTotp)
     }
+
+    @Test func backgroundLockGraceDurationLocksAtFiveMinutes() {
+        let start = ContinuousClock.now
+        #expect(!VaultWorkspaceModel.shouldLockAfterBackground(since: start, at: start))
+        #expect(!VaultWorkspaceModel.shouldLockAfterBackground(since: start, at: start.advanced(by: .seconds(299))))
+        #expect(VaultWorkspaceModel.shouldLockAfterBackground(since: start, at: start.advanced(by: .seconds(300))))
+        #expect(VaultWorkspaceModel.shouldLockAfterBackground(since: start, at: start.advanced(by: .seconds(600))))
+        #expect(VaultWorkspaceModel.shouldLockAfterBackground(since: start, at: start.advanced(by: .seconds(-1))))
+    }
+
+    @MainActor
+    @Test func backgroundGraceStateTransitionsAndDeviceLock() throws {
+        let t0 = ContinuousClock.now
+
+        // Under 5 minutes: stays unlocked and preserves active editor draft.
+        let model = VaultWorkspaceModel.preview()
+        #expect(model.isUnlocked)
+        model.beginCreatingItem(.credential)
+        let presentation = try #require(model.editorPresentation)
+        let draft = try #require(model.editorDraft(for: presentation))
+        draft.fields.title = "In-progress login"
+
+        model.appDidEnterBackground(now: t0)
+        model.appDidBecomeActive(now: t0.advanced(by: .seconds(299)))
+        #expect(model.isUnlocked)
+        #expect(model.editorPresentation == presentation)
+
+        // At 5 minutes: locks and seals the active editor draft.
+        model.appDidEnterBackground(now: t0.advanced(by: .seconds(300)))
+        model.appDidBecomeActive(now: t0.advanced(by: .seconds(600)))
+        #expect(!model.isUnlocked)
+        #expect(model.editorPresentation == nil)
+
+        // Backgrounding while already locked does not interfere with later state.
+        model.appDidEnterBackground(now: t0.advanced(by: .seconds(610)))
+        model.appDidBecomeActive(now: t0.advanced(by: .seconds(620)))
+        #expect(!model.isUnlocked)
+
+        // Device lock notification locks immediately even within the 5-minute window.
+        let deviceLockModel = VaultWorkspaceModel.preview()
+        deviceLockModel.appDidEnterBackground(now: t0)
+        deviceLockModel.deviceWillLock()
+        #expect(!deviceLockModel.isUnlocked)
+
+        // Protected data becoming available after backgrounding (missed willBecomeUnavailable while suspended) fails closed.
+        let suspendedLockModel = VaultWorkspaceModel.preview()
+        suspendedLockModel.appDidEnterBackground(now: t0)
+        suspendedLockModel.deviceProtectedDataDidBecomeAvailable()
+        #expect(!suspendedLockModel.isUnlocked)
+
+        // Even if `.active` arrives before `protectedDataDidBecomeAvailable` (clearing backgroundedAt),
+        // the late protected-data unlock notification still locks.
+        let reorderedNotificationModel = VaultWorkspaceModel.preview()
+        reorderedNotificationModel.appDidEnterBackground(now: t0)
+        reorderedNotificationModel.appDidBecomeActive(now: t0.advanced(by: .seconds(10)), isProtectedDataAvailable: true)
+        #expect(reorderedNotificationModel.isUnlocked)
+        reorderedNotificationModel.deviceProtectedDataDidBecomeAvailable()
+        #expect(!reorderedNotificationModel.isUnlocked)
+
+        // Returning active while protected data is unavailable fails closed immediately.
+        let unavailableDataModel = VaultWorkspaceModel.preview()
+        unavailableDataModel.appDidEnterBackground(now: t0)
+        unavailableDataModel.appDidBecomeActive(now: t0.advanced(by: .seconds(5)), isProtectedDataAvailable: false)
+        #expect(!unavailableDataModel.isUnlocked)
+
+        // Late sync completion while backgrounded must not unlock the workspace.
+        let backgroundSyncModel = VaultWorkspaceModel.preview()
+        backgroundSyncModel.lock()
+        let ticket = backgroundSyncModel.unlockRevision
+        backgroundSyncModel.appDidEnterBackground(now: t0)
+        let didUnlockWhileBackgrounded = backgroundSyncModel.showWorkspace(
+            try emptyPersonalVault(), items: [], unlockTicket: ticket
+        )
+        #expect(!didUnlockWhileBackgrounded)
+        #expect(!backgroundSyncModel.isUnlocked)
+    }
 }

@@ -118,6 +118,18 @@ final class VaultWorkspaceModel {
     // Active plaintext draft exists only while unlocked; on lock, unsaved edits are AES-GCM sealed under activeRootKey.
     private var storedEditorDraft: (context: VaultContext, draft: VaultItemEditorDraft)?
     @ObservationIgnored private var sealedEditorDraft: SealedEditorDraft?
+    @ObservationIgnored private var backgroundedAt: ContinuousClock.Instant?
+    @ObservationIgnored private var isInBackground = false
+
+    nonisolated static let backgroundLockGraceDuration: Duration = .seconds(5 * 60)
+
+    nonisolated static func shouldLockAfterBackground(
+        since backgroundedAt: ContinuousClock.Instant,
+        at now: ContinuousClock.Instant
+    ) -> Bool {
+        let elapsed = backgroundedAt.duration(to: now)
+        return elapsed < .zero || elapsed >= backgroundLockGraceDuration
+    }
 
     private func clearEditorDrafts() {
         storedEditorDraft = nil
@@ -335,18 +347,40 @@ final class VaultWorkspaceModel {
         await restoreSavedSessionIfPresent()
     }
 
-    func appDidBecomeActive() {
+    func appDidBecomeActive(now: ContinuousClock.Instant = .now, isProtectedDataAvailable: Bool = true) {
+        isInBackground = false
+        if !isProtectedDataAvailable {
+            lock()
+        } else if let backgroundedAt {
+            self.backgroundedAt = nil
+            if Self.shouldLockAfterBackground(since: backgroundedAt, at: now) {
+                lock()
+            }
+        }
         guard !isPreviewFixture else { return }
         refreshOfflinePresence()
         Task { await refreshAutoFillProviderState() }
     }
 
-    func appDidEnterBackground() {
-        guard !isPreviewFixture, !isAuthenticating else { return }
+    func appDidEnterBackground(now: ContinuousClock.Instant = .now) {
+        isInBackground = true
+        if backgroundedAt == nil {
+            backgroundedAt = now
+        }
+    }
+
+    func deviceWillLock() {
+        lock()
+    }
+
+    func deviceProtectedDataDidBecomeAvailable() {
+        // Always fail closed when protected data transitions from locked -> unlocked,
+        // even if `.active` already cleared `backgroundedAt` before this notification arrived.
         lock()
     }
 
     func lock() {
+        backgroundedAt = nil
         sealAndReleaseActiveEditorDraft()
         unlockRevision += 1
         activeRootKey = nil
@@ -526,7 +560,7 @@ final class VaultWorkspaceModel {
                 }
                 let payload = VaultAutoFillSyncPayload(snapshot: snapshot, rootKey: rootKey)
                 let loadedItems = try snapshot.listItems(rootKey: rootKey)
-                showWorkspace(payload, items: loadedItems, unlockTicket: unlockTicket)
+                guard showWorkspace(payload, items: loadedItems, unlockTicket: unlockTicket) else { return }
                 status = isSignedIn
                     ? "Vault unlocked."
                     : "Viewing offline Vault. Sign in to sync or edit items."
@@ -730,8 +764,9 @@ final class VaultWorkspaceModel {
         }
     }
 
-    func showWorkspace(_ payload: VaultAutoFillSyncPayload, items: [VaultItemSummary], unlockTicket: Int?) {
-        guard unlockTicket == unlockRevision else { return }
+    @discardableResult
+    func showWorkspace(_ payload: VaultAutoFillSyncPayload, items: [VaultItemSummary], unlockTicket: Int?) -> Bool {
+        guard unlockTicket == unlockRevision, !isInBackground else { return false }
         if let storedEditorDraft, storedEditorDraft.context != payload.snapshot.context {
             self.storedEditorDraft = nil
         }
@@ -743,6 +778,7 @@ final class VaultWorkspaceModel {
         self.items = items
         isUnlocked = true
         restoreSealedEditorDraftIfPresent(payload: payload)
+        return true
     }
 
     private func restoreSealedEditorDraftIfPresent(payload: VaultAutoFillSyncPayload) {

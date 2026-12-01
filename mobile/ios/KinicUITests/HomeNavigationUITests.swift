@@ -491,6 +491,7 @@ extension HomeNavigationUITests {
         XCTAssertEqual(title.value as? String, "Remember this task")
         app.buttons["Cancel"].tap()
         app.buttons["Discard draft"].tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
         app.buttons["home.newItem"].tap()
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertNotEqual(title.value as? String, "Remember this task")
