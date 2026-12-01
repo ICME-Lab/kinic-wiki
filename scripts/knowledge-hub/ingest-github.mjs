@@ -2,8 +2,8 @@
 // Where: scripts/knowledge-hub/ingest-github.mjs
 // What: Generic GitHub / local-dir ingester producing validated Kinic Wiki Knowledge Hub bundles and safe upload scripts.
 
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { constants, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const MAX_SOURCE_CHARS = 32_000;
@@ -27,7 +27,7 @@ export function assertSafeVfsPath(vfsPath) {
     throw new Error(`Invalid VFS path: ${vfsPath}`);
   }
   const segments = vfsPath.slice(1).split("/");
-  if (segments.length === 0 || segments.some((s) => !s || s === "." || s === ".." || !SAFE_SEGMENT_RE.test(s))) {
+  if (segments.some((s) => !s || s === "." || s === ".." || !SAFE_SEGMENT_RE.test(s))) {
     throw new Error(`Unsafe VFS path segment in: ${vfsPath}`);
   }
   return vfsPath;
@@ -38,7 +38,7 @@ export function resolveContainedPath(rootDir, relPath) {
   const candidate = resolve(realRoot, relPath);
   const realCandidate = realpathSync(candidate);
   const rel = relative(realRoot, realCandidate);
-  if (!rel || rel.startsWith("..") || rel.includes(`..${sep}`) || resolve(realRoot, rel) !== realCandidate) {
+  if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
     throw new Error(`Path escapes root directory: ${relPath}`);
   }
   return realCandidate;
@@ -46,9 +46,9 @@ export function resolveContainedPath(rootDir, relPath) {
 
 export function extractHeadingSummary(markdown) {
   const headings = [];
-  for (const line of markdown.split(/\r?\n/u)) {
-    const m = line.match(/^#{1,3}\s+(.+?)\s*$/u);
-    if (m && headings.length < MAX_SUMMARY_BULLETS) headings.push(m[1].trim());
+  for (const [, heading] of markdown.matchAll(/^#{1,3}[^\S\r\n]+([^\r\n]+)$/gmu)) {
+    if (heading.trim()) headings.push(heading.trim());
+    if (headings.length === MAX_SUMMARY_BULLETS) break;
   }
   return headings;
 }
@@ -90,8 +90,10 @@ export function buildIngestedBundle(spec, documents, { syncedDate = new Date().t
       .filter(Boolean);
     const safeRel = safeSegments.join("/") || "document";
     const sourcePath = assertSafeVfsPath(`/Sources/${repoSlug}/${safeRel}.md`);
-    const knowledgePath = assertSafeVfsPath(`/Knowledge/${safeRel}.md`);
-    const clipped = doc.content.length > MAX_SOURCE_CHARS ? `${doc.content.slice(0, MAX_SOURCE_CHARS)}\n\n<!-- truncated -->\n` : doc.content;
+    const knowledgePath = assertSafeVfsPath(`/Knowledge/${safeRel.toLowerCase() === "index" ? "documents/index" : safeRel}.md`);
+    if (files.has(sourcePath) || files.has(knowledgePath)) throw new Error(`Duplicate document path: ${doc.relPath}`);
+    const chars = /[\uD800-\uDBFF]/u.test(doc.content.charAt(MAX_SOURCE_CHARS - 1)) ? MAX_SOURCE_CHARS - 1 : MAX_SOURCE_CHARS;
+    const clipped = doc.content.length > MAX_SOURCE_CHARS ? `${doc.content.slice(0, chars)}\n\n<!-- truncated -->\n` : doc.content;
     const headings = extractHeadingSummary(doc.content);
     const title = headings[0] ?? basename(safeRel);
 
@@ -136,19 +138,19 @@ export function validateBundle(bundle) {
   const errors = [];
   let tags = [];
   try {
-    tags = JSON.parse(bundle?.metadata?.tags_json ?? "[]");
+    const decoded = JSON.parse(bundle?.metadata?.tags_json ?? "[]");
+    if (!Array.isArray(decoded)) throw new Error("Expected array");
+    tags = decoded;
   } catch {
     errors.push("metadata.tags_json must be valid JSON array");
   }
   const summary = bundle?.metadata?.llm_summary ?? "";
   const paths = [...(bundle?.files?.keys() ?? [])];
 
-  for (const p of paths) {
-    try {
-      assertSafeVfsPath(p);
-    } catch (e) {
-      errors.push(e.message);
-    }
+  try {
+    validatedParentFolders(paths);
+  } catch (error) {
+    errors.push(error.message);
   }
   if (!tags.includes("hub:dataset")) errors.push("Missing 'hub:dataset' tag");
   if (!tags.some((t) => typeof t === "string" && t.startsWith("domain:"))) errors.push("Missing 'domain:' tag");
@@ -163,23 +165,39 @@ export function validateBundle(bundle) {
   return { ok: errors.length === 0, errors };
 }
 
+const VFS_ROOTS = new Set(["/Sources", "/Knowledge", "/Skills", "/Memory", "/Sessions"]);
+
 export function collectParentFolders(vfsPaths) {
-  const roots = new Set(["/Sources", "/Knowledge", "/Skills", "/Memory", "/Sessions"]);
+
   const folders = new Set();
   for (const raw of vfsPaths) {
     const safe = assertSafeVfsPath(raw);
     const parts = safe.slice(1).split("/");
     for (let i = 1; i < parts.length; i++) {
       const folder = `/${parts.slice(0, i).join("/")}`;
-      if (!roots.has(folder)) folders.add(folder);
+      if (!VFS_ROOTS.has(folder)) folders.add(folder);
     }
   }
   return [...folders].sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b));
 }
 
-export function buildUploadScript(bundle) {
-  const paths = [...bundle.files.keys()].map(assertSafeVfsPath);
+function validatedParentFolders(paths) {
+  const files = new Set();
+  for (const path of paths) {
+    const key = assertSafeVfsPath(path).toLowerCase();
+    if (files.has(key)) throw new Error(`Duplicate file path: ${path}`);
+    files.add(key);
+  }
   const folders = collectParentFolders(paths);
+  for (const folder of [...VFS_ROOTS, ...folders]) {
+    if (files.has(folder.toLowerCase())) throw new Error(`File conflicts with folder: ${folder}`);
+  }
+  return folders;
+}
+
+export function buildUploadScript(bundle) {
+  const paths = [...bundle.files.keys()];
+  const folders = validatedParentFolders(paths);
   const mkdirCmds = folders.map((folder) => `"$CLI" --database-id "$DB_ID" mkdir-node --path ${shellQuote(folder)}`);
   const writeCmds = paths.map((p) => {
     const kind = p.startsWith("/Sources/") ? "source" : "file";
@@ -200,20 +218,33 @@ export function buildUploadScript(bundle) {
 
 export function writeBundleToDisk(bundle, outputRoot) {
   const slug = assertSafeSlug(bundle.metadata.slug);
-  const root = resolve(outputRoot);
-  const dir = resolve(root, slug);
-  if (relative(root, dir) !== slug) throw new Error(`Output directory escapes root: ${slug}`);
+  const script = buildUploadScript(bundle);
+  mkdirSync(outputRoot, { recursive: true });
+  const dir = join(realpathSync(outputRoot), slug);
+  const files = [
+    [join(dir, "database-metadata.json"), `${JSON.stringify(bundle.metadata, null, 2)}\n`, 0o644],
+    [join(dir, "upload.sh"), script, 0o755],
+    ...[...bundle.files].map(([path, content]) => [join(dir, "vfs", path), content, 0o644])
+  ];
 
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "database-metadata.json"), `${JSON.stringify(bundle.metadata, null, 2)}\n`);
-  writeFileSync(join(dir, "upload.sh"), buildUploadScript(bundle), { mode: 0o755 });
-  for (const [p, content] of bundle.files) {
-    assertSafeVfsPath(p);
-    const target = resolve(dir, "vfs", p.replace(/^\/+/u, ""));
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, content);
+  const checked = new Set([dirname(dir)]);
+  function ensureDirectory(path) {
+    if (checked.has(path)) return;
+    ensureDirectory(dirname(path));
+    const existing = lstatSync(path, { throwIfNoEntry: false });
+    if (!existing) mkdirSync(path);
+    else if (!existing.isDirectory()) throw new Error(`Unsafe output directory: ${path}`);
+    checked.add(path);
   }
-  return dir;
+
+  for (const [path] of files) {
+    ensureDirectory(dirname(path));
+    const existing = lstatSync(path, { throwIfNoEntry: false });
+    if (existing && (!existing.isFile() || existing.nlink !== 1)) throw new Error(`Unsafe output file: ${path}`);
+  }
+  const flag = constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW;
+  for (const [path, content, mode] of files) writeFileSync(path, content, { mode, flag });
+  return resolve(outputRoot, slug);
 }
 
 async function fetchRepoDocs(repo, branch, relPaths, localDir) {
@@ -223,7 +254,9 @@ async function fetchRepoDocs(repo, branch, relPaths, localDir) {
       const safeFile = resolveContainedPath(localDir, relPath);
       docs.push({ relPath, url: `https://github.com/${repo}/blob/${branch}/${relPath}`, content: readFileSync(safeFile, "utf8") });
     } else {
-      const rawUrl = `https://raw.githubusercontent.com/${repo}/${branch}/${relPath}`;
+      const path = relPath.split("/");
+      if (path.some((part) => !part || part === "." || part === "..")) throw new Error(`Invalid repository path: ${relPath}`);
+      const rawUrl = `https://raw.githubusercontent.com/${repo}/${branch}/${path.map(encodeURIComponent).join("/")}`;
       const res = await fetch(rawUrl);
       if (!res.ok) throw new Error(`Failed to fetch ${rawUrl}: ${res.status}`);
       docs.push({ relPath, url: `https://github.com/${repo}/blob/${branch}/${relPath}`, content: await res.text() });

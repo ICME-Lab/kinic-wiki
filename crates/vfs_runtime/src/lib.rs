@@ -1008,8 +1008,18 @@ impl VfsService {
         caller: &str,
         f: impl FnOnce(&FsStore) -> Result<T, String>,
     ) -> Result<T, String> {
-        self.require_market_read_access(database_id, caller)?;
-        let meta = self.database_meta(database_id)?;
+        let meta = self.read_index(|conn| {
+            load_database_status(conn, database_id)?;
+            let member = load_member_role(conn, database_id, caller)?
+                .is_some_and(|role| role_allows(role, RequiredRole::Reader));
+            if !member && !market::has_active_market_entitlement(conn, database_id, caller)? {
+                return Err(format!(
+                    "principal has no access to database: {database_id}"
+                ));
+            }
+            load_database_with_statuses(conn, database_id, &[DatabaseStatus::Active])?
+                .ok_or_else(|| database_meta_error(conn, database_id))
+        })?;
         let store = self.database_store(&meta)?;
         f(&store)
     }
@@ -1041,23 +1051,6 @@ impl VfsService {
                 "principal lacks required database role: {database_id}"
             ))
         }
-    }
-
-    fn require_market_read_access(&self, database_id: &str, caller: &str) -> Result<(), String> {
-        self.read_index(|conn| {
-            load_database_status(conn, database_id)?;
-            if let Some(role) = load_member_role(conn, database_id, caller)?
-                && role_allows(role, RequiredRole::Reader)
-            {
-                return Ok(());
-            }
-            if market::has_active_market_entitlement(conn, database_id, caller)? {
-                return Ok(());
-            }
-            Err(format!(
-                "principal has no access to database: {database_id}"
-            ))
-        })
     }
 
     fn database_meta(&self, database_id: &str) -> Result<DatabaseMeta, String> {

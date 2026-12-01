@@ -666,21 +666,37 @@ export async function memoryManifest(env: RuntimeEnv, databaseId: string): Promi
   );
 }
 
-export async function listMarketListings(env: RuntimeEnv, limit = 50): Promise<MarketListingSummary[]> {
+export async function listMarketListings(env: RuntimeEnv): Promise<{ listings: MarketListingSummary[]; complete: boolean }> {
   const actor = await createVfsActor(env);
-  const page = unwrap(
-    await callVfs(env, "market_list_listings", () => actor.market_list_listings([], limit)),
-    env
-  );
-  return page.listings.map(({ listing, database_metadata }) => ({
-    listingId: listing.listing_id,
-    databaseId: listing.database_id,
-    priceE8s: listing.price_e8s.toString(),
-    name: database_metadata.name,
-    description: database_metadata.description,
-    llmSummary: database_metadata.llm_summary[0] ?? null,
-    tagsJson: database_metadata.tags_json
-  }));
+  const listings: MarketListingSummary[] = [];
+  let cursor: [] | [string] = [];
+  try {
+    do {
+      const page = unwrap(
+        await callVfs(env, "market_list_listings", () => actor.market_list_listings(cursor, 100)),
+        env
+      );
+      if (page.next_cursor.length && cursor.length && page.next_cursor[0] <= cursor[0]) {
+        throw new Error("Marketplace listing cursor did not advance");
+      }
+      for (const { listing, database_metadata } of page.listings) {
+        listings.push({
+          listingId: listing.listing_id,
+          databaseId: listing.database_id,
+          priceE8s: listing.price_e8s.toString(),
+          name: database_metadata.name,
+          description: database_metadata.description,
+          llmSummary: database_metadata.llm_summary[0] ?? null,
+          tagsJson: database_metadata.tags_json
+        });
+      }
+      cursor = page.next_cursor;
+    } while (cursor.length);
+  } catch (error) {
+    if (!listings.length) throw error;
+    return { listings, complete: false };
+  }
+  return { listings, complete: true };
 }
 
 export async function sourceEvidence(env: RuntimeEnv, databaseId: string, nodePath: string): Promise<SourceEvidence> {
@@ -704,7 +720,7 @@ export function resolveCanisterId(env: RuntimeEnv): string {
   return canisterId;
 }
 
-function resolveIcHost(env: RuntimeEnv): string {
+export function resolveIcHost(env: RuntimeEnv): string {
   return env.KINIC_WIKI_IC_HOST?.trim() || "https://icp0.io";
 }
 
@@ -714,7 +730,7 @@ async function createVfsActor(env: RuntimeEnv): Promise<VfsActor> {
   if (env.KINIC_WIKI_IDENTITY) {
     return createVfsActorUncached(host, canisterId, env.KINIC_WIKI_IDENTITY);
   }
-  const cacheKey = `${host}\n${canisterId}`;
+  const cacheKey = JSON.stringify([host, canisterId]);
   const cached = actorCache.get(cacheKey);
   if (cached) {
     return cached;

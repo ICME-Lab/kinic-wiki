@@ -2,7 +2,7 @@
 
 import { AppLink as Link } from "@/components/app-link";
 import { BookOpen, Loader2, Search, X } from "lucide-react";
-import { useRef, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { defaultSampleQueriesForDataset } from "@/lib/hub-metadata";
 import { hrefForPath } from "@/lib/paths";
 import type { QueryContext } from "@/lib/types";
@@ -12,7 +12,7 @@ import { errorMessage } from "@/lib/wiki-helpers";
 type Props = { canisterId: string; databaseId: string; datasetName: string; domain: string | null; onClose?: () => void };
 
 export function TryHubSandbox({ canisterId, databaseId, datasetName, domain, onClose }: Props) {
-  const samples = defaultSampleQueriesForDataset(domain, datasetName);
+  const samples = useMemo(() => defaultSampleQueriesForDataset(domain, datasetName), [domain, datasetName]);
   const [question, setQuestion] = useState(samples[0] ?? "");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

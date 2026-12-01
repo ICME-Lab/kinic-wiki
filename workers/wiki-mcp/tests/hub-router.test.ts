@@ -7,7 +7,7 @@ import {
   selectHubCandidates,
   tokenizeMultilingual
 } from "../src/hub-router.js";
-import { createServer } from "../src/index.js";
+import { createServer, handleMcpRequest } from "../src/index.js";
 import type { DatabaseSummary, QueryContext } from "../src/vfs.js";
 
 const SAMPLE_DATABASES: DatabaseSummary[] = [
@@ -302,6 +302,18 @@ describe("hub-router", () => {
     );
     expect(res.matched).toBe(false);
     expect(res.reason).toBe("context_unavailable");
+  });
+
+  it("always hides /hub/mcp under private_required, including preflight and invalid auth configuration", async () => {
+    for (const method of ["GET", "HEAD", "POST", "OPTIONS", "DELETE"]) {
+      for (const origin of ["https://example.com", "https://other.example"]) {
+        const response = await handleMcpRequest(new Request(`${origin}/hub/mcp`, {
+          method, headers: { authorization: "Bearer unused" }
+        }), { MCP_ACCESS_POLICY: "private_required" });
+        expect(response.status).toBe(404);
+        expect(response.headers.get("cache-control")).toBe("no-store");
+      }
+    }
   });
 
   it("registers ask_hub only when hubMode is enabled, preserving standard /mcp tool contract", async () => {

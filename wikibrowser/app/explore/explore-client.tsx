@@ -1,5 +1,6 @@
 "use client";
 
+import { compareHubListings } from "@kinic/vfs-client-core/hub-metadata";
 import { AppLink as Link } from "@/components/app-link";
 import { ConnectToAiPanel } from "@/components/connect-to-ai-panel";
 import { TryHubSandbox } from "@/components/try-hub-sandbox";
@@ -8,7 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { formatDomainLabel, parseHubDatasetMetadata, type HubDatasetMetadata } from "@/lib/hub-metadata";
 import { formatTokenAmountFromE8s } from "@/lib/kinic-amount";
 import { marketListingPath } from "@/lib/marketplace-routes";
-import type { DatabaseSummary, MarketListingView } from "@/lib/types";
+import type { DatabaseMetadata, DatabaseSummary, MarketListingView } from "@/lib/types";
 import { listDatabasesPublic, marketListListings } from "@/lib/vfs-client";
 import { errorMessage } from "@/lib/wiki-helpers";
 
@@ -24,47 +25,52 @@ export type ExploreDatasetItem = {
   priceE8s: string | null;
 };
 
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function compareMetadata(a: DatabaseMetadata, b: DatabaseMetadata): number {
+  return compareText(a.name, b.name) || compareText(a.description, b.description) ||
+    compareText(a.tagsJson, b.tagsJson) || compareText(a.llmSummary ?? "", b.llmSummary ?? "");
+}
+
 export function mergeExploreDatasets(publicDatabases: DatabaseSummary[], listings: MarketListingView[]): ExploreDatasetItem[] {
-  const byId = new Map<string, ExploreDatasetItem>();
+  const publicById = new Map<string, DatabaseMetadata>();
+  const listingsById = new Map<string, MarketListingView>();
   for (const db of publicDatabases) {
-    byId.set(db.databaseId, {
-      databaseId: db.databaseId,
-      name: db.metadata.name || db.name,
-      description: db.metadata.description,
-      metadata: parseHubDatasetMetadata(db.metadata.tagsJson, db.metadata.llmSummary),
-      isPublicFree: true,
-      listingId: null,
-      priceE8s: null
-    });
+    const id = db.databaseId;
+    const metadata = db.metadata.name ? db.metadata : { ...db.metadata, name: db.name };
+    const previous = publicById.get(id);
+    if (!previous || compareMetadata(metadata, previous) < 0) publicById.set(id, metadata);
   }
-  for (const { listing, databaseMetadata: m } of listings) {
-    const existing = byId.get(listing.databaseId);
-    if (existing) {
-      existing.listingId = listing.listingId;
-      existing.priceE8s = listing.priceE8s;
-    } else {
-      byId.set(listing.databaseId, {
-        databaseId: listing.databaseId,
-        name: m.name,
-        description: m.description,
-        metadata: parseHubDatasetMetadata(m.tagsJson, m.llmSummary),
-        isPublicFree: false,
-        listingId: listing.listingId,
-        priceE8s: listing.priceE8s
-      });
-    }
+  for (const entry of listings) {
+    const id = entry.listing.databaseId;
+    const previous = listingsById.get(id);
+    if (!previous || (compareHubListings(entry.listing, previous.listing) ||
+      compareText(entry.listing.priceE8s, previous.listing.priceE8s) ||
+      compareMetadata(entry.databaseMetadata, previous.databaseMetadata)) < 0) listingsById.set(id, entry);
   }
-  return [...byId.values()].sort(
-    (a, b) =>
-      Number(b.metadata.isHubDataset) - Number(a.metadata.isHubDataset) ||
-      (b.metadata.lastSyncedAt ?? "").localeCompare(a.metadata.lastSyncedAt ?? "") ||
-      a.name.localeCompare(b.name)
-  );
+
+  return [...new Set([...publicById.keys(), ...listingsById.keys()])].map((databaseId) => {
+    const publicMetadata = publicById.get(databaseId);
+    const listing = listingsById.get(databaseId);
+    const { name, description, tagsJson, llmSummary } = publicMetadata ?? listing!.databaseMetadata;
+    return {
+      databaseId, name, description,
+      metadata: parseHubDatasetMetadata(tagsJson, llmSummary),
+      isPublicFree: publicMetadata !== undefined,
+      listingId: listing?.listing.listingId ?? null,
+      priceE8s: listing?.listing.priceE8s ?? null
+    };
+  }).sort((a, b) => Number(b.metadata.isHubDataset) - Number(a.metadata.isHubDataset) ||
+    (b.metadata.lastSyncedAt ?? "").localeCompare(a.metadata.lastSyncedAt ?? "") ||
+    a.name.localeCompare(b.name) || compareText(a.databaseId, b.databaseId));
 }
 
 const pill = (active: boolean) =>
   `rounded-lg border px-3 text-xs font-semibold ${active ? "border-accent bg-accentSoft text-ink" : "border-line bg-paper text-muted hover:text-ink"}`;
 
+const EMPTY_ITEMS: ExploreDatasetItem[] = [];
 const PIN_STORAGE_KEY = "kinic_hub_pinned_dbs";
 function readPinned(): string[] {
   try {
@@ -76,10 +82,28 @@ function readPinned(): string[] {
   }
 }
 
+async function loadExploreListings(canisterId: string, isActive: () => boolean): Promise<MarketListingView[]> {
+  const listings: MarketListingView[] = [];
+  let cursor: string | null = null;
+  try {
+    do {
+      const page = await marketListListings(canisterId, cursor, 100);
+      if (page.nextCursor !== null && cursor !== null && page.nextCursor <= cursor) throw new Error("Marketplace listing cursor did not advance");
+      listings.push(...page.listings);
+      cursor = page.nextCursor;
+    } while (cursor !== null && isActive());
+  } catch (error) {
+    if (!listings.length) throw error;
+  }
+  return listings;
+}
+
 export function ExploreClient({ canisterId }: { canisterId: string }) {
-  const [items, setItems] = useState<ExploreDatasetItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [catalog, setCatalog] = useState<{ canisterId: string; items: ExploreDatasetItem[]; error: string | null } | null>(null);
+  const current = catalog?.canisterId === canisterId ? catalog : null;
+  const items = current?.items ?? EMPTY_ITEMS;
+  const loading = !!canisterId && !current;
+  const error = canisterId ? current?.error : "VITE_KINIC_WIKI_CANISTER_ID is not configured";
   const [query, setQuery] = useState("");
   const [pricing, setPricing] = useState<PricingFilter>("all");
   const [domain, setDomain] = useState("all");
@@ -99,41 +123,36 @@ export function ExploreClient({ canisterId }: { canisterId: string }) {
   }
 
   useEffect(() => {
-    if (!canisterId) {
-      setError("VITE_KINIC_WIKI_CANISTER_ID is not configured");
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    void Promise.allSettled([listDatabasesPublic(canisterId), marketListListings(canisterId, null, 24)]).then(([pub, mkt]) => {
-      if (pub.status === "rejected" && mkt.status === "rejected") {
-        setError(errorMessage(pub.reason));
-        setItems([]);
-      } else {
-        setError(null);
-        setItems(mergeExploreDatasets(pub.status === "fulfilled" ? pub.value : [], mkt.status === "fulfilled" ? mkt.value.listings : []));
-      }
-      setLoading(false);
+    if (!canisterId) return;
+    let active = true;
+    void Promise.allSettled([listDatabasesPublic(canisterId), loadExploreListings(canisterId, () => active)]).then(([pub, mkt]) => {
+      if (!active) return;
+      setCatalog({
+        canisterId,
+        items: mergeExploreDatasets(pub.status === "fulfilled" ? pub.value : [], mkt.status === "fulfilled" ? mkt.value : []),
+        error: pub.status === "rejected" && mkt.status === "rejected" ? errorMessage(pub.reason) : null
+      });
     });
+    return () => { active = false; };
   }, [canisterId]);
 
   const domains = useMemo(() => [...new Set(items.map((i) => i.metadata.domain).filter((d): d is string => !!d))].sort(), [items]);
+  const indexed = useMemo(() => items.map((item) => {
+    const { domain, source, whenToUse, plainTags, jurisdictions } = item.metadata;
+    return { item, searchText: [item.name, item.description, domain, source, whenToUse, ...plainTags, ...jurisdictions].join("\n").toLowerCase() };
+  }), [items]);
+  const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
+  const ordered = useMemo(() => {
+    const pinned: typeof indexed = [], rest: typeof indexed = [];
+    for (const entry of indexed) (pinnedSet.has(entry.item.databaseId) ? pinned : rest).push(entry);
+    return [...pinned, ...rest];
+  }, [indexed, pinnedSet]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const pinnedSet = new Set(pinnedIds);
-    return items
-      .filter((item) => {
-        if ((pricing === "free" && !item.isPublicFree) || (pricing === "paid" && !item.listingId)) return false;
-        if (domain !== "all" && item.metadata.domain !== domain) return false;
-        if (!q) return true;
-        return [item.name, item.description, item.metadata.domain ?? "", item.metadata.source ?? "", item.metadata.whenToUse ?? "", ...item.metadata.plainTags, ...item.metadata.jurisdictions]
-          .join("\n")
-          .toLowerCase()
-          .includes(q);
-      })
-      .sort((a, b) => Number(pinnedSet.has(b.databaseId)) - Number(pinnedSet.has(a.databaseId)));
-  }, [domain, items, pinnedIds, pricing, query]);
+  const q = query.trim().toLowerCase();
+  const filtered = useMemo(() => ordered.filter(({ item, searchText }) =>
+    (pricing !== "free" || item.isPublicFree) && (pricing !== "paid" || item.listingId) &&
+    (domain === "all" || item.metadata.domain === domain) && searchText.includes(q)
+  ), [domain, ordered, pricing, q]);
 
   const sandbox = useMemo(() => items.find((i) => i.databaseId === sandboxId) ?? null, [items, sandboxId]);
 
@@ -163,7 +182,7 @@ export function ExploreClient({ canisterId }: { canisterId: string }) {
 
         <ConnectToAiPanel />
 
-        {sandbox ? <TryHubSandbox canisterId={canisterId} databaseId={sandbox.databaseId} datasetName={sandbox.name} domain={sandbox.metadata.domain} key={sandbox.databaseId} onClose={() => setSandboxId(null)} /> : null}
+        {sandbox ? <TryHubSandbox canisterId={canisterId} databaseId={sandbox.databaseId} datasetName={sandbox.name} domain={sandbox.metadata.domain} key={JSON.stringify([canisterId, sandbox.databaseId])} onClose={() => setSandboxId(null)} /> : null}
 
         <section className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-4 sm:p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -198,16 +217,16 @@ export function ExploreClient({ canisterId }: { canisterId: string }) {
 
         {!loading && filtered.length > 0 ? (
           <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Knowledge Hub datasets">
-            {filtered.map((item) => (
+            {filtered.map(({ item }) => (
               <article className="flex flex-col justify-between gap-4 rounded-2xl border border-line bg-white p-5 hover:border-accent" key={item.databaseId}>
                 <div className="flex flex-col gap-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1 rounded-full border border-accentLine bg-accentSoft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-ink"><Sparkles aria-hidden size={11} /> {formatDomainLabel(item.metadata.domain)}</span>
                     <div className="flex items-center gap-1.5">
                       <button
-                        aria-label={pinnedIds.includes(item.databaseId) ? `Unpin ${item.name}` : `Pin ${item.name}`}
-                        aria-pressed={pinnedIds.includes(item.databaseId)}
-                        className={`inline-flex size-7 items-center justify-center rounded-full border ${pinnedIds.includes(item.databaseId) ? "border-accent bg-accentSoft text-ink" : "border-line bg-paper text-muted hover:text-ink"}`}
+                        aria-label={pinnedSet.has(item.databaseId) ? `Unpin ${item.name}` : `Pin ${item.name}`}
+                        aria-pressed={pinnedSet.has(item.databaseId)}
+                        className={`inline-flex size-7 items-center justify-center rounded-full border ${pinnedSet.has(item.databaseId) ? "border-accent bg-accentSoft text-ink" : "border-line bg-paper text-muted hover:text-ink"}`}
                         onClick={() => togglePin(item.databaseId)}
                         title="Pin dataset to top"
                         type="button"

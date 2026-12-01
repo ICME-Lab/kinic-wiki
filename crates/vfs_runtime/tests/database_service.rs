@@ -6014,7 +6014,7 @@ fn delete_database_removes_marketplace_rows() {
 
 #[test]
 fn market_entitlement_allows_read_surface_but_not_export() {
-    let service = service();
+    let (service, root) = service_with_root();
     service
         .create_database("read-market", "seller", 1)
         .expect("database should create");
@@ -6035,6 +6035,61 @@ fn market_entitlement_allows_read_surface_but_not_export() {
     let listing = service
         .market_create_listing("seller", market_listing_request("read-market", 100), 3)
         .expect("listing should create");
+    let query = |caller| {
+        service.query_context(
+            caller,
+            QueryContextRequest {
+                database_id: "read-market".into(),
+                task: "paid body".into(),
+                entities: vec![],
+                namespace: Some("/Knowledge".into()),
+                budget_tokens: 2000,
+                include_evidence: true,
+                depth: 1,
+            },
+        )
+    };
+    let evidence = |caller| {
+        service.source_evidence(
+            caller,
+            vfs_types::SourceEvidenceRequest {
+                database_id: "read-market".into(),
+                node_path: "/Knowledge/private.md".into(),
+            },
+        )
+    };
+    let export = |caller| {
+        service.export_fs_snapshot(
+            caller,
+            vfs_types::ExportSnapshotRequest {
+                database_id: "read-market".into(),
+                prefix: None,
+                limit: 10,
+                cursor: None,
+                snapshot_session_id: None,
+                snapshot_revision: None,
+            },
+        )
+    };
+    let assert_denied = |caller| {
+        assert!(
+            query(caller)
+                .unwrap_err()
+                .contains("principal has no access")
+        );
+        assert!(
+            evidence(caller)
+                .unwrap_err()
+                .contains("principal has no access")
+        );
+        assert!(
+            export(caller)
+                .unwrap_err()
+                .contains("principal has no access")
+        );
+    };
+    let buyer = MARKET_BUYER_PRINCIPAL;
+    assert_denied(buyer);
     service
         .market_purchase_access(
             "buyer",
@@ -6064,65 +6119,35 @@ fn market_entitlement_allows_read_surface_but_not_export() {
         sql_result.rows,
         vec![r#"{"path":"/Knowledge/private.md","content":"paid body"}"#]
     );
-    let ctx = service
-        .query_context(
-            MARKET_BUYER_PRINCIPAL,
-            vfs_types::QueryContextRequest {
-                database_id: "read-market".to_string(),
-                task: "paid body".to_string(),
-                entities: vec![],
-                namespace: Some("/Knowledge".to_string()),
-                budget_tokens: 2000,
-                include_evidence: true,
-                depth: 1,
-            },
-        )
-        .expect("entitled buyer should query_context");
+    let ctx = query(buyer).expect("entitled buyer should query_context");
     assert_eq!(ctx.nodes.len(), 1);
     assert_eq!(ctx.nodes[0].node.path, "/Knowledge/private.md");
-    let evidence = service
-        .source_evidence(
-            MARKET_BUYER_PRINCIPAL,
-            vfs_types::SourceEvidenceRequest {
-                database_id: "read-market".to_string(),
-                node_path: "/Knowledge/private.md".to_string(),
-            },
-        )
-        .expect("entitled buyer should read source_evidence");
-    assert_eq!(evidence.node_path, "/Knowledge/private.md");
-    assert!(
-        service
-            .query_context(
-                "non-buyer",
-                vfs_types::QueryContextRequest {
-                    database_id: "read-market".to_string(),
-                    task: "paid body".to_string(),
-                    entities: vec![],
-                    namespace: Some("/Knowledge".to_string()),
-                    budget_tokens: 2000,
-                    include_evidence: false,
-                    depth: 1,
-                },
-            )
-            .is_err(),
-        "non-buyer must be rejected from query_context"
+    assert_eq!(
+        evidence(buyer)
+            .expect("entitled buyer should read source_evidence")
+            .node_path,
+        "/Knowledge/private.md"
     );
     assert!(
-        service
-            .export_fs_snapshot(
-                "buyer",
-                vfs_types::ExportSnapshotRequest {
-                    database_id: "read-market".to_string(),
-                    prefix: None,
-                    limit: 10,
-                    cursor: None,
-                    snapshot_session_id: None,
-                    snapshot_revision: None,
-                },
-            )
-            .is_err(),
-        "entitlement must not allow export"
+        export(buyer)
+            .unwrap_err()
+            .contains("principal has no access")
     );
+    assert_denied(MARKET_SECOND_BUYER_PRINCIPAL);
+    assert!(export("seller").is_ok());
+
+    // Model a persisted revocation. There is currently no public revoke-entitlement method.
+    let index = Connection::open(root.join("index.sqlite3")).unwrap();
+    assert_eq!(
+        index.execute(
+            "UPDATE market_entitlements SET status = 'revoked' WHERE listing_id = ?1 AND buyer_principal = ?2",
+            params![listing.listing_id, buyer],
+        ).unwrap(),
+        1
+    );
+    assert_denied(buyer);
+    assert!(query("seller").is_ok());
+    assert!(evidence("seller").is_ok());
 }
 
 #[test]

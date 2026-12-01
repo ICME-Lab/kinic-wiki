@@ -314,35 +314,16 @@ const askHubOutputSchema = z.object({
   selected_databases: z.array(hubDatasetSummaryOutputSchema),
   results: z.array(
     hubDatasetSummaryOutputSchema.extend({
-      context: z
-        .object({
-          task: z.string(),
-          namespace: z.string(),
-          truncated: z.boolean(),
-          nodes: z.array(
-            z.object({
-              path: z.string(),
-              kind: z.string(),
-              content: z.string(),
-              etag: z.string(),
-              updated_at: z.string()
-            })
-          ),
-          evidence: z.array(
-            z.object({
-              node_path: z.string(),
-              refs: z.array(
-                z.object({
-                  source_path: z.string(),
-                  link_text: z.string(),
-                  raw_href: z.string(),
-                  source_updated_at: z.string().nullable()
-                })
-              )
-            })
-          )
-        })
-        .nullable(),
+      context: contextOutputSchema.pick({ task: true, namespace: true, truncated: true }).extend({
+        nodes: z.array(nodeSummaryOutputSchema.pick({ path: true, kind: true, etag: true, updated_at: true }).extend({
+          content: z.string()
+        })),
+        evidence: z.array(sourceEvidenceOutputSchema.extend({
+          refs: z.array(sourceEvidenceOutputSchema.shape.refs.element.pick({
+            source_path: true, link_text: true, raw_href: true, source_updated_at: true
+          }))
+        }))
+      }).nullable(),
       error: z.string().nullable()
     })
   ),
@@ -508,6 +489,10 @@ export async function handleMcpRequest(
   localSession?: Pick<McpAuthStateV5, "authenticateAccessToken">
 ): Promise<Response> {
     const url = new URL(request.url);
+    const isHubEndpoint = url.pathname === "/hub/mcp";
+    if (isHubEndpoint && env.MCP_ACCESS_POLICY?.trim() === "private_required") {
+      return withCors(Response.json({ error: "not found" }, { status: 404, headers: { "cache-control": "no-store" } }));
+    }
     const authMode = authenticationMode(request, env);
     const authBoundaryResponse = authenticationBoundaryResponse(authMode);
     if (authBoundaryResponse) {
@@ -522,7 +507,7 @@ export async function handleMcpRequest(
     if (request.method === "OPTIONS") {
       return withCors(
         new Response(null, { status: 204 }),
-        url.pathname === "/mcp" ? "POST,OPTIONS" : undefined
+        url.pathname === "/mcp" || isHubEndpoint ? "POST,OPTIONS" : undefined
       );
     }
     const authRoute = await handleAuthRoute(request, env);
@@ -545,8 +530,6 @@ export async function handleMcpRequest(
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }
       }));
     }
-    // Phase 1 /hub/mcp is public (anonymous read-only) only so private OAuth resource bindings stay strictly on /mcp.
-    const isHubEndpoint = url.pathname === "/hub/mcp" && !mcpRequestRequiresAuthentication(authMode);
     if ((url.pathname !== "/mcp" && !isHubEndpoint) || (request.method !== "POST" && request.method !== "GET")) {
       return withCors(Response.json({ error: "not found" }, { status: 404 }));
     }

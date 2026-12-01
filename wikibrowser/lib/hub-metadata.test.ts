@@ -51,3 +51,24 @@ describe("hub-metadata", () => {
     expect(defaultSampleQueriesForDataset("constructor", "Demo")).toHaveLength(3);
   });
 });
+
+it("ignores inherited summary fields and treats special own keys as data", () => {
+  const polluted = ["domain", "when_to_use", "when_not_to_use", "source", "last_synced_at"];
+  let metadata;
+  try {
+    for (const key of polluted) {
+      Object.defineProperty(Object.prototype, key, {
+        configurable: true,
+        get() { throw new Error(`Inherited field was read: ${key}`); }
+      });
+    }
+    metadata = parseHubDatasetMetadata('["constructor", "__proto__"]',
+      '{"__proto__":{"domain":"spoofed"},"constructor":{"prototype":{"when_to_use":"spoofed"}}}');
+  } finally {
+    for (const key of polluted) Reflect.deleteProperty(Object.prototype, key);
+  }
+  expect(metadata).toMatchObject({
+    domain: null, whenToUse: null, whenNotToUse: null, source: null, lastSyncedAt: null,
+    plainTags: ["constructor", "__proto__"]
+  });
+});

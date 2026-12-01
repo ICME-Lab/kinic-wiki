@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -85,25 +86,84 @@ test("blocks shell injection, unsafe slugs, path traversal, and symlink escapes"
   }
 });
 
-test("Property: collectParentFolders is always topologically sorted (parent before child) and shellQuote always wraps safely", () => {
-  const segs = ["alpha", "beta", "gamma", "delta", "v1.0", "sub_dir"];
+test("generated upload scripts order all shared prefixes before their descendants", () => {
+  const segments = ["alpha", "beta", "gamma", "delta", "v1.0", "sub_dir", "..prefix"];
   let seed = 12345;
-  const next = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-
+  const next = (size) => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) % size;
   for (let i = 0; i < 100; i++) {
-    const depth = 1 + Math.floor(next() * 4);
-    const parts = Array.from({ length: depth }, () => segs[Math.floor(next() * segs.length)]);
-    const filePath = `/Knowledge/${parts.join("/")}/doc.md`;
-    const folders = collectParentFolders([filePath]);
-    const indexByFolder = new Map(folders.map((f, idx) => [f, idx]));
-    for (const f of folders) {
-      const parent = f.slice(0, f.lastIndexOf("/"));
-      if (parent !== "/Knowledge") {
-        assert.ok(indexByFolder.get(parent) < indexByFolder.get(f), `Parent ${parent} must precede ${f}`);
-      }
+    const paths = Array.from({ length: 10 }, (_, j) => {
+      const parts = Array.from({ length: 1 + next(8) }, () => segments[next(segments.length)]);
+      return `/${j % 2 === 0 ? "Knowledge" : "Sources"}/${parts.join("/")}/doc-${j}.md`;
+    });
+    const folders = collectParentFolders(paths);
+    const script = buildUploadScript({ files: new Map(paths.map((path) => [path, ""])) });
+    const seen = new Set(["/Knowledge", "/Sources"]);
+    for (const line of script.split("\n")) {
+      const match = line.match(/(mkdir-node|write-node) --path '([^']+)'/u);
+      if (!match) continue;
+      const [, method, path] = match;
+      assert.ok(seen.has(path.slice(0, path.lastIndexOf("/"))), line);
+      assert.ok(!seen.has(path), line);
+      if (method === "mkdir-node") seen.add(path);
     }
-    const hostile = `a'$(id)\`rm\`"${i}"`;
-    const quoted = shellQuote(hostile);
-    assert.ok(quoted.startsWith("'") && quoted.endsWith("'"));
+    assert.equal(seen.size, folders.length + 2);
   }
+});
+
+test("generated hostile characters cannot become path segments and shell arguments round-trip", () => {
+  let seed = 456789;
+  const next = (size) => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) % size;
+  const chars = [..." '$`\\!()[]%:;&<>?*|\n\r\t😀"];
+  const hostile = Array.from({ length: 100 }, () =>
+    `prefix${Array.from({ length: 1 + next(17) }, () => chars[next(chars.length)]).join("")}suffix`
+  );
+  for (const name of [...hostile, "..", ".", "a/b", "x\0y"]) {
+    assert.throws(() => assertSafeSlug(name));
+    assert.throws(() => assertSafeVfsPath(`/Knowledge/${name}`.replace("/a/b", "/a//b")));
+  }
+  const script = "printf '%s\\0' " + hostile.map(shellQuote).join(" ");
+  const result = spawnSync("bash", ["-c", script], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.stdout.split("\0").slice(0, -1), hostile);
+});
+
+test("bundle writes reject existing symlinks at each output level before writing files", () => {
+  const base = mkdtempSync(join(tmpdir(), "kinic-output-test-"));
+  try {
+    const outside = join(base, "outside");
+    mkdirSync(outside);
+    const sentinel = join(outside, "sentinel");
+    writeFileSync(sentinel, "original");
+    const bundle = { metadata: { slug: "test" }, files: new Map([["/Knowledge/nested/doc.md", "updated"]]) };
+    for (const [i, target] of ["test", "test/vfs", "test/vfs/Knowledge/nested", "test/vfs/Knowledge/nested/doc.md", "test/upload.sh"].entries()) {
+      const root = join(base, `case-${i}`);
+      const link = join(root, target);
+      mkdirSync(join(link, ".."), { recursive: true });
+      symlinkSync(target.endsWith(".md") || target.endsWith(".sh") ? sentinel : outside, link);
+      assert.throws(() => writeBundleToDisk(bundle, root), /Unsafe output/u);
+      assert.equal(readFileSync(sentinel, "utf8"), "original");
+      assert.throws(() => readFileSync(join(root, "test/database-metadata.json")), { code: "ENOENT" });
+    }
+    mkdirSync(join(base, "input"));
+    symlinkSync(outside, join(base, "input/nested"));
+    assert.throws(() => resolveContainedPath(join(base, "input"), "nested/sentinel"), /escapes/u);
+    writeFileSync(join(base, "input/..valid"), "valid");
+    assert.equal(readFileSync(resolveContainedPath(join(base, "input"), "..valid"), "utf8"), "valid");
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("malformed tags, aliased documents and Unicode clipping have explicit outcomes", () => {
+  for (const tags_json of ["{", "null", "42", "{}", '"hub:dataset"']) {
+    assert.equal(validateBundle({ metadata: { tags_json } }).ok, false);
+  }
+  const spec = { slug: "test", repo: "owner/repo", name: "Test", domain: "dev" };
+  const doc = (relPath, content = "# Document heading") => ({ relPath, url: "https://example.com/doc", content });
+  const bundle = buildIngestedBundle(spec, [doc("index.md", "x".repeat(31_999) + "😀!")]);
+  assert.ok(bundle.files.has("/Knowledge/documents/index.md"));
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/u.test(bundle.files.get("/Sources/owner-repo/index.md")));
+  assert.throws(() => buildIngestedBundle(spec, [doc("a b.md"), doc("a-b.md")]), /Duplicate document path/u);
+  assert.throws(() => buildUploadScript(buildIngestedBundle(spec, [doc("readme.md"), doc("README.md")])), /Duplicate file path/u);
+  assert.throws(() => buildUploadScript({ files: new Map([["/Knowledge/a", ""], ["/Knowledge/a/b", ""]]) }), /File conflicts/u);
 });

@@ -85,6 +85,16 @@ describe("hub-router property-based tests & formal invariants", () => {
     }
   });
 
+  it("keeps rankings invariant when the query exceeds the 48-term scoring limit", () => {
+    const tokens = Array.from({ length: 60 }, (_, i) => `token_${String(i).padStart(2, "0")}`);
+    const dbs = [makeDb("first", [tokens[0]!], [], "dev"), makeDb("last", [tokens[59]!], [], "dev")];
+    const rankings = (terms: string[]) => selectHubCandidates(dbs, terms.join(" ")).map(({ database, score }) => [database.databaseId, score]);
+    const expected = rankings(tokens);
+    expect(expected.map(([id]) => id)).toEqual(["first"]);
+    const rng = createRng(1147);
+    for (let i = 0; i < 40; i++) expect(rankings(shuffle(rng, tokens))).toEqual(expected);
+  });
+
   it("Property 3 (Database permutation invariance & deterministic total order): shuffling input DBs preserves output", () => {
     const rng = createRng(1337);
     const dbs = Array.from({ length: 12 }, (_, idx) =>
@@ -130,11 +140,13 @@ describe("hub-router property-based tests & formal invariants", () => {
       const counts = [Math.floor(rng() * 6_000), Math.floor(rng() * 6_000)];
       const rawBodies = counts.map((n, idx) => (idx === 0 ? "😀🚀".repeat(n) : "x".repeat(n * 2)));
       const upstreamTruncated = rng() > 0.5;
-      const expectedTruncated = upstreamTruncated || rawBodies.some((b) => b.length > MAX_HUB_NODE_CONTENT_CHARS);
+      const budget = 1_000 + Math.floor(rng() * 3_001);
+      const expectedTruncated = upstreamTruncated || rawBodies.some((b) => b.length > MAX_HUB_NODE_CONTENT_CHARS)
+        || rawBodies.reduce((sum, body) => sum + body.length, 0) > budget * 4;
 
       const result = await routeAndQueryHub(
         {},
-        { question: "gdpr privacy breach", max_databases: 1 },
+        { question: "gdpr privacy breach", max_databases: 1, budget_tokens: budget },
         {
           listDatabases: async () => [db],
           listMarketListings: async () => [],
@@ -166,6 +178,7 @@ describe("hub-router property-based tests & formal invariants", () => {
       expect(result.matched).toBe(true);
       const ctx = result.results[0]!.context!;
       expect(ctx.truncated).toBe(expectedTruncated);
+      expect(ctx.nodes.reduce((sum, node) => sum + node.content.length, 0)).toBeLessThanOrEqual(budget * 4);
       for (const node of ctx.nodes) {
         expect(node.content.length).toBeLessThanOrEqual(MAX_HUB_NODE_CONTENT_CHARS);
         expect(hasLoneSurrogate(node.content)).toBe(false);
@@ -236,10 +249,56 @@ describe("hub-router property-based tests & formal invariants", () => {
     }
   });
 
+  it("does not reuse postings across a hash collision, stale row or caller-mutated metadata", () => {
+    const db = (name: string): DatabaseSummary => ({
+      name, databaseId: "collision", description: "", llmSummary: null, tagsJson: "[]", status: "active"
+    });
+    // These distinct JSON row keys have the same 32-bit FNV-1a hash.
+    const first = "topic_1qk2zpb", second = "topic_1vfkwku";
+    const a = db(first), b = db(second);
+    expect(selectHubCandidates([a], first)).toHaveLength(1);
+    expect(selectHubCandidates([b], first)).toEqual([]);
+    expect(selectHubCandidates([b], second)).toHaveLength(1);
+    const catalog = [a];
+    const [hit] = selectHubCandidates(catalog, first);
+    hit!.metadata.jurisdictions.push("modified");
+    expect(selectHubCandidates(catalog, first)[0]?.metadata.jurisdictions).toEqual([]);
+    a.name = second;
+    expect(selectHubCandidates(catalog, first)).toEqual([]);
+    expect(selectHubCandidates(catalog, second)).toHaveLength(1);
+  });
+
+  it("prevents delimiter aliases and keeps supplementary Han tokens well formed", () => {
+    const db = makeDb("one", ["topic"], [], "privacy");
+    const a = { ...db, name: "prefix\x1fkeyword", tagsJson: "[]" };
+    const b = { ...db, name: "prefix", tagsJson: "keyword\x1f[]" };
+    expect(selectHubCandidates([a], "keyword")).toHaveLength(1);
+    expect(selectHubCandidates([b], "keyword")).toEqual([]);
+    expect(tokenizeMultilingual("𠮷野家")).toEqual(["𠮷野家", "𠮷野", "野家"]);
+  });
+
+  it("reports context_unavailable for all-failed fan-outs with sync and async failures", async () => {
+    for (const max of [1, 2, 3]) {
+      const result = await routeAndQueryHub({}, { question: "privacy", max_databases: max }, {
+        listDatabases: async () => Array.from({ length: 3 }, (_, i) => makeDb(`denied-${i}`, ["privacy"], [], "privacy")),
+        listMarketListings: async () => [],
+        queryContext: (_env, { databaseId }) => {
+          if (databaseId === "denied-0") throw new Error("synchronous failure");
+          return Promise.reject(new Error("asynchronous failure"));
+        }
+      });
+      expect(result).toMatchObject({ matched: false, reason: "context_unavailable" });
+      expect(result.results).toHaveLength(max);
+      expect(result.results.every(({ context, error }) => context === null && !!error)).toBe(true);
+    }
+  });
+
   it("Benchmark: L1 snapshot and L2 fresh-array inverted index caches outperform naive per-query scan on 1,000 DBs", () => {
     const dbs: DatabaseSummary[] = Array.from({ length: 1_000 }, (_, i) =>
       makeDb(`db_${i}`, [`topic_${i}`, i % 200 === 0 ? "gdpr" : `domain_kw_${i}`], [`neg_${i}`], `dom_${i % 25}`)
     );
+    dbs.forEach(Object.freeze);
+    Object.freeze(dbs);
     const queries = Array.from({ length: 200 }, (_, i) => `gdpr topic_${(i * 7) % 1_000} details`);
 
     const naiveStart = performance.now();

@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Copy, Plug } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { buildMcpConnectSnippets, PUBLIC_HUB_MCP_URL, type McpClientKind } from "@/lib/hub-metadata";
 
 type Props = { hubUrl?: string; databaseId?: string; datasetName?: string; compact?: boolean };
@@ -9,17 +9,27 @@ type Props = { hubUrl?: string; databaseId?: string; datasetName?: string; compa
 export function ConnectToAiPanel({ hubUrl = PUBLIC_HUB_MCP_URL, databaseId, datasetName, compact = false }: Props) {
   const snippets = useMemo(() => buildMcpConnectSnippets({ hubUrl, databaseId, datasetName }), [hubUrl, databaseId, datasetName]);
   const [active, setActive] = useState<McpClientKind>("claude-code");
-  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
+  const [feedback, setFeedback] = useState<{ code: string; status: "copied" | "failed" } | null>(null);
+  const copyRequest = useRef(0);
   const selected = snippets.find((s) => s.id === active) ?? snippets[0]!;
+  const copyStatus = feedback?.code === selected.code ? feedback.status : "idle";
+
+  useEffect(() => {
+    if (feedback?.status !== "copied") return;
+    const timeout = window.setTimeout(() => setFeedback(null), 2000);
+    return () => window.clearTimeout(timeout);
+  }, [feedback]);
 
   async function copy() {
+    const request = ++copyRequest.current;
+    setFeedback(null);
+    let status: "copied" | "failed" = "copied";
     try {
       await navigator.clipboard.writeText(selected.code);
-      setCopyStatus("copied");
-      window.setTimeout(() => setCopyStatus("idle"), 2000);
     } catch {
-      setCopyStatus("failed");
+      status = "failed";
     }
+    if (copyRequest.current === request) setFeedback({ code: selected.code, status });
   }
 
   return (
@@ -53,7 +63,7 @@ export function ConnectToAiPanel({ hubUrl = PUBLIC_HUB_MCP_URL, databaseId, data
             aria-selected={s.id === selected.id}
             className={`min-h-9 rounded-lg border px-3 text-xs font-semibold ${s.id === selected.id ? "border-accent bg-accentSoft text-ink" : "border-line bg-paper text-muted hover:text-ink"}`}
             key={s.id}
-            onClick={() => { setActive(s.id); setCopyStatus("idle"); }}
+            onClick={() => { copyRequest.current++; setActive(s.id); setFeedback(null); }}
             role="tab"
             type="button"
           >
