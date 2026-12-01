@@ -101,6 +101,9 @@ struct HomeView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
+                if !UIApplication.shared.isProtectedDataAvailable {
+                    model.vaultAutoFill.deviceWillLock()
+                }
                 model.restoreSharedDatabaseSelection()
                 // Items the Share Extension queued wait here until the app can store and send them.
                 Task { await workItemModel.importQueuedCaptures() }
@@ -108,6 +111,12 @@ struct HomeView: View {
                 model.vaultAutoFill.appDidEnterBackground()
             }
             if phase != .inactive { model.assistantConversation.sceneChanged(active: phase == .active) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
+            model.vaultAutoFill.deviceWillLock()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+            model.vaultAutoFill.deviceProtectedDataDidBecomeAvailable()
         }
         .tint(KinicDesign.hotPink)
         .onChange(of: model.rootNavigationID) {

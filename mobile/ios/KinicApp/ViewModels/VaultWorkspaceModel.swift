@@ -118,6 +118,17 @@ final class VaultWorkspaceModel {
     // Active plaintext draft exists only while unlocked; on lock, unsaved edits are AES-GCM sealed under activeRootKey.
     private var storedEditorDraft: (context: VaultContext, draft: VaultItemEditorDraft)?
     @ObservationIgnored private var sealedEditorDraft: SealedEditorDraft?
+    @ObservationIgnored private var backgroundedAt: ContinuousClock.Instant?
+
+    nonisolated static let backgroundLockGraceDuration: Duration = .seconds(5 * 60)
+
+    nonisolated static func shouldLockAfterBackground(
+        since backgroundedAt: ContinuousClock.Instant,
+        at now: ContinuousClock.Instant
+    ) -> Bool {
+        let elapsed = backgroundedAt.duration(to: now)
+        return elapsed < .zero || elapsed >= backgroundLockGraceDuration
+    }
 
     private func clearEditorDrafts() {
         storedEditorDraft = nil
@@ -335,18 +346,43 @@ final class VaultWorkspaceModel {
         await restoreSavedSessionIfPresent()
     }
 
-    func appDidBecomeActive() {
+    func appDidBecomeActive(now: ContinuousClock.Instant = .now, isProtectedDataAvailable: Bool = true) {
+        if !isProtectedDataAvailable {
+            lock()
+        } else if let backgroundedAt {
+            self.backgroundedAt = nil
+            if Self.shouldLockAfterBackground(since: backgroundedAt, at: now) {
+                lock()
+            }
+        }
         guard !isPreviewFixture else { return }
         refreshOfflinePresence()
         Task { await refreshAutoFillProviderState() }
     }
 
-    func appDidEnterBackground() {
-        guard !isPreviewFixture, !isAuthenticating else { return }
+    func appDidEnterBackground(now: ContinuousClock.Instant = .now) {
+        guard !isAuthenticating, isUnlocked else { return }
+        if backgroundedAt == nil {
+            backgroundedAt = now
+        }
+    }
+
+    func deviceWillLock() {
+        guard !isAuthenticating else { return }
         lock()
     }
 
+    func deviceProtectedDataDidBecomeAvailable() {
+        guard !isAuthenticating else { return }
+        // If the device was locked while the app was suspended, protectedDataWillBecomeUnavailable
+        // may not have been delivered before suspension; lock on unlock detection to fail closed.
+        if backgroundedAt != nil {
+            lock()
+        }
+    }
+
     func lock() {
+        backgroundedAt = nil
         sealAndReleaseActiveEditorDraft()
         unlockRevision += 1
         activeRootKey = nil

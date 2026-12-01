@@ -273,6 +273,8 @@ private struct VaultItemEditorForm: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var visiblePasswordLoginIDs: Set<UUID> = []
+    @State private var passwordGeneratorLoginID: UUID?
+    @State private var pendingGeneratedPassword: (loginID: UUID, password: String)?
     @State private var isSaving = false
     @State private var saveError: String?
     @State private var confirmsDiscard = false
@@ -359,6 +361,44 @@ private struct VaultItemEditorForm: View {
                 if phase != .active { visiblePasswordLoginIDs.removeAll() }
             }
             .interactiveDismissDisabled(draft.hasUnsavedChanges || isSaving)
+            .sheet(
+                isPresented: Binding(
+                    get: { passwordGeneratorLoginID != nil },
+                    set: { if !$0 { passwordGeneratorLoginID = nil } }
+                )
+            ) {
+                VaultPasswordGeneratorSheet { generated in
+                    if let targetID = passwordGeneratorLoginID,
+                       let idx = draft.fields.logins.firstIndex(where: { $0.id == targetID }) {
+                        if draft.fields.logins[idx].password.isEmpty {
+                            draft.fields.logins[idx].password = generated
+                            visiblePasswordLoginIDs.insert(targetID)
+                        } else {
+                            pendingGeneratedPassword = (loginID: targetID, password: generated)
+                        }
+                    }
+                    passwordGeneratorLoginID = nil
+                }
+            }
+            .alert(
+                "Replace Password?",
+                isPresented: Binding(
+                    get: { pendingGeneratedPassword != nil },
+                    set: { if !$0 { pendingGeneratedPassword = nil } }
+                )
+            ) {
+                Button("Cancel", role: .cancel) { pendingGeneratedPassword = nil }
+                Button("Replace", role: .destructive) {
+                    if let pending = pendingGeneratedPassword,
+                       let idx = draft.fields.logins.firstIndex(where: { $0.id == pending.loginID }) {
+                        draft.fields.logins[idx].password = pending.password
+                        visiblePasswordLoginIDs.insert(pending.loginID)
+                    }
+                    pendingGeneratedPassword = nil
+                }
+            } message: {
+                Text("This will replace the current password for this login.")
+            }
             .alert("Discard Changes?", isPresented: $confirmsDiscard) {
                 Button("Keep Editing", role: .cancel) {}
                 Button("Discard", role: .destructive) { model.discardEditorDraft(presentation) }
@@ -368,8 +408,9 @@ private struct VaultItemEditorForm: View {
 
     @ViewBuilder
     private var credentialFormSections: some View {
+        let loginCount = draft.fields.logins.count
         ForEach($draft.fields.logins) { $login in
-            let canRemove = draft.fields.logins.count > 1
+            let canRemove = loginCount > 1
             let isVisible = visiblePasswordLoginIDs.contains(login.id)
             Section {
                 HStack {
@@ -409,6 +450,15 @@ private struct VaultItemEditorForm: View {
                     .autocorrectionDisabled()
 
                     Button {
+                        passwordGeneratorLoginID = login.id
+                    } label: {
+                        Image(systemName: "wand.and.stars")
+                            .foregroundStyle(KinicDesign.hotPink)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Generate password")
+
+                    Button {
                         if isVisible {
                             visiblePasswordLoginIDs.remove(login.id)
                         } else {
@@ -420,6 +470,11 @@ private struct VaultItemEditorForm: View {
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel(isVisible ? "Hide password" : "Show password")
+                }
+            } header: {
+                if loginCount > 1,
+                   let index = draft.fields.logins.firstIndex(where: { $0.id == login.id }) {
+                    Text("Login \(index + 1)")
                 }
             }
         }
@@ -471,7 +526,7 @@ private struct VaultItemEditorForm: View {
         } header: {
             Text("Notes")
         } footer: {
-            Text("Leaving the app locks the Vault. Unlock it to continue editing.")
+            Text("Vault locks when your iPhone locks or after 5 minutes in the background. Unlock it to continue editing.")
         }
     }
 

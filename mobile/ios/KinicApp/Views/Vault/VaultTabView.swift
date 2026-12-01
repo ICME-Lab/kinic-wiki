@@ -192,18 +192,22 @@ struct VaultTabView: View {
             HStack(spacing: 8) {
                 if showsVaultTitle {
                     if model.isSignedIn {
+                        let showsModeBadge = model.connectionMode != nil && model.connectionMode != .production
                         Button {
                             isChoosingVault = true
                         } label: {
                             HStack(spacing: 8) {
-                                Text(vaultTitle).lineLimit(1)
+                                Text(vaultTitle)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                    .layoutPriority(1)
                                 Image(systemName: "chevron.down")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.secondary)
-                                    .layoutPriority(1)
+                                    .fixedSize()
                             }
                             .font(.title3.weight(.semibold))
-                            .frame(minHeight: 44)
+                            .frame(maxWidth: showsModeBadge ? 150 : 210, minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -215,6 +219,8 @@ struct VaultTabView: View {
                         Text(vaultTitle)
                             .font(.title3.weight(.semibold))
                             .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: 210, alignment: .leading)
                     }
                 }
                 if let mode = model.connectionMode, mode != .production {
@@ -261,10 +267,12 @@ struct VaultTabView: View {
                         }
                         .disabled(model.busy)
 
-                        Button("Rename Vault", systemImage: "pencil") {
-                            renameDraft = model.selectedVaultHeader?.name ?? ""
-                            renameError = nil
-                            isShowingRenameVault = true
+                        if model.isUnlocked {
+                            Button("Rename Vault", systemImage: "pencil") {
+                                renameDraft = model.selectedVaultHeader?.name ?? ""
+                                renameError = nil
+                                isShowingRenameVault = true
+                            }
                         }
                     }
                     if model.isUnlocked {
@@ -273,7 +281,7 @@ struct VaultTabView: View {
                         }
                     }
                     Divider()
-                    Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                    Button("Sign Out of Vault", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                         showsSignOutConfirmation = true
                     }
                 } label: {
@@ -293,6 +301,7 @@ struct VaultTabView: View {
                     autoFillStatusCard
                     categoryFilterBar
                     if !model.searchQuery.isEmpty || model.selectedCategory != .all {
+                        let showsEmptyStateClear = model.filteredItems.isEmpty && !(model.items.isEmpty && model.canWrite)
                         HStack {
                             Text("Filtered · \(model.filteredItems.count) shown")
                                 .font(.caption)
@@ -303,9 +312,14 @@ struct VaultTabView: View {
                                 model.selectedCategory = .all
                             }
                             .font(.caption.weight(.semibold))
+                            .buttonStyle(.borderless)
+                            .fixedSize(horizontal: true, vertical: false)
                             .tint(KinicDesign.hotPink)
+                            .opacity(showsEmptyStateClear ? 0 : 1)
+                            .disabled(showsEmptyStateClear)
+                            .accessibilityHidden(showsEmptyStateClear)
                         }
-                        .padding(.horizontal, 4)
+                        .padding(.horizontal, 6)
                     }
                 }
                 .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
@@ -442,6 +456,7 @@ struct VaultTabView: View {
                 Text(statusSubheadline)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer(minLength: 8)
@@ -495,7 +510,11 @@ struct VaultTabView: View {
     private var statusHeadline: String {
         switch model.autoFillStatus {
         case .ready(let count, _):
-            "AutoFill Ready · \(count) \(count == 1 ? "login" : "logins")"
+            if count == 0 && model.itemCount(for: .logins) > 0 && model.offlineAutoFillVault == model.selectedVault {
+                "AutoFill · 0 logins with URL"
+            } else {
+                "AutoFill Ready · \(count) \(count == 1 ? "login" : "logins")"
+            }
         case .syncing:
             "Refreshing Vault…"
         case .providerDisabled:
@@ -511,10 +530,12 @@ struct VaultTabView: View {
 
     private var statusSubheadline: String {
         switch model.autoFillStatus {
-        case .ready(_, let syncedAt):
+        case .ready(let count, let syncedAt):
             if model.offlineAutoFillVault != model.selectedVault,
                let name = model.vaults.first(where: { $0.id == model.offlineAutoFillVault })?.name {
                 "Using \(name) · Updated \(syncedAt.formatted(.relative(presentation: .named)))"
+            } else if count == 0 && model.itemCount(for: .logins) > 0 {
+                "Add a URL to a login for AutoFill · Updated \(syncedAt.formatted(.relative(presentation: .named)))"
             } else {
                 "Updated \(syncedAt.formatted(.relative(presentation: .named)))"
             }
