@@ -22,7 +22,7 @@ const DOMAIN_LABELS: Record<string, string> = {
 
 const DOMAIN_SAMPLES: Record<string, string[]> = {
   privacy: ["EU GDPR breach notification deadline", "Japan APPI cross-border data transfer rules", "Consent requirements comparison"],
-  "tax-jp": ["インボイス制度の登録番号と記載要件", "青色申告とフリーランス新法の注意点", "2割特例の適用条件"],
+  "tax-jp": ["令和7年改正の基礎控除（所得250万円はいくら？）", "2026年10月以降のインボイス経過措置と3割特例", "フリーランス法の60日支払・30日前解除予告"],
   "llm-api": ["MCP Streamable HTTP transport rules", "Tool outputSchema and structuredContent", "Latest API rate limits and breaking changes"],
   security: ["JWT and OAuth token validation checklist", "SSRF and auth bypass prevention", "PR security review checklist"]
 };
