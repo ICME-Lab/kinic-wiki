@@ -99,7 +99,22 @@ describe("ExploreClient", () => {
         }
       ],
       graphLinks: [],
-      evidence: [],
+      evidence: [
+        {
+          nodePath: "/Knowledge/eu/gdpr-breach/rules.md",
+          refs: [
+            {
+              sourcePath: "/Sources/eur-lex-gdpr.md",
+              linkText: "EUR-Lex GDPR",
+              rawHref: "/Sources/eur-lex-gdpr.md",
+              viaPath: "/Knowledge/eu/gdpr-breach/rules.md",
+              sourceContentHash: null,
+              sourceUpdatedAt: null,
+              sourceEtag: null
+            }
+          ]
+        }
+      ],
       searchHits: []
     });
 
@@ -126,9 +141,11 @@ describe("ExploreClient", () => {
         "EU GDPR breach notification deadline",
         3000,
         undefined,
-        "/Knowledge"
+        "/Knowledge",
+        true
       );
     });
     await screen.findByText(/Article 33 requires notification within 72 hours\./);
+    expect(screen.getByText("EUR-Lex GDPR")).toBeTruthy();
   });
 });

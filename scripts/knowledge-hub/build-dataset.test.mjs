@@ -61,6 +61,9 @@ test("writeBundleToDisk outputs database-metadata.json and VFS hierarchy", () =>
     assert.ok(rules.includes("72 hours"));
     const skill = readFileSync(join(outDir, "vfs/Skills/cross-border-privacy-check/SKILL.md"), "utf8");
     assert.ok(skill.includes("cross-border-privacy-check"));
+    const uploadSh = readFileSync(join(outDir, "upload.sh"), "utf8");
+    assert.ok(uploadSh.includes("write-node --path \"/Knowledge/index.md\""));
+    assert.ok(uploadSh.includes("--kind source"));
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }

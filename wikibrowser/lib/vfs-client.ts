@@ -480,7 +480,8 @@ export async function queryContext(
   task: string,
   budgetTokens: number,
   identity?: Identity,
-  namespace?: string
+  namespace?: string,
+  includeEvidence = false
 ): Promise<QueryContext> {
   return callVfs(async () => {
     const actor = await createReadActor(canisterId, identity);
@@ -490,7 +491,7 @@ export async function queryContext(
       entities: [],
       namespace: namespace ? [namespace] : [],
       budget_tokens: budgetTokens,
-      include_evidence: false,
+      include_evidence: includeEvidence,
       depth: 1
     });
     if ("Err" in result) {

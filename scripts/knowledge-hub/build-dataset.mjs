@@ -252,10 +252,36 @@ export function validateBundle(bundle) {
   return { ok: errors.length === 0, errors };
 }
 
+export function buildUploadScript(bundle) {
+  const lines = [
+    "#!/usr/bin/env bash",
+    "set -euo pipefail",
+    "",
+    "# Upload this Knowledge Hub dataset bundle using kinic-vfs-cli.",
+    "# Usage: DB_ID=<database-id> bash upload.sh",
+    'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
+    'CLI="${KINIC_VFS_CLI:-kinic-vfs-cli}"',
+    'DB_ID="${DB_ID:?Set DB_ID=<target-database-id> before running upload.sh}"',
+    ""
+  ];
+
+  for (const vfsPath of bundle.files.keys()) {
+    const relPath = vfsPath.replace(/^\/+/u, "");
+    const kind = vfsPath.startsWith("/Sources/") ? "source" : "file";
+    lines.push(
+      `"$CLI" --database-id "$DB_ID" write-node --path ${JSON.stringify(vfsPath)} --kind ${kind} --input "$SCRIPT_DIR/vfs/${relPath}"`
+    );
+  }
+
+  lines.push("", `echo "Uploaded ${bundle.files.size} nodes to $DB_ID (${bundle.metadata.slug})"`, "");
+  return lines.join("\n");
+}
+
 export function writeBundleToDisk(bundle, outputRoot) {
   const datasetDir = join(outputRoot, bundle.metadata.slug);
   mkdirSync(datasetDir, { recursive: true });
   writeFileSync(join(datasetDir, "database-metadata.json"), JSON.stringify(bundle.metadata, null, 2) + "\n", "utf8");
+  writeFileSync(join(datasetDir, "upload.sh"), buildUploadScript(bundle), { encoding: "utf8", mode: 0o755 });
 
   for (const [vfsPath, content] of bundle.files.entries()) {
     const relPath = vfsPath.replace(/^\/+/u, "");

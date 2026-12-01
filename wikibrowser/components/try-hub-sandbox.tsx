@@ -45,7 +45,7 @@ export function TryHubSandbox({
     setLoading(true);
     setError(null);
     try {
-      const ctx = await queryContext(canisterId, databaseId, trimmed, 3000, undefined, "/Knowledge");
+      const ctx = await queryContext(canisterId, databaseId, trimmed, 3000, undefined, "/Knowledge", true);
       setResult(ctx);
     } catch (cause) {
       setError(errorMessage(cause));
@@ -147,6 +147,28 @@ export function TryHubSandbox({
                 <p className="mt-2 line-clamp-4 whitespace-pre-wrap text-xs leading-5 text-ink">
                   {entry.node.content}
                 </p>
+                {(() => {
+                  const refs = result.evidence
+                    .filter((ev) => ev.nodePath === entry.node.path)
+                    .flatMap((ev) => ev.refs);
+                  if (refs.length === 0) return null;
+                  return (
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-line pt-2">
+                      <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted">
+                        Sources:
+                      </span>
+                      {refs.slice(0, 3).map((ref) => (
+                        <Link
+                          className="rounded-md border border-line bg-white px-2 py-0.5 font-mono text-[11px] text-accentText no-underline hover:border-accent"
+                          href={hrefForPath(canisterId, databaseId, ref.sourcePath)}
+                          key={`${ref.sourcePath}:${ref.rawHref}`}
+                        >
+                          {ref.linkText || ref.sourcePath}
+                        </Link>
+                      ))}
+                    </div>
+                  );
+                })()}
               </article>
             ))
           )}

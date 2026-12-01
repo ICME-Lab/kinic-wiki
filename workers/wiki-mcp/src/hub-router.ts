@@ -114,6 +114,7 @@ const MAX_ALLOWED_DATABASES = 3;
 const MAX_CANDIDATES_FOR_RERANK = 5;
 const DEFAULT_HUB_BUDGET_TOKENS = 4_000;
 const MAX_HUB_BUDGET_TOKENS = 16_000;
+const MAX_HUB_NODE_CONTENT_CHARS = 8_000;
 const MIN_LEXICAL_SCORE = 3;
 const PREFERRED_BOOST = 1.5;
 const DEFAULT_PUBLIC_ORIGIN = "https://wiki.kinic.xyz";
@@ -469,19 +470,26 @@ export async function routeAndQueryHub(
     const outcome = settled[index]!;
     if (outcome.status === "fulfilled") {
       const ctx = outcome.value;
+      let anyClipped = false;
+      const nodes = ctx.nodes.map((entry) => {
+        const raw = entry.node.content;
+        const content = raw.length > MAX_HUB_NODE_CONTENT_CHARS ? raw.slice(0, MAX_HUB_NODE_CONTENT_CHARS) : raw;
+        if (content.length !== raw.length) anyClipped = true;
+        return {
+          path: entry.node.path,
+          kind: entry.node.kind,
+          content,
+          etag: entry.node.etag,
+          updated_at: entry.node.updatedAt
+        };
+      });
       return {
         ...summary,
         context: {
           task: ctx.task,
           namespace: ctx.namespace,
-          truncated: ctx.truncated,
-          nodes: ctx.nodes.map((entry) => ({
-            path: entry.node.path,
-            kind: entry.node.kind,
-            content: entry.node.content,
-            etag: entry.node.etag,
-            updated_at: entry.node.updatedAt
-          })),
+          truncated: ctx.truncated || anyClipped,
+          nodes,
           evidence: ctx.evidence.map((ev) => ({
             node_path: ev.nodePath,
             refs: ev.refs.map((ref) => ({
