@@ -247,7 +247,12 @@ async fn execute_cli(mut cli: Cli) -> Result<()> {
     };
     let scope_root = vfs_cli_app::identity_policy::project_root(&scope_cwd)?;
     let grant = if let Some(home) = std::env::var_os("HOME") {
-        vfs_cli_app::identity_policy::lookup(std::path::Path::new(&home), &scope_root, &connection)?
+        vfs_cli_app::identity_policy::lookup_for_command(
+            std::path::Path::new(&home),
+            &scope_root,
+            &connection,
+            &cli.command,
+        )?
     } else {
         None
     };

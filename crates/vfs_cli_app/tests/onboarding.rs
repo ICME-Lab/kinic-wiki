@@ -115,19 +115,102 @@ fn scoped_grant_rejects_positional_database_changes_before_credentials() {
 
 #[cfg(unix)]
 #[test]
-fn scoped_grant_rejects_operations_without_a_database_scope() {
+fn scoped_grant_rejects_unscoped_mutating_operations() {
+    scoped_command_case(
+        &["database", "create", "new-db"],
+        Some("scoped identity grant cannot authorize this command"),
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn scoped_grant_allows_readonly_inspection_without_database_id() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    use vfs_cli_app::identity_policy::{Grant, save};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let home = root.join("home");
+    let bin = root.join("bin");
+    fs::create_dir(&bin).unwrap();
+    fs::create_dir(root.join(".git")).unwrap();
+    let id = home.join("icp/identity");
+    fs::create_dir_all(&id).unwrap();
+    fs::write(
+        id.join("identity_list.json"),
+        r#"{"v":1,"identities":{"fixture":{"kind":"keyring"}}}"#,
+    )
+    .unwrap();
+    fs::write(
+        bin.join("icp"),
+        "#!/bin/sh\nif [ \"$1 $2\" = 'identity default' ]; then echo fixture; else exit 77; fi\n",
+    )
+    .unwrap();
+    fs::set_permissions(bin.join("icp"), fs::Permissions::from_mode(0o755)).unwrap();
+    save(
+        &home,
+        &Grant {
+            project_root: root.clone(),
+            replica_host: "http://127.0.0.1:1".into(),
+            canister_id: "aaaaa-aa".into(),
+            database_id: "allowed-db".into(),
+            identity_name: "fixture".into(),
+            principal: "aaaaa-aa".into(),
+        },
+    )
+    .unwrap();
+
     for args in [
-        vec!["database", "create", "new-db"],
         vec!["database", "list"],
+        vec!["identity", "show"],
         vec!["market", "entitlements"],
         vec!["cycles", "config"],
-        vec!["read-public-node", "--public-id", "public-node"],
     ] {
-        scoped_command_case(
-            &args,
-            Some("scoped identity grant cannot authorize this command"),
+        let output = Command::new(env!("CARGO_BIN_EXE_kinic-vfs-cli"))
+            .current_dir(&root)
+            .env_clear()
+            .env("HOME", &home)
+            .env("ICP_HOME", home.join("icp"))
+            .env("PATH", &bin)
+            .args([
+                "--replica-host",
+                "http://127.0.0.1:1",
+                "--canister-id",
+                "aaaaa-aa",
+            ])
+            .args(&args)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("failed to export icp-cli identity `fixture`"),
+            "{args:?}: expected scoped grant to allow command and reach identity export, got: {stderr}"
         );
     }
+
+    // Mutating / DB-scoped commands without --database-id still fail with an actionable error.
+    let output = Command::new(env!("CARGO_BIN_EXE_kinic-vfs-cli"))
+        .current_dir(&root)
+        .env_clear()
+        .env("HOME", &home)
+        .env("ICP_HOME", home.join("icp"))
+        .env("PATH", &bin)
+        .args([
+            "--replica-host",
+            "http://127.0.0.1:1",
+            "--canister-id",
+            "aaaaa-aa",
+            "read-node",
+            "--path",
+            "/Knowledge/test",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("no database_id selected (authorized database: `allowed-db`)"),
+        "expected actionable missing database_id error, got: {stderr}"
+    );
 }
 
 #[cfg(unix)]
