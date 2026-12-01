@@ -1,22 +1,12 @@
 // Where: workers/wiki-mcp/src/hub-router.ts
-// What: Auto-routing engine for Kinic Wiki Knowledge Hub (/hub/mcp and ask_hub).
-// Why: Users should connect one MCP endpoint and let the Hub pick relevant datasets automatically with noise guards and provenance.
+// What: Inverted-index auto-routing engine for Kinic Wiki Knowledge Hub (/hub/mcp and ask_hub).
+// Why: Routes questions to relevant datasets in O(query_tokens * matches) with noise guards and bounded outputs.
 
 import { JevError, rerankWithJev } from "@kinic/jev-reranker";
+import { parseHubDatasetMetadata, parseTagsJson, type HubDatasetMetadata } from "@kinic/vfs-client-core/hub-metadata";
 import { listDatabases, queryContext, type DatabaseSummary, type QueryContext, type RuntimeEnv } from "./vfs.js";
 
-export type HubDatasetMetadata = {
-  isHubDataset: boolean;
-  domain: string | null;
-  jurisdictions: string[];
-  tags: string[];
-  plainTags: string[];
-  source: string | null;
-  lastSyncedAt: string | null;
-  cadence: string | null;
-  whenToUse: string | null;
-  whenNotToUse: string | null;
-};
+export { parseTagsJson, type HubDatasetMetadata };
 
 export type ScoredHubCandidate = {
   database: DatabaseSummary;
@@ -53,21 +43,10 @@ export type HubRoutedResultItem = HubRoutedDatasetSummary & {
     task: string;
     namespace: string;
     truncated: boolean;
-    nodes: Array<{
-      path: string;
-      kind: string;
-      content: string;
-      etag: string;
-      updated_at: string;
-    }>;
+    nodes: Array<{ path: string; kind: string; content: string; etag: string; updated_at: string }>;
     evidence: Array<{
       node_path: string;
-      refs: Array<{
-        source_path: string;
-        link_text: string;
-        raw_href: string;
-        source_updated_at: string | null;
-      }>;
+      refs: Array<{ source_path: string; link_text: string; raw_href: string; source_updated_at: string | null }>;
     }>;
   } | null;
   error: string | null;
@@ -100,239 +79,159 @@ export type HubRouterDeps = {
   databaseUrl?: (env: RuntimeEnv, databaseId: string) => string;
 };
 
-const ASCII_STOP_WORDS = new Set([
-  "a", "an", "the", "is", "are", "was", "were", "be", "been", "being",
-  "to", "of", "in", "on", "for", "by", "with", "about", "as", "at", "from",
-  "and", "or", "not", "this", "that", "these", "those", "it", "its",
-  "what", "when", "where", "who", "why", "how", "which", "can", "could",
-  "should", "would", "do", "does", "did", "please", "tell", "me", "explain",
-  "hello", "hi", "hey", "thanks", "thank", "you", "good", "morning", "evening"
-]);
+const STOP = new Set(
+  "a an the is are was were be been being to of in on for by with about as at from and or not this that these those it its what when where who why how which can could should would do does did please tell me explain hello hi hey thanks thank you good morning evening".split(" ")
+);
 
-const DEFAULT_MAX_DATABASES = 2;
-const MAX_ALLOWED_DATABASES = 3;
-const MAX_CANDIDATES_FOR_RERANK = 5;
-const DEFAULT_HUB_BUDGET_TOKENS = 4_000;
-const MAX_HUB_BUDGET_TOKENS = 16_000;
-const MAX_HUB_NODE_CONTENT_CHARS = 8_000;
+export const MAX_HUB_NODE_CONTENT_CHARS = 8_000;
 const MIN_LEXICAL_SCORE = 3;
 const PREFERRED_BOOST = 1.5;
-const DEFAULT_PUBLIC_ORIGIN = "https://wiki.kinic.xyz";
 
-export function parseTagsJson(tagsJson: string): string[] {
-  try {
-    const decoded: unknown = JSON.parse(tagsJson);
-    if (Array.isArray(decoded)) {
-      return decoded
-        .filter((tag): tag is string => typeof tag === "string" && tag.trim().length > 0)
-        .map((tag) => tag.trim());
-    }
-  } catch {
-    return [];
-  }
-  return [];
-}
-
-function extractLabeledLine(text: string | null | undefined, label: string): string | null {
-  if (!text) return null;
-  const regex = new RegExp(`(?:^|\\n)\\s*${label}\\s*:\\s*([^\\n]+)`, "i");
-  const match = text.match(regex);
-  return match?.[1]?.trim() || null;
-}
+const metaCache = new WeakMap<DatabaseSummary, HubDatasetMetadata>();
+type HubIndex = {
+  metas: HubDatasetMetadata[];
+  postings: Map<string, Array<{ idx: number; weight: number }>>;
+  negatives: Map<string, number[]>;
+};
+const indexCache = new WeakMap<readonly DatabaseSummary[], HubIndex>();
 
 export function parseHubMetadata(database: DatabaseSummary): HubDatasetMetadata {
-  const tags = parseTagsJson(database.tagsJson);
-  let isHubDataset = false;
-  let domain: string | null = null;
-  const jurisdictions: string[] = [];
-  const plainTags: string[] = [];
-  let source: string | null = null;
-  let lastSyncedAt: string | null = null;
-  let cadence: string | null = null;
-
-  for (const tag of tags) {
-    const lower = tag.toLowerCase();
-    if (lower === "hub:dataset") {
-      isHubDataset = true;
-    } else if (lower.startsWith("domain:") && tag.length > 7) {
-      domain = tag.slice(7).trim().toLowerCase();
-    } else if (lower.startsWith("jurisdiction:") && tag.length > 13) {
-      jurisdictions.push(tag.slice(13).trim().toLowerCase());
-    } else if (lower.startsWith("source:") && tag.length > 7) {
-      source = tag.slice(7).trim();
-    } else if (lower.startsWith("synced:") && tag.length > 7) {
-      lastSyncedAt = tag.slice(7).trim();
-    } else if (lower.startsWith("cadence:") && tag.length > 8) {
-      cadence = tag.slice(8).trim().toLowerCase();
-    } else {
-      plainTags.push(tag);
-    }
+  let cached = metaCache.get(database);
+  if (!cached) {
+    cached = parseHubDatasetMetadata(database.tagsJson, database.llmSummary);
+    metaCache.set(database, cached);
   }
-
-  let whenToUse = extractLabeledLine(database.llmSummary, "when to use");
-  let whenNotToUse = extractLabeledLine(database.llmSummary, "when not to use");
-
-  if (!whenToUse && !whenNotToUse && database.llmSummary?.trim().startsWith("{")) {
-    try {
-      const parsed = JSON.parse(database.llmSummary) as Record<string, unknown>;
-      if (typeof parsed.when_to_use === "string") whenToUse = parsed.when_to_use.trim();
-      if (typeof parsed.when_not_to_use === "string") whenNotToUse = parsed.when_not_to_use.trim();
-      if (!domain && typeof parsed.domain === "string") domain = parsed.domain.trim().toLowerCase();
-      if (!source && typeof parsed.source === "string") source = parsed.source.trim();
-      if (!lastSyncedAt && typeof parsed.last_synced_at === "string") lastSyncedAt = parsed.last_synced_at.trim();
-    } catch {
-      // Plain text summary; ignore JSON parse error.
-    }
-  }
-
-  return {
-    isHubDataset,
-    domain,
-    jurisdictions,
-    tags,
-    plainTags,
-    source,
-    lastSyncedAt,
-    cadence,
-    whenToUse,
-    whenNotToUse
-  };
+  return cached;
 }
 
-/**
- * Extracts normalized tokens supporting both ASCII words and CJK (Japanese/Chinese/Korean) bigrams.
- */
 export function tokenizeMultilingual(text: string): string[] {
   const normalized = text.normalize("NFKC").toLowerCase();
   const tokens = new Set<string>();
-
-  for (const match of normalized.matchAll(/[a-z0-9][a-z0-9._-]{1,}/gu)) {
-    const token = match[0].replace(/^[._-]+|[._-]+$/gu, "");
-    if (token.length >= 2 && !ASCII_STOP_WORDS.has(token)) {
-      tokens.add(token);
-    }
+  for (const m of normalized.matchAll(/[a-z0-9][a-z0-9._-]{1,}/gu)) {
+    const t = m[0].replace(/^[._-]+|[._-]+$/gu, "");
+    if (t.length >= 2 && !STOP.has(t)) tokens.add(t);
   }
-
-  // Extract Han (kanji) and Katakana (with prolonged sound mark) sequences separately
-  // so compound phrases like "インボイス制度" yield both "インボイス" and "制度".
-  for (const pattern of [/\p{Script=Han}{2,}/gu, /[\p{Script=Katakana}ー]{2,}/gu]) {
-    for (const match of normalized.matchAll(pattern)) {
-      const term = match[0];
+  // Keep Han and Katakana runs separate so compound words like "インボイス制度" yield both terms.
+  for (const re of [/\p{Script=Han}{2,}/gu, /[\p{Script=Katakana}ー]{2,}/gu]) {
+    for (const m of normalized.matchAll(re)) {
+      const term = m[0];
       tokens.add(term);
-      if (term.length > 2) {
-        for (let i = 0; i < term.length - 1; i++) {
-          tokens.add(term.slice(i, i + 2));
-        }
-      }
+      for (let i = 0; i < term.length - 1 && term.length > 2; i++) tokens.add(term.slice(i, i + 2));
     }
   }
-
   return [...tokens].slice(0, 48);
 }
 
-export function scoreHubDatabase(
-  database: DatabaseSummary,
-  queryTokens: string[],
-  options: { preferred?: boolean } = {}
-): ScoredHubCandidate {
-  const metadata = parseHubMetadata(database);
-  if (queryTokens.length === 0) {
-    return { database, metadata, score: 0, matchedTokens: [], preferred: Boolean(options.preferred) };
-  }
+function getHubIndex(databases: readonly DatabaseSummary[]): HubIndex {
+  const cached = indexCache.get(databases);
+  if (cached) return cached;
 
-  const fields: Array<{ text: string; weight: number }> = [
-    { text: database.name, weight: 4 },
-    { text: [metadata.domain ?? "", ...metadata.jurisdictions, ...metadata.plainTags].join(" "), weight: 3 },
-    { text: metadata.whenToUse ?? "", weight: 3 },
-    { text: database.llmSummary ?? "", weight: 2 },
-    { text: database.description, weight: 1.5 }
-  ].map((field) => ({ ...field, text: field.text.normalize("NFKC").toLowerCase() }));
+  const metas: HubDatasetMetadata[] = new Array(databases.length);
+  const postings = new Map<string, Array<{ idx: number; weight: number }>>();
+  const negatives = new Map<string, number[]>();
 
-  const negativeText = (metadata.whenNotToUse ?? "").normalize("NFKC").toLowerCase();
+  for (let idx = 0; idx < databases.length; idx++) {
+    const db = databases[idx]!;
+    const meta = parseHubMetadata(db);
+    metas[idx] = meta;
 
-  let score = 0;
-  let negativeHits = 0;
-  const matchedTokens: string[] = [];
+    const weights = new Map<string, number>();
+    const addField = (text: string | null | undefined, weight: number) => {
+      if (!text) return;
+      for (const tok of tokenizeMultilingual(text)) {
+        weights.set(tok, (weights.get(tok) ?? 0) + weight);
+      }
+    };
+    const positiveSummary = db.llmSummary?.replace(/(?:^|\n)\s*when not to use\s*:[^\n]*/gi, "") ?? null;
+    addField(db.name, 4);
+    addField([meta.domain ?? "", ...meta.jurisdictions, ...meta.plainTags].join(" "), 3);
+    addField(meta.whenToUse, 3);
+    addField(positiveSummary, 2);
+    addField(db.description, 1.5);
 
-  for (const token of queryTokens) {
-    let tokenScore = 0;
-    for (const field of fields) {
-      if (field.text && field.text.includes(token)) {
-        tokenScore += field.weight;
+    for (const [tok, weight] of weights) {
+      let list = postings.get(tok);
+      if (!list) postings.set(tok, (list = []));
+      list.push({ idx, weight });
+    }
+    if (meta.whenNotToUse) {
+      for (const tok of tokenizeMultilingual(meta.whenNotToUse)) {
+        let list = negatives.get(tok);
+        if (!list) negatives.set(tok, (list = []));
+        list.push(idx);
       }
     }
-    if (tokenScore > 0) {
-      score += tokenScore;
-      matchedTokens.push(token);
-    }
-    if (negativeText && negativeText.includes(token)) {
-      negativeHits++;
-    }
   }
 
-  if (negativeHits > 0) {
-    score = Math.max(0, score - negativeHits * 3);
-  }
-
-  if (score > 0 && metadata.isHubDataset) {
-    score += 0.5;
-  }
-
-  const preferred = Boolean(options.preferred);
-  if (score > 0 && preferred) {
-    score += PREFERRED_BOOST;
-  }
-
-  return { database, metadata, score, matchedTokens, preferred };
+  const built: HubIndex = { metas, postings, negatives };
+  indexCache.set(databases, built);
+  return built;
 }
 
 export function selectHubCandidates(
-  databases: DatabaseSummary[],
+  databases: readonly DatabaseSummary[],
   question: string,
-  options: {
-    domain?: string;
-    preferredDatabaseIds?: string[];
-    maxCandidates?: number;
-    minScore?: number;
-  } = {}
+  options: { domain?: string; preferredDatabaseIds?: string[]; maxCandidates?: number; minScore?: number } = {}
 ): ScoredHubCandidate[] {
   const tokens = tokenizeMultilingual(question);
-  if (tokens.length === 0) {
-    return [];
+  if (tokens.length === 0 || databases.length === 0) return [];
+
+  const index = getHubIndex(databases);
+  const scores = new Map<number, number>();
+  const matched = new Map<number, string[]>();
+
+  for (const tok of tokens) {
+    const hits = index.postings.get(tok);
+    if (hits) {
+      for (const { idx, weight } of hits) {
+        scores.set(idx, (scores.get(idx) ?? 0) + weight);
+        let m = matched.get(idx);
+        if (!m) matched.set(idx, (m = []));
+        m.push(tok);
+      }
+    }
+  }
+  // Apply negative penalties in a second pass so scoring is strictly commutative over token order.
+  for (const tok of tokens) {
+    const negs = index.negatives.get(tok);
+    if (negs) {
+      for (const idx of negs) {
+        if (scores.has(idx)) scores.set(idx, Math.max(0, scores.get(idx)! - 3));
+      }
+    }
   }
 
   const domainFilter = options.domain?.trim().toLowerCase() || null;
   const preferredSet = new Set((options.preferredDatabaseIds ?? []).map((id) => id.trim()).filter(Boolean));
   const minScore = options.minScore ?? MIN_LEXICAL_SCORE;
-  const maxCandidates = options.maxCandidates ?? MAX_CANDIDATES_FOR_RERANK;
+  const results: ScoredHubCandidate[] = [];
 
-  return databases
-    .map((database) => scoreHubDatabase(database, tokens, { preferred: preferredSet.has(database.databaseId) }))
-    .filter((candidate) => {
-      if (domainFilter && candidate.metadata.domain !== domainFilter) {
-        return false;
-      }
-      return candidate.score >= minScore;
-    })
+  for (const [idx, rawScore] of scores) {
+    const database = databases[idx]!;
+    const metadata = index.metas[idx]!;
+    if (domainFilter && metadata.domain !== domainFilter) continue;
+    let score = rawScore;
+    if (score > 0 && metadata.isHubDataset) score += 0.5;
+    const preferred = preferredSet.has(database.databaseId);
+    if (score > 0 && preferred) score += PREFERRED_BOOST;
+    if (score >= minScore) {
+      results.push({ database, metadata, score, matchedTokens: matched.get(idx) ?? [], preferred });
+    }
+  }
+
+  return results
     .sort(
-      (left, right) =>
-        right.score - left.score ||
-        Number(right.preferred) - Number(left.preferred) ||
-        left.database.name.localeCompare(right.database.name) ||
-        left.database.databaseId.localeCompare(right.database.databaseId)
+      (a, b) =>
+        b.score - a.score ||
+        Number(b.preferred) - Number(a.preferred) ||
+        a.database.name.localeCompare(b.database.name) ||
+        a.database.databaseId.localeCompare(b.database.databaseId)
     )
-    .slice(0, maxCandidates);
+    .slice(0, options.maxCandidates ?? 5);
 }
 
-function defaultDatabaseUrl(env: RuntimeEnv, databaseId: string): string {
-  const origin = (env.KINIC_WIKI_PUBLIC_ORIGIN ?? DEFAULT_PUBLIC_ORIGIN).replace(/\/+$/u, "");
-  return `${origin}/db/${encodeURIComponent(databaseId)}`;
-}
-
-function clampInt(value: number | undefined, fallback: number, min: number, max: number): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
-  return Math.max(min, Math.min(max, Math.trunc(value)));
-}
+const clamp = (v: number | undefined, fallback: number, min: number, max: number) =>
+  typeof v === "number" && Number.isFinite(v) ? Math.max(min, Math.min(max, Math.trunc(v))) : fallback;
 
 export async function routeAndQueryHub(
   env: RuntimeEnv,
@@ -341,72 +240,38 @@ export async function routeAndQueryHub(
 ): Promise<AskHubOutput> {
   const question = input.question.replace(/\s+/gu, " ").trim();
   if (!question) {
-    return {
-      matched: false,
-      reason: "empty_question",
-      question: "",
-      routing_method: "none",
-      selected_databases: [],
-      results: []
-    };
+    return { matched: false, reason: "empty_question", question: "", routing_method: "none", selected_databases: [], results: [] };
   }
 
-  const fetchDatabases = deps.listDatabases ?? listDatabases;
-  const fetchContext = deps.queryContext ?? queryContext;
-  const rerank = deps.rerank ?? rerankWithJev;
-  const buildUrl = deps.databaseUrl ?? defaultDatabaseUrl;
-
-  const databases = await fetchDatabases(env);
+  const databases = await (deps.listDatabases ?? listDatabases)(env);
   if (databases.length === 0) {
-    return {
-      matched: false,
-      reason: "no_visible_databases",
-      question,
-      routing_method: "none",
-      selected_databases: [],
-      results: []
-    };
+    return { matched: false, reason: "no_visible_databases", question, routing_method: "none", selected_databases: [], results: [] };
   }
 
-  const maxDatabases = clampInt(input.max_databases, DEFAULT_MAX_DATABASES, 1, MAX_ALLOWED_DATABASES);
+  const maxDatabases = clamp(input.max_databases, 2, 1, 3);
   const candidates = selectHubCandidates(databases, question, {
     domain: input.domain,
     preferredDatabaseIds: input.preferred_database_ids,
-    maxCandidates: MAX_CANDIDATES_FOR_RERANK
+    maxCandidates: 5
   });
-
   if (candidates.length === 0) {
-    return {
-      matched: false,
-      reason: "no_relevant_dataset",
-      question,
-      routing_method: "lexical",
-      selected_databases: [],
-      results: []
-    };
+    return { matched: false, reason: "no_relevant_dataset", question, routing_method: "lexical", selected_databases: [], results: [] };
   }
 
   let selected = candidates.slice(0, maxDatabases);
   let routingMethod: "lexical" | "jev_rerank" = "lexical";
-
   const canRerank =
     candidates.length > 1 &&
     (deps.rerank !== undefined || (env.MCP_SEARCH_RERANK_ENABLED === "true" && Boolean(env.TYPESAFE_API_KEY?.trim())));
 
   if (canRerank) {
     try {
-      const candidateById = new Map(candidates.map((candidate) => [candidate.database.databaseId, candidate]));
-      const reranked = await rerank({
+      const byId = new Map(candidates.map((c) => [c.database.databaseId, c]));
+      const reranked = await (deps.rerank ?? rerankWithJev)({
         intent: question,
-        candidates: candidates.map((candidate) => ({
-          path: candidate.database.databaseId,
-          preview: [
-            candidate.database.name,
-            candidate.metadata.domain ? `domain:${candidate.metadata.domain}` : "",
-            candidate.database.description,
-            candidate.metadata.whenToUse ? `When to use: ${candidate.metadata.whenToUse}` : "",
-            candidate.metadata.whenNotToUse ? `When not to use: ${candidate.metadata.whenNotToUse}` : ""
-          ]
+        candidates: candidates.map((c) => ({
+          path: c.database.databaseId,
+          preview: [c.database.name, c.metadata.domain ? `domain:${c.metadata.domain}` : "", c.database.description, c.metadata.whenToUse ?? ""]
             .filter(Boolean)
             .join(" | ")
         })),
@@ -418,27 +283,20 @@ export async function routeAndQueryHub(
         maxRequestBytes: 32_768,
         maxResponseBytes: 32_768
       });
-      const resolved = reranked.candidates
-        .slice(0, maxDatabases)
-        .map((item) => candidateById.get(item.path))
-        .filter((item): item is ScoredHubCandidate => item !== undefined);
+      const resolved = reranked.candidates.slice(0, maxDatabases).map((i) => byId.get(i.path)).filter((x): x is ScoredHubCandidate => !!x);
       if (resolved.length > 0) {
         selected = resolved;
         routingMethod = "jev_rerank";
       }
     } catch (error) {
-      const code = error instanceof JevError ? error.code : "jev_unavailable";
-      console.log(JSON.stringify({ event: "mcp_hub_route_fallback", reason: code }));
+      console.log(JSON.stringify({ event: "mcp_hub_route_fallback", reason: error instanceof JevError ? error.code : "jev_unavailable" }));
     }
   }
 
-  const perDbBudget = Math.max(
-    1_000,
-    Math.floor(clampInt(input.budget_tokens, DEFAULT_HUB_BUDGET_TOKENS, 1_000, MAX_HUB_BUDGET_TOKENS) / selected.length)
-  );
-  const includeEvidence = input.include_evidence ?? true;
-  const depth = clampInt(input.depth, 1, 0, 2);
+  const buildUrl = deps.databaseUrl ?? ((e, id) => `${(e.KINIC_WIKI_PUBLIC_ORIGIN ?? "https://wiki.kinic.xyz").replace(/\/+$/u, "")}/db/${encodeURIComponent(id)}`);
+  const perDbBudget = Math.max(1_000, Math.floor(clamp(input.budget_tokens, 4_000, 1_000, 16_000) / selected.length));
   const entities = tokenizeMultilingual(question).slice(0, 8);
+  const fetchContext = deps.queryContext ?? queryContext;
 
   const summaries: HubRoutedDatasetSummary[] = selected.map((item) => ({
     database_id: item.database.databaseId,
@@ -460,62 +318,38 @@ export async function routeAndQueryHub(
         entities,
         namespace: "/Knowledge",
         budgetTokens: perDbBudget,
-        includeEvidence,
-        depth
+        includeEvidence: input.include_evidence ?? true,
+        depth: clamp(input.depth, 1, 0, 2)
       })
     )
   );
 
-  const results: HubRoutedResultItem[] = summaries.map((summary, index) => {
-    const outcome = settled[index]!;
-    if (outcome.status === "fulfilled") {
-      const ctx = outcome.value;
-      let anyClipped = false;
-      const nodes = ctx.nodes.map((entry) => {
-        const raw = entry.node.content;
-        const content = raw.length > MAX_HUB_NODE_CONTENT_CHARS ? raw.slice(0, MAX_HUB_NODE_CONTENT_CHARS) : raw;
-        if (content.length !== raw.length) anyClipped = true;
-        return {
-          path: entry.node.path,
-          kind: entry.node.kind,
-          content,
-          etag: entry.node.etag,
-          updated_at: entry.node.updatedAt
-        };
-      });
-      return {
-        ...summary,
-        context: {
-          task: ctx.task,
-          namespace: ctx.namespace,
-          truncated: ctx.truncated || anyClipped,
-          nodes,
-          evidence: ctx.evidence.map((ev) => ({
-            node_path: ev.nodePath,
-            refs: ev.refs.map((ref) => ({
-              source_path: ref.sourcePath,
-              link_text: ref.linkText,
-              raw_href: ref.rawHref,
-              source_updated_at: ref.sourceUpdatedAt
-            }))
-          }))
-        },
-        error: null
-      };
+  const results: HubRoutedResultItem[] = summaries.map((summary, i) => {
+    const out = settled[i]!;
+    if (out.status !== "fulfilled") {
+      return { ...summary, context: null, error: out.reason instanceof Error ? out.reason.message : "context query failed" };
     }
+    const ctx = out.value;
+    let clipped = false;
+    const nodes = ctx.nodes.map(({ node }) => {
+      const content = node.content.length > MAX_HUB_NODE_CONTENT_CHARS ? ((clipped = true), node.content.slice(0, MAX_HUB_NODE_CONTENT_CHARS)) : node.content;
+      return { path: node.path, kind: node.kind, content, etag: node.etag, updated_at: node.updatedAt };
+    });
     return {
       ...summary,
-      context: null,
-      error: outcome.reason instanceof Error ? outcome.reason.message : "context query failed"
+      context: {
+        task: ctx.task,
+        namespace: ctx.namespace,
+        truncated: ctx.truncated || clipped,
+        nodes,
+        evidence: ctx.evidence.map((ev) => ({
+          node_path: ev.nodePath,
+          refs: ev.refs.map((r) => ({ source_path: r.sourcePath, link_text: r.linkText, raw_href: r.rawHref, source_updated_at: r.sourceUpdatedAt }))
+        }))
+      },
+      error: null
     };
   });
 
-  return {
-    matched: true,
-    reason: "matched",
-    question,
-    routing_method: routingMethod,
-    selected_databases: summaries,
-    results
-  };
+  return { matched: true, reason: "matched", question, routing_method: routingMethod, selected_databases: summaries, results };
 }
