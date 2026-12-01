@@ -3,7 +3,7 @@
 import { AppLink as Link } from "@/components/app-link";
 import { ConnectToAiPanel } from "@/components/connect-to-ai-panel";
 import { TryHubSandbox } from "@/components/try-hub-sandbox";
-import { Calendar, Compass, Database, ExternalLink, FlaskConical, Search, Sparkles, Store } from "lucide-react";
+import { Calendar, Compass, Database, ExternalLink, FlaskConical, Pin, Search, Sparkles, Store } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { formatDomainLabel, parseHubDatasetMetadata, type HubDatasetMetadata } from "@/lib/hub-metadata";
 import { formatTokenAmountFromE8s } from "@/lib/kinic-amount";
@@ -65,6 +65,17 @@ export function mergeExploreDatasets(publicDatabases: DatabaseSummary[], listing
 const pill = (active: boolean) =>
   `rounded-lg border px-3 text-xs font-semibold ${active ? "border-accent bg-accentSoft text-ink" : "border-line bg-paper text-muted hover:text-ink"}`;
 
+const PIN_STORAGE_KEY = "kinic_hub_pinned_dbs";
+function readPinned(): string[] {
+  try {
+    const raw = window.localStorage.getItem(PIN_STORAGE_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 export function ExploreClient({ canisterId }: { canisterId: string }) {
   const [items, setItems] = useState<ExploreDatasetItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -73,6 +84,19 @@ export function ExploreClient({ canisterId }: { canisterId: string }) {
   const [pricing, setPricing] = useState<PricingFilter>("all");
   const [domain, setDomain] = useState("all");
   const [sandboxId, setSandboxId] = useState<string | null>(null);
+  const [pinnedIds, setPinnedIds] = useState<string[]>(() => (typeof window !== "undefined" ? readPinned() : []));
+
+  function togglePin(databaseId: string) {
+    setPinnedIds((prev) => {
+      const next = prev.includes(databaseId) ? prev.filter((id) => id !== databaseId) : [...prev, databaseId];
+      try {
+        window.localStorage.setItem(PIN_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota/privacy mode errors.
+      }
+      return next;
+    });
+  }
 
   useEffect(() => {
     if (!canisterId) {
@@ -97,16 +121,19 @@ export function ExploreClient({ canisterId }: { canisterId: string }) {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return items.filter((item) => {
-      if ((pricing === "free" && !item.isPublicFree) || (pricing === "paid" && !item.listingId)) return false;
-      if (domain !== "all" && item.metadata.domain !== domain) return false;
-      if (!q) return true;
-      return [item.name, item.description, item.metadata.domain ?? "", item.metadata.source ?? "", item.metadata.whenToUse ?? "", ...item.metadata.plainTags, ...item.metadata.jurisdictions]
-        .join("\n")
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [domain, items, pricing, query]);
+    const pinnedSet = new Set(pinnedIds);
+    return items
+      .filter((item) => {
+        if ((pricing === "free" && !item.isPublicFree) || (pricing === "paid" && !item.listingId)) return false;
+        if (domain !== "all" && item.metadata.domain !== domain) return false;
+        if (!q) return true;
+        return [item.name, item.description, item.metadata.domain ?? "", item.metadata.source ?? "", item.metadata.whenToUse ?? "", ...item.metadata.plainTags, ...item.metadata.jurisdictions]
+          .join("\n")
+          .toLowerCase()
+          .includes(q);
+      })
+      .sort((a, b) => Number(pinnedSet.has(b.databaseId)) - Number(pinnedSet.has(a.databaseId)));
+  }, [domain, items, pinnedIds, pricing, query]);
 
   const sandbox = useMemo(() => items.find((i) => i.databaseId === sandboxId) ?? null, [items, sandboxId]);
 
@@ -176,9 +203,21 @@ export function ExploreClient({ canisterId }: { canisterId: string }) {
                 <div className="flex flex-col gap-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1 rounded-full border border-accentLine bg-accentSoft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-ink"><Sparkles aria-hidden size={11} /> {formatDomainLabel(item.metadata.domain)}</span>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-line bg-paper px-2.5 py-0.5 font-mono text-[11px] font-semibold text-ink">
-                      {item.listingId && item.priceE8s ? <><Store aria-hidden size={11} /> {formatTokenAmountFromE8s(item.priceE8s)}</> : "Free · Public"}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        aria-label={pinnedIds.includes(item.databaseId) ? `Unpin ${item.name}` : `Pin ${item.name}`}
+                        aria-pressed={pinnedIds.includes(item.databaseId)}
+                        className={`inline-flex size-7 items-center justify-center rounded-full border ${pinnedIds.includes(item.databaseId) ? "border-accent bg-accentSoft text-ink" : "border-line bg-paper text-muted hover:text-ink"}`}
+                        onClick={() => togglePin(item.databaseId)}
+                        title="Pin dataset to top"
+                        type="button"
+                      >
+                        <Pin aria-hidden size={12} />
+                      </button>
+                      <span className="inline-flex items-center gap-1 rounded-full border border-line bg-paper px-2.5 py-0.5 font-mono text-[11px] font-semibold text-ink">
+                        {item.listingId && item.priceE8s ? <><Store aria-hidden size={11} /> {formatTokenAmountFromE8s(item.priceE8s)}</> : "Free · Public"}
+                      </span>
+                    </div>
                   </div>
                   <h2 className="text-base font-semibold text-ink">{item.name}</h2>
                   <p className="line-clamp-3 text-sm leading-6 text-muted">{item.description || "Structured Kinic Wiki knowledge database."}</p>

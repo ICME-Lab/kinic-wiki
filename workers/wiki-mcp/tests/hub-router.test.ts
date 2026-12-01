@@ -248,6 +248,36 @@ describe("hub-router", () => {
     expect(fallback.routing_method).toBe("lexical");
   });
 
+  it("surfaces matching unpurchased Marketplace listings as purchasable_listings", async () => {
+    const queryContextMock = vi.fn();
+    const res = await routeAndQueryHub(
+      { KINIC_WIKI_PUBLIC_ORIGIN: "https://wiki.kinic.xyz" },
+      { question: "OWASP smart contract security audit checklist" },
+      {
+        listDatabases: async () => SAMPLE_DATABASES,
+        listMarketListings: async () => [
+          {
+            listingId: "lst_sec_pro",
+            databaseId: "db_sec_paid",
+            priceE8s: "200000000",
+            name: "OWASP & Smart Contract Security Audit Pack",
+            description: "Paid security audit checklists and vulnerability patterns.",
+            llmSummary: "When to use: OWASP and smart contract security audit questions.",
+            tagsJson: JSON.stringify(["hub:dataset", "domain:security", "OWASP"])
+          }
+        ],
+        queryContext: queryContextMock
+      }
+    );
+
+    expect(res.matched).toBe(false);
+    expect(res.reason).toBe("paid_dataset_available");
+    expect(res.purchasable_listings).toHaveLength(1);
+    expect(res.purchasable_listings[0]?.listing_id).toBe("lst_sec_pro");
+    expect(res.purchasable_listings[0]?.url).toBe("https://wiki.kinic.xyz/marketplace/lst_sec_pro");
+    expect(queryContextMock).not.toHaveBeenCalled();
+  });
+
   it("registers ask_hub only when hubMode is enabled, preserving standard /mcp tool contract", async () => {
     const hubServer = createServer({}, { hubMode: true });
     const hubClient = new Client({ name: "hub-test", version: "1" });

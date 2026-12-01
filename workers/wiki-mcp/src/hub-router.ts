@@ -52,17 +52,39 @@ export type HubRoutedResultItem = HubRoutedDatasetSummary & {
   error: string | null;
 };
 
+export type MarketListingSummary = {
+  listingId: string;
+  databaseId: string;
+  priceE8s: string;
+  name: string;
+  description: string;
+  llmSummary: string | null;
+  tagsJson: string;
+};
+
+export type HubPurchasableListing = {
+  listing_id: string;
+  database_id: string;
+  name: string;
+  domain: string | null;
+  price_e8s: string;
+  url: string;
+  routing_score: number;
+};
+
 export type AskHubOutput = {
   matched: boolean;
-  reason: "matched" | "no_relevant_dataset" | "no_visible_databases" | "empty_question";
+  reason: "matched" | "paid_dataset_available" | "no_relevant_dataset" | "no_visible_databases" | "empty_question";
   question: string;
   routing_method: "lexical" | "jev_rerank" | "none";
   selected_databases: HubRoutedDatasetSummary[];
   results: HubRoutedResultItem[];
+  purchasable_listings: HubPurchasableListing[];
 };
 
 export type HubRouterDeps = {
   listDatabases?: (env: RuntimeEnv) => Promise<DatabaseSummary[]>;
+  listMarketListings?: (env: RuntimeEnv) => Promise<MarketListingSummary[]>;
   queryContext?: (
     env: RuntimeEnv,
     params: {
@@ -240,12 +262,40 @@ export async function routeAndQueryHub(
 ): Promise<AskHubOutput> {
   const question = input.question.replace(/\s+/gu, " ").trim();
   if (!question) {
-    return { matched: false, reason: "empty_question", question: "", routing_method: "none", selected_databases: [], results: [] };
+    return { matched: false, reason: "empty_question", question: "", routing_method: "none", selected_databases: [], results: [], purchasable_listings: [] };
   }
 
-  const databases = await (deps.listDatabases ?? listDatabases)(env);
-  if (databases.length === 0) {
-    return { matched: false, reason: "no_visible_databases", question, routing_method: "none", selected_databases: [], results: [] };
+  const [databases, marketListings] = await Promise.all([
+    (deps.listDatabases ?? listDatabases)(env),
+    deps.listMarketListings ? deps.listMarketListings(env).catch(() => []) : Promise.resolve([])
+  ]);
+
+  const publicOrigin = (env.KINIC_WIKI_PUBLIC_ORIGIN ?? "https://wiki.kinic.xyz").replace(/\/+$/u, "");
+  const accessibleIds = new Set(databases.map((d) => d.databaseId));
+  const lockedListings = marketListings.filter((l) => !accessibleIds.has(l.databaseId));
+  const lockedByDbId = new Map(lockedListings.map((l) => [l.databaseId, l]));
+  const purchasable: HubPurchasableListing[] =
+    lockedListings.length > 0
+      ? selectHubCandidates(
+          lockedListings.map((l) => ({ databaseId: l.databaseId, name: l.name, description: l.description, llmSummary: l.llmSummary, tagsJson: l.tagsJson, status: "active" })),
+          question,
+          { domain: input.domain, maxCandidates: 2 }
+        ).map((c) => {
+          const listing = lockedByDbId.get(c.database.databaseId)!;
+          return {
+            listing_id: listing.listingId,
+            database_id: listing.databaseId,
+            name: listing.name,
+            domain: c.metadata.domain,
+            price_e8s: listing.priceE8s,
+            url: `${publicOrigin}/marketplace/${encodeURIComponent(listing.listingId)}`,
+            routing_score: c.score
+          };
+        })
+      : [];
+
+  if (databases.length === 0 && purchasable.length === 0) {
+    return { matched: false, reason: "no_visible_databases", question, routing_method: "none", selected_databases: [], results: [], purchasable_listings: [] };
   }
 
   const maxDatabases = clamp(input.max_databases, 2, 1, 3);
@@ -255,7 +305,15 @@ export async function routeAndQueryHub(
     maxCandidates: 5
   });
   if (candidates.length === 0) {
-    return { matched: false, reason: "no_relevant_dataset", question, routing_method: "lexical", selected_databases: [], results: [] };
+    return {
+      matched: false,
+      reason: purchasable.length > 0 ? "paid_dataset_available" : "no_relevant_dataset",
+      question,
+      routing_method: "lexical",
+      selected_databases: [],
+      results: [],
+      purchasable_listings: purchasable
+    };
   }
 
   let selected = candidates.slice(0, maxDatabases);
@@ -351,5 +409,5 @@ export async function routeAndQueryHub(
     };
   });
 
-  return { matched: true, reason: "matched", question, routing_method: routingMethod, selected_databases: summaries, results };
+  return { matched: true, reason: "matched", question, routing_method: routingMethod, selected_databases: summaries, results, purchasable_listings: purchasable };
 }

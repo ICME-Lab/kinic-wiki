@@ -2,7 +2,8 @@
 
 import type { ChangeEvent, FormEvent } from "react";
 import { useState } from "react";
-import { Menu, Network, Search, Settings, Share2, Wallet } from "lucide-react";
+import { Menu, Network, Plug, Search, Settings, Share2, Wallet, X } from "lucide-react";
+import { ConnectToAiPanel } from "@/components/connect-to-ai-panel";
 import { Button } from "@/components/ui/button";
 import { WikiNavigationLink, useWikiNavigation } from "@/components/wiki-navigation";
 import { databaseCyclesHref, databaseCyclesView, formatCycles } from "@/lib/cycles-state";
@@ -68,6 +69,7 @@ export function TopBar({
   canLeaveDirtyEdit: () => boolean;
 }) {
   const { navigate } = useWikiNavigation();
+  const [connectOpen, setConnectOpen] = useState(false);
   const graphLinkCenter = isGraphPage ? graphCenter : selectedPath;
   const graphHref = isGraphPage
     ? hrefForPath(canisterId, databaseId, graphLinkCenter ?? "/Knowledge")
@@ -173,6 +175,16 @@ export function TopBar({
           <Settings aria-hidden size={18} />
           <span className="sr-only xl:not-sr-only">Manage</span>
         </WikiNavigationLink>
+        <button
+          aria-label="Connect this database to AI via MCP"
+          className={`${HEADER_ICON_LINK_CLASS} border-line bg-white text-ink hover:border-accent hover:bg-accentSoft`}
+          onClick={() => setConnectOpen((v) => !v)}
+          title="Connect to AI (MCP)"
+          type="button"
+        >
+          <Plug aria-hidden size={16} />
+          <span className="sr-only xl:not-sr-only">Connect AI</span>
+        </button>
         <DatabaseCyclesBadge cycles={cycles} database={currentDatabase} />
         {principal ? (
           <Button className="ml-auto rounded-2xl border-transparent bg-transparent text-muted hover:bg-paper hover:text-ink lg:ml-0" variant="outline" type="button" onClick={onLogout}>
@@ -190,6 +202,21 @@ export function TopBar({
           </Button>
         )}
       </div>
+      {connectOpen ? (
+        <div className="col-span-full border-t border-line pt-3">
+          <div className="relative mx-auto max-w-3xl">
+            <button
+              aria-label="Close Connect to AI panel"
+              className="absolute right-3 top-3 inline-flex size-8 items-center justify-center rounded-lg border border-line bg-white text-muted hover:text-ink"
+              onClick={() => setConnectOpen(false)}
+              type="button"
+            >
+              <X aria-hidden size={15} />
+            </button>
+            <ConnectToAiPanel compact databaseId={databaseId} datasetName={currentDatabaseName} />
+          </div>
+        </div>
+      ) : null}
     </header>
   );
 }

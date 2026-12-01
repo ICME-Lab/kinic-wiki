@@ -308,7 +308,7 @@ const hubDatasetSummaryOutputSchema = z.object({
 
 const askHubOutputSchema = z.object({
   matched: z.boolean(),
-  reason: z.enum(["matched", "no_relevant_dataset", "no_visible_databases", "empty_question"]),
+  reason: z.enum(["matched", "paid_dataset_available", "no_relevant_dataset", "no_visible_databases", "empty_question"]),
   question: z.string(),
   routing_method: z.enum(["lexical", "jev_rerank", "none"]),
   selected_databases: z.array(hubDatasetSummaryOutputSchema),
@@ -344,6 +344,17 @@ const askHubOutputSchema = z.object({
         })
         .nullable(),
       error: z.string().nullable()
+    })
+  ),
+  purchasable_listings: z.array(
+    z.object({
+      listing_id: z.string(),
+      database_id: z.string(),
+      name: z.string(),
+      domain: z.string().nullable(),
+      price_e8s: z.string(),
+      url: z.string(),
+      routing_score: z.number()
     })
   )
 });
