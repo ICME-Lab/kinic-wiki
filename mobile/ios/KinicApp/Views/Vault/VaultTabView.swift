@@ -193,6 +193,7 @@ struct VaultTabView: View {
                 if showsVaultTitle {
                     if model.isSignedIn {
                         let showsModeBadge = model.connectionMode != nil && model.connectionMode != .production
+                        let targetWidth: CGFloat = showsModeBadge ? 150 : 210
                         Button {
                             isChoosingVault = true
                         } label: {
@@ -200,14 +201,13 @@ struct VaultTabView: View {
                                 Text(vaultTitle)
                                     .lineLimit(1)
                                     .truncationMode(.tail)
-                                    .layoutPriority(1)
                                 Image(systemName: "chevron.down")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.secondary)
                                     .fixedSize()
                             }
                             .font(.title3.weight(.semibold))
-                            .frame(maxWidth: showsModeBadge ? 150 : 210, minHeight: 44, alignment: .leading)
+                            .frame(width: targetWidth, height: 44, alignment: .leading)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -220,7 +220,7 @@ struct VaultTabView: View {
                             .font(.title3.weight(.semibold))
                             .lineLimit(1)
                             .truncationMode(.tail)
-                            .frame(maxWidth: 210, alignment: .leading)
+                            .frame(width: 210, alignment: .leading)
                     }
                 }
                 if let mode = model.connectionMode, mode != .production {
