@@ -803,13 +803,12 @@ impl VfsService {
         mut request: QueryContextRequest,
     ) -> Result<QueryContext, String> {
         let database_id = request.database_id.clone();
-        self.require_role(&database_id, caller, RequiredRole::Reader)?;
-        let meta = self.database_meta(&database_id)?;
         if request.namespace.is_none() {
             request.namespace = Some("/Memory".to_string());
         }
-        let store = self.database_store(&meta)?;
-        store.query_context(request)
+        self.with_market_read_database_store(&database_id, caller, |store| {
+            store.query_context(request)
+        })
     }
 
     pub fn source_evidence(
@@ -818,7 +817,7 @@ impl VfsService {
         request: SourceEvidenceRequest,
     ) -> Result<SourceEvidence, String> {
         let database_id = request.database_id.clone();
-        self.with_database_store(&database_id, caller, RequiredRole::Reader, |store| {
+        self.with_market_read_database_store(&database_id, caller, |store| {
             store.source_evidence(request)
         })
     }

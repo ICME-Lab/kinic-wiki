@@ -6064,6 +6064,49 @@ fn market_entitlement_allows_read_surface_but_not_export() {
         sql_result.rows,
         vec![r#"{"path":"/Knowledge/private.md","content":"paid body"}"#]
     );
+    let ctx = service
+        .query_context(
+            MARKET_BUYER_PRINCIPAL,
+            vfs_types::QueryContextRequest {
+                database_id: "read-market".to_string(),
+                task: "paid body".to_string(),
+                entities: vec![],
+                namespace: Some("/Knowledge".to_string()),
+                budget_tokens: 2000,
+                include_evidence: true,
+                depth: 1,
+            },
+        )
+        .expect("entitled buyer should query_context");
+    assert_eq!(ctx.nodes.len(), 1);
+    assert_eq!(ctx.nodes[0].node.path, "/Knowledge/private.md");
+    let evidence = service
+        .source_evidence(
+            MARKET_BUYER_PRINCIPAL,
+            vfs_types::SourceEvidenceRequest {
+                database_id: "read-market".to_string(),
+                node_path: "/Knowledge/private.md".to_string(),
+            },
+        )
+        .expect("entitled buyer should read source_evidence");
+    assert_eq!(evidence.node_path, "/Knowledge/private.md");
+    assert!(
+        service
+            .query_context(
+                "non-buyer",
+                vfs_types::QueryContextRequest {
+                    database_id: "read-market".to_string(),
+                    task: "paid body".to_string(),
+                    entities: vec![],
+                    namespace: Some("/Knowledge".to_string()),
+                    budget_tokens: 2000,
+                    include_evidence: false,
+                    depth: 1,
+                },
+            )
+            .is_err(),
+        "non-buyer must be rejected from query_context"
+    );
     assert!(
         service
             .export_fs_snapshot(
