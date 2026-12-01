@@ -1,14 +1,48 @@
 #!/usr/bin/env node
 // Where: scripts/knowledge-hub/ingest-github.mjs
-// What: Ingests Markdown/docs from a GitHub repo (or local checkout) into a validated Kinic Wiki Knowledge Hub bundle.
+// What: Generic GitHub / local-dir ingester producing validated Kinic Wiki Knowledge Hub bundles and safe upload scripts.
 
-import { readFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildDatabaseMetadata, validateBundle, writeBundleToDisk } from "./build-dataset.mjs";
 
 const MAX_SOURCE_CHARS = 32_000;
 const MAX_SUMMARY_BULLETS = 8;
+const SAFE_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/u;
+const SAFE_SEGMENT_RE = /^[a-zA-Z0-9._-]+$/u;
+
+export function shellQuote(value) {
+  return `'${String(value).replace(/'/gu, "'\\''")}'`;
+}
+
+export function assertSafeSlug(slug) {
+  if (typeof slug !== "string" || !SAFE_SLUG_RE.test(slug)) {
+    throw new Error(`Invalid dataset slug '${slug}': must match ${SAFE_SLUG_RE}`);
+  }
+  return slug;
+}
+
+export function assertSafeVfsPath(vfsPath) {
+  if (typeof vfsPath !== "string" || !vfsPath.startsWith("/") || vfsPath.includes("\0")) {
+    throw new Error(`Invalid VFS path: ${vfsPath}`);
+  }
+  const segments = vfsPath.slice(1).split("/");
+  if (segments.length === 0 || segments.some((s) => !s || s === "." || s === ".." || !SAFE_SEGMENT_RE.test(s))) {
+    throw new Error(`Unsafe VFS path segment in: ${vfsPath}`);
+  }
+  return vfsPath;
+}
+
+export function resolveContainedPath(rootDir, relPath) {
+  const realRoot = realpathSync(rootDir);
+  const candidate = resolve(realRoot, relPath);
+  const realCandidate = realpathSync(candidate);
+  const rel = relative(realRoot, realCandidate);
+  if (!rel || rel.startsWith("..") || rel.includes(`..${sep}`) || resolve(realRoot, rel) !== realCandidate) {
+    throw new Error(`Path escapes root directory: ${relPath}`);
+  }
+  return realCandidate;
+}
 
 export function extractHeadingSummary(markdown) {
   const headings = [];
@@ -19,24 +53,30 @@ export function extractHeadingSummary(markdown) {
   return headings;
 }
 
-export function buildIngestedBundle(spec, documents, { syncedDate = new Date().toISOString().slice(0, 10) } = {}) {
-  const metadata = buildDatabaseMetadata(
-    {
-      slug: spec.slug,
-      track: spec.track ?? "showcase",
-      name: spec.name,
-      description: spec.description,
-      domain: spec.domain,
-      jurisdictions: spec.jurisdictions ?? ["global"],
-      source: `github:${spec.repo}`,
-      cadence: spec.cadence ?? "weekly",
-      plain_tags: spec.plainTags ?? [],
-      when_to_use: spec.whenToUse,
-      when_not_to_use: spec.whenNotToUse
-    },
-    syncedDate
-  );
+export function buildDatabaseMetadata(spec, syncedDate) {
+  assertSafeSlug(spec.slug);
+  const tags = [
+    "hub:dataset",
+    `domain:${spec.domain}`,
+    ...(spec.jurisdictions ?? ["global"]).map((j) => `jurisdiction:${j}`),
+    `source:github:${spec.repo}`,
+    `synced:${syncedDate}`,
+    `cadence:${spec.cadence ?? "weekly"}`,
+    ...(spec.plainTags ?? [])
+  ];
+  return {
+    slug: spec.slug,
+    name: spec.name,
+    description: spec.description,
+    llm_summary: `Summary: ${spec.description}\nWhen to use: ${spec.whenToUse}\nWhen not to use: ${spec.whenNotToUse}`,
+    tags,
+    tags_json: JSON.stringify(tags),
+    synced_at: syncedDate
+  };
+}
 
+export function buildIngestedBundle(spec, documents, { syncedDate = new Date().toISOString().slice(0, 10) } = {}) {
+  const metadata = buildDatabaseMetadata(spec, syncedDate);
   const files = new Map();
   const topicLines = [];
   const sourceLines = [];
@@ -44,12 +84,16 @@ export function buildIngestedBundle(spec, documents, { syncedDate = new Date().t
 
   for (const doc of documents) {
     const cleanRel = doc.relPath.replace(/^\/+/u, "").replace(/\.md$/iu, "");
-    const safeName = cleanRel.replace(/[^a-zA-Z0-9/_-]+/gu, "-");
-    const sourcePath = `/Sources/${repoSlug}/${safeName}.md`;
-    const knowledgePath = `/Knowledge/${safeName}.md`;
-    const clipped = doc.content.length > MAX_SOURCE_CHARS ? doc.content.slice(0, MAX_SOURCE_CHARS) + "\n\n<!-- truncated -->\n" : doc.content;
+    const safeSegments = cleanRel
+      .split("/")
+      .map((s) => s.replace(/[^a-zA-Z0-9._-]+/gu, "-").replace(/^\.+$/u, "doc"))
+      .filter(Boolean);
+    const safeRel = safeSegments.join("/") || "document";
+    const sourcePath = assertSafeVfsPath(`/Sources/${repoSlug}/${safeRel}.md`);
+    const knowledgePath = assertSafeVfsPath(`/Knowledge/${safeRel}.md`);
+    const clipped = doc.content.length > MAX_SOURCE_CHARS ? `${doc.content.slice(0, MAX_SOURCE_CHARS)}\n\n<!-- truncated -->\n` : doc.content;
     const headings = extractHeadingSummary(doc.content);
-    const title = headings[0] ?? basename(cleanRel);
+    const title = headings[0] ?? basename(safeRel);
 
     files.set(
       sourcePath,
@@ -73,8 +117,8 @@ export function buildIngestedBundle(spec, documents, { syncedDate = new Date().t
     sourceLines.push(`- [[${sourcePath}|${doc.relPath}]] — ${doc.url}`);
   }
 
-  const skillSlug = `${spec.slug}-lookup`;
-  const skillPath = `/Skills/${skillSlug}/SKILL.md`;
+  const skillSlug = assertSafeSlug(`${spec.slug}-lookup`.slice(0, 64).replace(/-+$/u, ""));
+  const skillPath = assertSafeVfsPath(`/Skills/${skillSlug}/SKILL.md`);
   files.set(
     skillPath,
     `---\nname: ${skillSlug}\ndescription: ${spec.whenToUse}\n---\n\n# ${spec.name} Lookup Workflow\n\n1. Start at \`/Knowledge/index.md\` to locate the relevant section.\n2. Open the linked \`/Sources/...\` node before stating exact clauses or specs.\n3. Report the upstream repo (\`${spec.repo}\`) and sync date (\`${syncedDate}\`).\n`
@@ -88,12 +132,96 @@ export function buildIngestedBundle(spec, documents, { syncedDate = new Date().t
   return { metadata, files };
 }
 
+export function validateBundle(bundle) {
+  const errors = [];
+  let tags = [];
+  try {
+    tags = JSON.parse(bundle?.metadata?.tags_json ?? "[]");
+  } catch {
+    errors.push("metadata.tags_json must be valid JSON array");
+  }
+  const summary = bundle?.metadata?.llm_summary ?? "";
+  const paths = [...(bundle?.files?.keys() ?? [])];
+
+  for (const p of paths) {
+    try {
+      assertSafeVfsPath(p);
+    } catch (e) {
+      errors.push(e.message);
+    }
+  }
+  if (!tags.includes("hub:dataset")) errors.push("Missing 'hub:dataset' tag");
+  if (!tags.some((t) => typeof t === "string" && t.startsWith("domain:"))) errors.push("Missing 'domain:' tag");
+  if (!tags.some((t) => typeof t === "string" && t.startsWith("source:"))) errors.push("Missing 'source:' tag");
+  if (!tags.some((t) => typeof t === "string" && /^synced:\d{4}-\d{2}-\d{2}$/u.test(t))) errors.push("Missing 'synced:YYYY-MM-DD' tag");
+  if (!/when to use\s*:/i.test(summary)) errors.push("Missing 'When to use:' guidance");
+  if (!/when not to use\s*:/i.test(summary)) errors.push("Missing 'When not to use:' guidance");
+  if (!bundle?.files?.has("/Knowledge/index.md")) errors.push("Missing /Knowledge/index.md");
+  if (!paths.some((p) => p.startsWith("/Sources/") && p.endsWith(".md"))) errors.push("Missing /Sources/*.md");
+  if (!paths.some((p) => p.startsWith("/Skills/") && p.endsWith("/SKILL.md"))) errors.push("Missing /Skills/*/SKILL.md");
+
+  return { ok: errors.length === 0, errors };
+}
+
+export function collectParentFolders(vfsPaths) {
+  const roots = new Set(["/Sources", "/Knowledge", "/Skills", "/Memory", "/Sessions"]);
+  const folders = new Set();
+  for (const raw of vfsPaths) {
+    const safe = assertSafeVfsPath(raw);
+    const parts = safe.slice(1).split("/");
+    for (let i = 1; i < parts.length; i++) {
+      const folder = `/${parts.slice(0, i).join("/")}`;
+      if (!roots.has(folder)) folders.add(folder);
+    }
+  }
+  return [...folders].sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b));
+}
+
+export function buildUploadScript(bundle) {
+  const paths = [...bundle.files.keys()].map(assertSafeVfsPath);
+  const folders = collectParentFolders(paths);
+  const mkdirCmds = folders.map((folder) => `"$CLI" --database-id "$DB_ID" mkdir-node --path ${shellQuote(folder)}`);
+  const writeCmds = paths.map((p) => {
+    const kind = p.startsWith("/Sources/") ? "source" : "file";
+    const rel = p.replace(/^\/+/u, "");
+    return `"$CLI" --database-id "$DB_ID" write-node --path ${shellQuote(p)} --kind ${kind} --input "$DIR/vfs/"${shellQuote(rel)}`;
+  });
+  return [
+    "#!/usr/bin/env bash",
+    "set -euo pipefail",
+    'DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
+    'CLI="${KINIC_VFS_CLI:-kinic-vfs-cli}"',
+    'DB_ID="${DB_ID:?Set DB_ID=<database-id>}"',
+    ...mkdirCmds,
+    ...writeCmds,
+    ""
+  ].join("\n");
+}
+
+export function writeBundleToDisk(bundle, outputRoot) {
+  const slug = assertSafeSlug(bundle.metadata.slug);
+  const root = resolve(outputRoot);
+  const dir = resolve(root, slug);
+  if (relative(root, dir) !== slug) throw new Error(`Output directory escapes root: ${slug}`);
+
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "database-metadata.json"), `${JSON.stringify(bundle.metadata, null, 2)}\n`);
+  writeFileSync(join(dir, "upload.sh"), buildUploadScript(bundle), { mode: 0o755 });
+  for (const [p, content] of bundle.files) {
+    assertSafeVfsPath(p);
+    const target = resolve(dir, "vfs", p.replace(/^\/+/u, ""));
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content);
+  }
+  return dir;
+}
+
 async function fetchRepoDocs(repo, branch, relPaths, localDir) {
   const docs = [];
   for (const relPath of relPaths) {
     if (localDir) {
-      const content = readFileSync(join(localDir, relPath), "utf8");
-      docs.push({ relPath, url: `https://github.com/${repo}/blob/${branch}/${relPath}`, content });
+      const safeFile = resolveContainedPath(localDir, relPath);
+      docs.push({ relPath, url: `https://github.com/${repo}/blob/${branch}/${relPath}`, content: readFileSync(safeFile, "utf8") });
     } else {
       const rawUrl = `https://raw.githubusercontent.com/${repo}/${branch}/${relPath}`;
       const res = await fetch(rawUrl);
@@ -118,7 +246,7 @@ async function main() {
   const domain = flag("--domain", "dev");
   const spec = {
     repo,
-    slug,
+    slug: assertSafeSlug(slug),
     name: flag("--name", `${slug} Pack`),
     description: flag("--description", `Structured Knowledge Hub dataset ingested from ${repo}.`),
     domain,

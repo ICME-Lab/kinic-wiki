@@ -163,7 +163,7 @@ export function ExploreClient({ canisterId }: { canisterId: string }) {
 
         <ConnectToAiPanel />
 
-        {sandbox ? <TryHubSandbox canisterId={canisterId} databaseId={sandbox.databaseId} datasetName={sandbox.name} domain={sandbox.metadata.domain} onClose={() => setSandboxId(null)} /> : null}
+        {sandbox ? <TryHubSandbox canisterId={canisterId} databaseId={sandbox.databaseId} datasetName={sandbox.name} domain={sandbox.metadata.domain} key={sandbox.databaseId} onClose={() => setSandboxId(null)} /> : null}
 
         <section className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-4 sm:p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

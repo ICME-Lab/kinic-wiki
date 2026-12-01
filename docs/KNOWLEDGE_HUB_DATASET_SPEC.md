@@ -89,13 +89,7 @@ To preserve the strict descriptor hash contract of existing `/mcp` endpoints (pu
 
 ---
 
-## 5. Starter Dataset Portfolio (Phase 1)
+## 5. Dataset Ingestion Tooling
 
-| Track | Dataset Slug | Domain | Primary Upstream / Reference |
-| :--- | :--- | :--- | :--- |
-| Retention 1 | `llm-api-mcp-specs` | `llm-api` | OpenAI / Anthropic / Google / MCP official docs & releases |
-| Retention 2 | `security-review-checklists` | `security` | OWASP Top 10 / ASVS / API Security checklists |
-| Showcase 1 | `global-privacy-law` | `privacy` | `cool-japan/legalis` (`jp`, `eu`, `sg`, `us`) + official statute URLs |
-| Showcase 2 | `japan-freelance-tax` | `tax-jp` | National Tax Agency (NTA) / e-Gov Freelance Act references |
-
-Datasets can be scaffolded, validated, and prepared for ingestion using `scripts/knowledge-hub/build-dataset.mjs`.
+Individual dataset contents live in Kinic Wiki databases (or dedicated content repositories) rather than in the `kinic-wiki` platform repo.
+Use `scripts/knowledge-hub/ingest-github.mjs` to ingest Markdown sources from any GitHub repository (or `--local-dir`), validate the bundle against this spec, and emit an idempotent `upload.sh` script (`mkdir-node` + `write-node`).

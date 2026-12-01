@@ -308,7 +308,7 @@ const hubDatasetSummaryOutputSchema = z.object({
 
 const askHubOutputSchema = z.object({
   matched: z.boolean(),
-  reason: z.enum(["matched", "paid_dataset_available", "no_relevant_dataset", "no_visible_databases", "empty_question"]),
+  reason: z.enum(["matched", "paid_dataset_available", "context_unavailable", "no_relevant_dataset", "no_visible_databases", "empty_question"]),
   question: z.string(),
   routing_method: z.enum(["lexical", "jev_rerank", "none"]),
   selected_databases: z.array(hubDatasetSummaryOutputSchema),
@@ -545,7 +545,8 @@ export async function handleMcpRequest(
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }
       }));
     }
-    const isHubEndpoint = url.pathname === "/hub/mcp";
+    // Phase 1 /hub/mcp is public (anonymous read-only) only so private OAuth resource bindings stay strictly on /mcp.
+    const isHubEndpoint = url.pathname === "/hub/mcp" && !mcpRequestRequiresAuthentication(authMode);
     if ((url.pathname !== "/mcp" && !isHubEndpoint) || (request.method !== "POST" && request.method !== "GET")) {
       return withCors(Response.json({ error: "not found" }, { status: 404 }));
     }

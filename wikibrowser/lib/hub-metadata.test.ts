@@ -42,9 +42,12 @@ describe("hub-metadata", () => {
     }
   });
 
-  it("formats domain labels and sample queries", () => {
+  it("formats domain labels and sample queries safely even for inherited Object prototype keys", () => {
     expect(formatDomainLabel("privacy")).toBe("Privacy & Data Law");
     expect(formatDomainLabel(null)).toBe("General");
+    expect(formatDomainLabel("constructor")).toBe("constructor");
+    expect(formatDomainLabel("__proto__")).toBe("__proto__");
     expect(defaultSampleQueriesForDataset("tax-jp", "Tax")).toHaveLength(3);
+    expect(defaultSampleQueriesForDataset("constructor", "Demo")).toHaveLength(3);
   });
 });

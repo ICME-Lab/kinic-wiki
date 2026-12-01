@@ -9,16 +9,16 @@ type Props = { hubUrl?: string; databaseId?: string; datasetName?: string; compa
 export function ConnectToAiPanel({ hubUrl = PUBLIC_HUB_MCP_URL, databaseId, datasetName, compact = false }: Props) {
   const snippets = useMemo(() => buildMcpConnectSnippets({ hubUrl, databaseId, datasetName }), [hubUrl, databaseId, datasetName]);
   const [active, setActive] = useState<McpClientKind>("claude-code");
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
   const selected = snippets.find((s) => s.id === active) ?? snippets[0]!;
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(selected.code);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      setCopyStatus("copied");
+      window.setTimeout(() => setCopyStatus("idle"), 2000);
     } catch {
-      setCopied(false);
+      setCopyStatus("failed");
     }
   }
 
@@ -36,9 +36,15 @@ export function ConnectToAiPanel({ hubUrl = PUBLIC_HUB_MCP_URL, databaseId, data
             Paste once. <code className="rounded bg-paper px-1.5 py-0.5 font-mono text-xs text-ink">ask_hub</code> automatically selects relevant datasets and cites primary sources.
           </p>
         </div>
-        <button className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-action bg-action px-3.5 text-xs font-semibold text-onAction hover:bg-actionHover" onClick={() => void copy()} type="button">
-          {copied ? <Check aria-hidden size={14} /> : <Copy aria-hidden size={14} />} {copied ? "Copied" : "Copy setup"}
-        </button>
+        <div className="flex flex-col items-end gap-1">
+          <button className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-action bg-action px-3.5 text-xs font-semibold text-onAction hover:bg-actionHover" onClick={() => void copy()} type="button">
+            {copyStatus === "copied" ? <Check aria-hidden size={14} /> : <Copy aria-hidden size={14} />}
+            {copyStatus === "copied" ? "Copied" : "Copy setup"}
+          </button>
+          <span aria-live="polite" className="text-[11px] text-muted">
+            {copyStatus === "failed" ? "Copy failed — select and copy manually." : ""}
+          </span>
+        </div>
       </div>
 
       <div className="mt-4 flex flex-wrap gap-1.5" role="tablist" aria-label="AI client">
@@ -47,7 +53,7 @@ export function ConnectToAiPanel({ hubUrl = PUBLIC_HUB_MCP_URL, databaseId, data
             aria-selected={s.id === selected.id}
             className={`min-h-9 rounded-lg border px-3 text-xs font-semibold ${s.id === selected.id ? "border-accent bg-accentSoft text-ink" : "border-line bg-paper text-muted hover:text-ink"}`}
             key={s.id}
-            onClick={() => { setActive(s.id); setCopied(false); }}
+            onClick={() => { setActive(s.id); setCopyStatus("idle"); }}
             role="tab"
             type="button"
           >

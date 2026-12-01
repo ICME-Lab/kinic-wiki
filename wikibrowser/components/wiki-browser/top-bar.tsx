@@ -176,6 +176,8 @@ export function TopBar({
           <span className="sr-only xl:not-sr-only">Manage</span>
         </WikiNavigationLink>
         <button
+          aria-controls="wiki-connect-ai-panel"
+          aria-expanded={connectOpen}
           aria-label="Connect this database to AI via MCP"
           className={`${HEADER_ICON_LINK_CLASS} border-line bg-white text-ink hover:border-accent hover:bg-accentSoft`}
           onClick={() => setConnectOpen((v) => !v)}
@@ -203,7 +205,7 @@ export function TopBar({
         )}
       </div>
       {connectOpen ? (
-        <div className="col-span-full border-t border-line pt-3">
+        <div className="col-span-full border-t border-line pt-3" id="wiki-connect-ai-panel">
           <div className="relative mx-auto max-w-3xl">
             <button
               aria-label="Close Connect to AI panel"

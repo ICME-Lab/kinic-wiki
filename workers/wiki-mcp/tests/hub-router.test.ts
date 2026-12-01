@@ -278,6 +278,32 @@ describe("hub-router", () => {
     expect(queryContextMock).not.toHaveBeenCalled();
   });
 
+  it("returns matched=false with context_unavailable when all selected context calls fail, and never indexes JSON when_not_to_use positively", async () => {
+    const jsonDb: DatabaseSummary = {
+      databaseId: "db_json_neg",
+      name: "Privacy Pack",
+      description: "Privacy rules",
+      llmSummary: JSON.stringify({ summary: "Privacy compliance", when_to_use: "GDPR", when_not_to_use: "cryptocurrency_only_term" }),
+      tagsJson: JSON.stringify(["hub:dataset", "domain:privacy"]),
+      status: "active"
+    };
+    expect(selectHubCandidates([jsonDb], "cryptocurrency_only_term")).toEqual([]);
+
+    const res = await routeAndQueryHub(
+      {},
+      { question: "GDPR privacy rules" },
+      {
+        listDatabases: async () => [jsonDb],
+        listMarketListings: async () => [],
+        queryContext: async () => {
+          throw new Error("canister down");
+        }
+      }
+    );
+    expect(res.matched).toBe(false);
+    expect(res.reason).toBe("context_unavailable");
+  });
+
   it("registers ask_hub only when hubMode is enabled, preserving standard /mcp tool contract", async () => {
     const hubServer = createServer({}, { hubMode: true });
     const hubClient = new Client({ name: "hub-test", version: "1" });

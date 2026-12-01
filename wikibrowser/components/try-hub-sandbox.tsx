@@ -2,7 +2,7 @@
 
 import { AppLink as Link } from "@/components/app-link";
 import { BookOpen, Loader2, Search, X } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { defaultSampleQueriesForDataset } from "@/lib/hub-metadata";
 import { hrefForPath } from "@/lib/paths";
 import type { QueryContext } from "@/lib/types";
@@ -17,20 +17,25 @@ export function TryHubSandbox({ canisterId, databaseId, datasetName, domain, onC
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<QueryContext | null>(null);
+  const requestSeqRef = useRef(0);
 
   async function run(q: string) {
     const trimmed = q.trim();
     if (!trimmed) return;
     if (!canisterId) return setError("VITE_KINIC_WIKI_CANISTER_ID is not configured");
+    const seq = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
     try {
-      setResult(await queryContext(canisterId, databaseId, trimmed, 3000, undefined, "/Knowledge", true));
+      const next = await queryContext(canisterId, databaseId, trimmed, 3000, undefined, "/Knowledge", true);
+      if (requestSeqRef.current === seq) setResult(next);
     } catch (cause) {
-      setError(errorMessage(cause));
-      setResult(null);
+      if (requestSeqRef.current === seq) {
+        setError(errorMessage(cause));
+        setResult(null);
+      }
     } finally {
-      setLoading(false);
+      if (requestSeqRef.current === seq) setLoading(false);
     }
   }
 

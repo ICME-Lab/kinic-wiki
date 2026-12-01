@@ -4,6 +4,7 @@
 
 import { JevError, rerankWithJev } from "@kinic/jev-reranker";
 import { parseHubDatasetMetadata, parseTagsJson, type HubDatasetMetadata } from "@kinic/vfs-client-core/hub-metadata";
+import { clipText } from "./text.js";
 import { listDatabases, listMarketListings, queryContext, type DatabaseSummary, type MarketListingSummary, type QueryContext, type RuntimeEnv } from "./vfs.js";
 
 export { parseTagsJson, type HubDatasetMetadata, type MarketListingSummary };
@@ -64,7 +65,7 @@ export type HubPurchasableListing = {
 
 export type AskHubOutput = {
   matched: boolean;
-  reason: "matched" | "paid_dataset_available" | "no_relevant_dataset" | "no_visible_databases" | "empty_question";
+  reason: "matched" | "paid_dataset_available" | "context_unavailable" | "no_relevant_dataset" | "no_visible_databases" | "empty_question";
   question: string;
   routing_method: "lexical" | "jev_rerank" | "none";
   selected_databases: HubRoutedDatasetSummary[];
@@ -134,6 +135,23 @@ export function tokenizeMultilingual(text: string): string[] {
   return [...tokens].slice(0, 48);
 }
 
+function extractPositiveSummary(llmSummary: string | null): string | null {
+  if (!llmSummary) return null;
+  if (llmSummary.trim().startsWith("{")) {
+    try {
+      const parsed = JSON.parse(llmSummary) as Record<string, unknown>;
+      return typeof parsed.summary === "string" ? parsed.summary.trim() || null : null;
+    } catch {
+      // Fall through to plain-text stripping.
+    }
+  }
+  const stripped = llmSummary
+    .replace(/(?:^|\n)\s*when not to use\s*:[^\n]*/gi, "")
+    .replace(/(?:^|\n)\s*when to use\s*:[^\n]*/gi, "")
+    .trim();
+  return stripped || null;
+}
+
 function getHubIndex(databases: readonly DatabaseSummary[]): HubIndex {
   const cached = indexCache.get(databases);
   if (cached) return cached;
@@ -154,11 +172,10 @@ function getHubIndex(databases: readonly DatabaseSummary[]): HubIndex {
         weights.set(tok, (weights.get(tok) ?? 0) + weight);
       }
     };
-    const positiveSummary = db.llmSummary?.replace(/(?:^|\n)\s*when not to use\s*:[^\n]*/gi, "") ?? null;
     addField(db.name, 4);
     addField([meta.domain ?? "", ...meta.jurisdictions, ...meta.plainTags].join(" "), 3);
     addField(meta.whenToUse, 3);
-    addField(positiveSummary, 2);
+    addField(extractPositiveSummary(db.llmSummary), 2);
     addField(db.description, 1.5);
 
     for (const [tok, weight] of weights) {
@@ -262,8 +279,16 @@ export async function routeAndQueryHub(
 
   const publicOrigin = (env.KINIC_WIKI_PUBLIC_ORIGIN ?? "https://wiki.kinic.xyz").replace(/\/+$/u, "");
   const accessibleIds = new Set(databases.map((d) => d.databaseId));
-  const lockedListings = marketListings.filter((l) => !accessibleIds.has(l.databaseId));
-  const lockedByDbId = new Map(lockedListings.map((l) => [l.databaseId, l]));
+  // Deduplicate by databaseId, preferring the lowest-priced listing deterministically.
+  const lockedByDbId = new Map<string, MarketListingSummary>();
+  for (const listing of marketListings) {
+    if (accessibleIds.has(listing.databaseId)) continue;
+    const prior = lockedByDbId.get(listing.databaseId);
+    if (!prior || BigInt(listing.priceE8s) < BigInt(prior.priceE8s) || (listing.priceE8s === prior.priceE8s && listing.listingId < prior.listingId)) {
+      lockedByDbId.set(listing.databaseId, listing);
+    }
+  }
+  const lockedListings = [...lockedByDbId.values()];
   const purchasable: HubPurchasableListing[] =
     lockedListings.length > 0
       ? selectHubCandidates(
@@ -342,7 +367,8 @@ export async function routeAndQueryHub(
   }
 
   const buildUrl = deps.databaseUrl ?? ((e, id) => `${(e.KINIC_WIKI_PUBLIC_ORIGIN ?? "https://wiki.kinic.xyz").replace(/\/+$/u, "")}/db/${encodeURIComponent(id)}`);
-  const perDbBudget = Math.max(1_000, Math.floor(clamp(input.budget_tokens, 4_000, 1_000, 16_000) / selected.length));
+  const totalBudget = clamp(input.budget_tokens, 4_000, 1_000, 16_000);
+  const perDbBudget = Math.max(1, Math.floor(totalBudget / selected.length));
   const entities = tokenizeMultilingual(question).slice(0, 8);
   const fetchContext = deps.queryContext ?? queryContext;
 
@@ -380,7 +406,8 @@ export async function routeAndQueryHub(
     const ctx = out.value;
     let clipped = false;
     const nodes = ctx.nodes.map(({ node }) => {
-      const content = node.content.length > MAX_HUB_NODE_CONTENT_CHARS ? ((clipped = true), node.content.slice(0, MAX_HUB_NODE_CONTENT_CHARS)) : node.content;
+      const content = clipText(node.content, MAX_HUB_NODE_CONTENT_CHARS);
+      if (content.length !== node.content.length) clipped = true;
       return { path: node.path, kind: node.kind, content, etag: node.etag, updated_at: node.updatedAt };
     });
     return {
@@ -399,5 +426,14 @@ export async function routeAndQueryHub(
     };
   });
 
-  return { matched: true, reason: "matched", question, routing_method: routingMethod, selected_databases: summaries, results, purchasable_listings: purchasable };
+  const anySuccess = results.some((r) => r.context !== null);
+  return {
+    matched: anySuccess,
+    reason: anySuccess ? "matched" : "context_unavailable",
+    question,
+    routing_method: routingMethod,
+    selected_databases: summaries,
+    results,
+    purchasable_listings: purchasable
+  };
 }
