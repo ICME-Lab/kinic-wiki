@@ -11,6 +11,7 @@ import {
   buildUploadScript,
   collectParentFolders,
   extractHeadingSummary,
+  MAX_INDEX_MD_CHARS,
   resolveContainedPath,
   shellQuote,
   validateBundle,
@@ -166,4 +167,25 @@ test("malformed tags, aliased documents and Unicode clipping have explicit outco
   assert.throws(() => buildIngestedBundle(spec, [doc("a b.md"), doc("a-b.md")]), /Duplicate document path/u);
   assert.throws(() => buildUploadScript(buildIngestedBundle(spec, [doc("readme.md"), doc("README.md")])), /Duplicate file path/u);
   assert.throws(() => buildUploadScript({ files: new Map([["/Knowledge/a", ""], ["/Knowledge/a/b", ""]]) }), /File conflicts/u);
+});
+
+test("keeps /Knowledge/index.md within MAX_INDEX_MD_CHARS by spilling to catalog.md and rejects bloated index.md", () => {
+  const spec = { slug: "big-docs", repo: "owner/big-docs", name: "Big Docs", domain: "dev" };
+  const docs = Array.from({ length: 40 }, (_, i) => ({
+    relPath: `guides/section-${i}/topic-${i}.md`,
+    url: `https://github.com/owner/big-docs/blob/main/guides/section-${i}/topic-${i}.md`,
+    content: `# Topic ${i} Detailed Guide\n\n## Overview\nDetails for topic ${i}.`
+  }));
+  const bundle = buildIngestedBundle(spec, docs, { syncedDate: "2026-12-02" });
+  const indexContent = bundle.files.get("/Knowledge/index.md");
+  assert.ok(indexContent.length <= MAX_INDEX_MD_CHARS, `index.md length ${indexContent.length} > ${MAX_INDEX_MD_CHARS}`);
+  assert.ok(bundle.files.has("/Knowledge/catalog.md"));
+  assert.match(indexContent, /\/Knowledge\/catalog\.md/);
+  assert.equal(validateBundle(bundle).ok, true);
+
+  const bloated = { ...bundle, files: new Map(bundle.files) };
+  bloated.files.set("/Knowledge/index.md", "x".repeat(MAX_INDEX_MD_CHARS + 1));
+  const check = validateBundle(bloated);
+  assert.equal(check.ok, false);
+  assert.ok(check.errors.some((e) => e.includes("/Knowledge/index.md exceeds")));
 });

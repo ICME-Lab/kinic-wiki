@@ -126,12 +126,47 @@ export function buildIngestedBundle(spec, documents, { syncedDate = new Date().t
     `---\nname: ${skillSlug}\ndescription: ${spec.whenToUse}\n---\n\n# ${spec.name} Lookup Workflow\n\n1. Start at \`/Knowledge/index.md\` to locate the relevant section.\n2. Open the linked \`/Sources/...\` node before stating exact clauses or specs.\n3. Report the upstream repo (\`${spec.repo}\`) and sync date (\`${syncedDate}\`).\n`
   );
 
-  files.set(
-    "/Knowledge/index.md",
-    `# ${spec.name}\n\n${spec.description}\n\n- **Domain**: \`${spec.domain}\` · **Upstream**: \`github:${spec.repo}\` · **Synced**: ${syncedDate}\n- **When to use**: ${spec.whenToUse}\n- **When not to use**: ${spec.whenNotToUse}\n\n## Topics\n${topicLines.join("\n")}\n\n## Skills\n- [[${skillPath}|${spec.name} Lookup Workflow]]\n\n## Sources\n${sourceLines.join("\n")}\n`
-  );
+  files.set("/Knowledge/index.md", buildCompactIndex(spec, syncedDate, skillPath, topicLines, sourceLines, files));
 
   return { metadata, files };
+}
+
+export const MAX_INDEX_MD_CHARS = 2_000;
+
+function buildCompactIndex(spec, syncedDate, skillPath, topicLines, sourceLines, files) {
+  const header = [
+    `# ${spec.name}`,
+    "",
+    spec.description,
+    "",
+    `- **Domain**: \`${spec.domain}\` · **Upstream**: \`github:${spec.repo}\` · **Synced**: ${syncedDate}`,
+    `- **When to use**: ${spec.whenToUse}`,
+    `- **When not to use**: ${spec.whenNotToUse}`,
+    ""
+  ].join("\n");
+  const skillsSection = `## Skills\n- [[${skillPath}|${spec.name} Lookup Workflow]]\n`;
+  const fullIndex = `${header}\n## Topics\n${topicLines.join("\n")}\n\n${skillsSection}\n## Sources\n${sourceLines.join("\n")}\n`;
+  if (fullIndex.length <= MAX_INDEX_MD_CHARS) return fullIndex;
+
+  const catalogPath = assertSafeVfsPath(files.has("/Knowledge/catalog.md") ? "/Knowledge/_catalog.md" : "/Knowledge/catalog.md");
+  files.set(
+    catalogPath,
+    `# ${spec.name} — Full Catalog\n\n## Topics (${topicLines.length})\n${topicLines.join("\n")}\n\n## Sources (${sourceLines.length})\n${sourceLines.join("\n")}\n`
+  );
+
+  const footer = `\n- ... see [[${catalogPath}|Full Catalog (${topicLines.length} topics, ${sourceLines.length} sources)]]\n\n${skillsSection}`;
+  const prefix = `${header}\n## Topics\n`;
+  const budget = Math.max(0, MAX_INDEX_MD_CHARS - prefix.length - footer.length);
+  const kept = [];
+  let used = 0;
+  for (const line of topicLines) {
+    const addition = (kept.length ? 1 : 0) + line.length;
+    if (used + addition > budget) break;
+    kept.push(line);
+    used += addition;
+  }
+  const compact = `${prefix}${kept.join("\n")}${footer}`;
+  return compact.length <= MAX_INDEX_MD_CHARS ? compact : `${compact.slice(0, MAX_INDEX_MD_CHARS - 1)}\n`;
 }
 
 export function validateBundle(bundle) {
@@ -159,6 +194,9 @@ export function validateBundle(bundle) {
   if (!/when to use\s*:/i.test(summary)) errors.push("Missing 'When to use:' guidance");
   if (!/when not to use\s*:/i.test(summary)) errors.push("Missing 'When not to use:' guidance");
   if (!bundle?.files?.has("/Knowledge/index.md")) errors.push("Missing /Knowledge/index.md");
+  else if (String(bundle.files.get("/Knowledge/index.md")).length > MAX_INDEX_MD_CHARS) {
+    errors.push(`/Knowledge/index.md exceeds ${MAX_INDEX_MD_CHARS} chars (keep index.md compact so it does not crowd out topic pages in query_context)`);
+  }
   if (!paths.some((p) => p.startsWith("/Sources/") && p.endsWith(".md"))) errors.push("Missing /Sources/*.md");
   if (!paths.some((p) => p.startsWith("/Skills/") && p.endsWith("/SKILL.md"))) errors.push("Missing /Skills/*/SKILL.md");
 

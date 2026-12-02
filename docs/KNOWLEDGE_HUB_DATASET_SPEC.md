@@ -25,7 +25,8 @@ Every Knowledge Hub dataset database follows this layout:
       └── ...
 
 /Knowledge/
-  ├── index.md               # Dataset overview, scope, update cadence, and entry links
+  ├── index.md               # Compact overview (<= 2,000 chars), scope, update cadence, and entry links
+  ├── catalog.md             # Optional full topic/source listing when a dataset has many pages
   └── <topic-or-jurisdiction>/
       ├── overview.md        # Scope, applicability, and effective date
       ├── rules.md           # Deterministic rules (thresholds, deadlines, API specs) with /Sources links
