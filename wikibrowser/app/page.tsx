@@ -86,9 +86,6 @@ export default function HomePage() {
             <span>Kinic Wiki</span>
           </Link>
           <div className="flex flex-wrap items-center gap-2">
-            <Link className={`inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-muted no-underline hover:bg-paper hover:text-accentText ${focusRing}`} href="/explore">
-              Explore Hub
-            </Link>
             <Link className={`inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-muted no-underline hover:bg-paper hover:text-accentText ${focusRing}`} href="/docs">
               Docs
             </Link>
@@ -116,10 +113,7 @@ export default function HomePage() {
                 <code className="rounded bg-accentSoft px-1.5 py-0.5 text-sm font-semibold text-ink">/Knowledge</code>, and ask questions with the evidence attached.
               </p>
               <div className="mt-6 flex flex-wrap gap-3">
-                <Link className={`inline-flex min-h-12 items-center justify-center rounded-xl border border-action bg-action px-5 text-sm font-bold text-onAction no-underline hover:border-actionHover hover:bg-actionHover ${focusRing}`} href="/explore">
-                  Explore Datasets
-                </Link>
-                <Link className={`inline-flex min-h-12 items-center justify-center rounded-xl border border-line bg-white px-5 text-sm font-bold text-ink no-underline hover:border-accent hover:bg-accentSoft ${focusRing}`} href="/dashboard">
+                <Link className={`inline-flex min-h-12 items-center justify-center rounded-xl border border-action bg-action px-5 text-sm font-bold text-onAction no-underline hover:border-actionHover hover:bg-actionHover ${focusRing}`} href="/dashboard">
                   Open Dashboard
                 </Link>
                 <a className={`inline-flex min-h-12 items-center justify-center rounded-xl border border-line bg-white px-5 text-sm font-bold text-ink no-underline hover:border-accent hover:bg-accentSoft ${focusRing}`} href="#memory-flow">

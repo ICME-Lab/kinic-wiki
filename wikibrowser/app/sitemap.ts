@@ -21,7 +21,6 @@ const STATIC_PATHS = [
   "/docs/skills/lint",
   "/docs/skills/context-pack",
   "/docs/skills/registry",
-  "/explore",
   "/marketplace",
   "/privacy-policy",
   "/support"

@@ -78,19 +78,17 @@ The Hub router parses `When to use:` and `When not to use:` (case-insensitive) t
 
 ## 4. MCP Auto-Routing (`/hub/mcp` and `ask_hub`)
 
-To preserve the strict descriptor hash contract of existing `/mcp` endpoints (public 7-tool and private 16-tool surfaces), Hub auto-routing is exposed on `/hub/mcp` (or `createServer(env, { hubMode: true })`) via the `ask_hub` tool.
+To preserve the strict descriptor hash contract of existing `/mcp` endpoints (public 7-tool and private 16-tool surfaces), Hub auto-routing is exposed on the public-only `/hub/mcp` endpoint (`createServer(env, { hubMode: true })`) via the `ask_hub` tool. Under `private_required` mode, `/hub/mcp` returns `404`; private and purchased Marketplace databases are accessed via the authenticated `/mcp` endpoint or `kinic-vfs-cli`.
 
 ### `ask_hub` Flow
 
-1. **Candidate retrieval**: Fetches databases visible to the caller (`listDatabases`), parses Hub metadata, applies optional `domain` / `preferred_database_ids` filters/boosts, and scores candidates using multilingual (ASCII + CJK) token matching plus `when_to_use` / `when_not_to_use` signals.
-2. **Noise guard**: If no candidate exceeds the minimum relevance threshold, returns `{ matched: false, reason: "no_relevant_dataset", datasets: [], results: [] }` without querying any canister nodes.
-3. **Optional Jev reranking**: When `MCP_SEARCH_RERANK_ENABLED="true"` and `TYPESAFE_API_KEY` is configured, candidates are reranked with `@kinic/jev-reranker` (with automatic fallback to deterministic lexical scoring on timeout/error).
-4. **Parallel context fetch**: Queries `queryContext` in parallel across the top `max_databases` (default `2`, max `3`) selected datasets, tolerating partial failures.
-5. **Provenance-rich response**: Returns each selected dataset's metadata (`database_id`, `name`, `domain`, `source`, `last_synced_at`, `url`, `routing_score`) alongside its retrieved `context` nodes and `/Sources` evidence.
+1. **Candidate retrieval**: Fetches public databases (`listDatabases`, cached for 30 seconds), parses Hub metadata, applies optional `domain` / `preferred_database_ids` filters/boosts, and scores candidates using multilingual (ASCII + CJK) token matching plus `when_to_use` / `when_not_to_use` signals.
+2. **Noise guard**: If no candidate exceeds the minimum relevance threshold, returns `{ matched: false, reason: "no_relevant_dataset", selected_databases: [], results: [] }` without querying any canister nodes.
+3. **Parallel context fetch & cross-lingual fallback**: Queries `queryContext` in parallel across the top `max_databases` (default `2`, max `3`) selected datasets, tolerating partial failures. If a mixed-language query returns 0 nodes, retries once with extracted ASCII tokens.
+4. **Provenance-rich response**: Returns each selected dataset's metadata (`database_id`, `name`, `domain`, `source`, `last_synced_at`, `url`, `routing_score`) alongside its retrieved `context` nodes and `/Sources` evidence.
 
 ---
 
-## 5. Dataset Ingestion Tooling
+## 5. Dataset Curation Guidelines
 
-Individual dataset contents live in Kinic Wiki databases (or dedicated content repositories) rather than in the `kinic-wiki` platform repo.
-Use `scripts/knowledge-hub/ingest-github.mjs` to ingest Markdown sources from any GitHub repository (or `--local-dir`), validate the bundle against this spec, and emit an idempotent `upload.sh` script (`mkdir-node` + `write-node`).
+Individual dataset contents live in Kinic Wiki databases (or dedicated content repositories) rather than in the `kinic-wiki` platform repo. Keep `/Knowledge/index.md` compact (`<= 2,000` chars) and split substantive rules into focused topic pages linked to `/Sources/...` so `query_context` returns high-signal evidence rather than a single oversized index page.

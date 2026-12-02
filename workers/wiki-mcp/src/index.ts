@@ -303,14 +303,14 @@ const hubDatasetSummaryOutputSchema = z.object({
   last_synced_at: z.string().nullable(),
   url: z.string(),
   routing_score: z.number(),
-  routing_method: z.enum(["lexical", "jev_rerank"])
+  routing_method: z.literal("lexical")
 });
 
 const askHubOutputSchema = z.object({
   matched: z.boolean(),
-  reason: z.enum(["matched", "paid_dataset_available", "context_unavailable", "no_relevant_dataset", "no_visible_databases", "empty_question"]),
+  reason: z.enum(["matched", "context_unavailable", "no_relevant_dataset", "no_visible_databases", "empty_question"]),
   question: z.string(),
-  routing_method: z.enum(["lexical", "jev_rerank", "none"]),
+  routing_method: z.enum(["lexical", "none"]),
   selected_databases: z.array(hubDatasetSummaryOutputSchema),
   results: z.array(
     hubDatasetSummaryOutputSchema.extend({
@@ -325,17 +325,6 @@ const askHubOutputSchema = z.object({
         }))
       }).nullable(),
       error: z.string().nullable()
-    })
-  ),
-  purchasable_listings: z.array(
-    z.object({
-      listing_id: z.string(),
-      database_id: z.string(),
-      name: z.string(),
-      domain: z.string().nullable(),
-      price_e8s: z.string(),
-      url: z.string(),
-      routing_score: z.number()
     })
   )
 });
@@ -743,7 +732,7 @@ export function createServer(
       "ask_hub",
       {
         description:
-          "Automatically select the most relevant Kinic Wiki Knowledge Hub dataset(s) for a user question and return grounded context with dataset provenance and source evidence. Returns matched=false when no dataset is relevant.",
+          "Public datasets only: automatically select the most relevant public Kinic Wiki Knowledge Hub dataset(s) for a user question and return grounded context with provenance and source evidence. Returns matched=false when no public dataset is relevant. For private or purchased Marketplace databases, use the authenticated /mcp endpoint.",
         inputSchema: askHubInputSchema,
         outputSchema: askHubOutputSchema,
         annotations: TOOL_ANNOTATIONS,

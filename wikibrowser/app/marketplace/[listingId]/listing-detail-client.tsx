@@ -9,7 +9,6 @@ import { useAppSession } from "@/app/app-session-provider";
 import { connectedWalletPrincipal } from "@/app/app-session-provider";
 import { balanceCanFund, KinicFundingSourceSelector, useFundingSourceChoice } from "@/app/kinic-funding-source-selector";
 import { AdminNotice, AdminPanel } from "@/components/admin-ui";
-import { ConnectToAiPanel } from "@/components/connect-to-ai-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requiredKinicBalanceE8s } from "@/lib/cycles";
@@ -312,8 +311,6 @@ export function ListingDetailClient({ canisterId, listingId }: ListingDetailClie
               {activeTab === "graph" ? <RelationshipGraph links={detail.preview.graphLinks} /> : null}
               {activeTab === "details" ? <NodeSizeDetails excerpts={detail.preview.excerpts} /> : null}
             </section>
-
-            <ConnectToAiPanel compact databaseId={listing.databaseId} datasetName={metadata?.name} />
           </>
         ) : null}
 

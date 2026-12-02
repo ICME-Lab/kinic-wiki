@@ -17,7 +17,6 @@ const idl = readFileSync(new URL("../src/vfs.ts", import.meta.url), "utf8")
 const didTypeAliases = {
   ...sharedAliases,
   ResultNodes: "Result_35",
-  ResultMarketListingPage: "Result_41",
   ResultMutationBatch: "Result_48"
 };
 
@@ -74,12 +73,7 @@ const expectedTypes = {
     "ResultWriteNodes",
     "ResultDeleteNode",
     "ResultMkdirNode",
-    "ResultMoveNode",
-    "MarketListingStatus",
-    "MarketListing",
-    "MarketListingView",
-    "MarketListingPage",
-    "ResultMarketListingPage"
+    "ResultMoveNode"
   ]),
   NodeEntry: {
     kind: "record",
@@ -171,7 +165,6 @@ const expectedTypes = {
 const expectedMethods = {
   search_nodes_for_retrieval: { input: ["SearchNodesForRetrievalRequest"], output: "ResultRetrievalSearch", mode: "query" },
   list_databases: { input: [], output: "ResultDatabases", mode: "query" },
-  market_list_listings: { input: ["opt text", "nat32"], output: "ResultMarketListingPage", mode: "query" },
   list_nodes: { input: ["ListNodesRequest"], output: "ResultNodes", mode: "query" },
   search_nodes: { input: ["SearchNodesRequest"], output: "ResultSearch", mode: "query" },
   memory_manifest: { input: ["DatabaseIdRequest"], output: "ResultMemoryManifest", mode: "query" },
