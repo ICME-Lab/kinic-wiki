@@ -31,6 +31,8 @@ Keep raw evidence under `/Sources/...` and organized notes under `/Knowledge/...
 - Keep transcript-like acknowledgements, tentative plans, and question phrasing out of `facts.md` unless they are canonical facts.
 - Route unresolved items and contradictions to the appropriate question/open item page instead of promoting them into settled notes.
 - Avoid copying implementation bodies or large diffs into knowledge pages: summarize decisions and link to the source.
+- Keep each topic article (excluding navigation/synthesis pages such as `index.md`, `overview.md`, or `catalog.md`) focused on a single topic or decision unit — settled facts/rules, exceptions/edge cases, and source coverage for each distinct claim via inline `/Sources/...` links or folder/scope `provenance.md` — so multiple search-hit articles fit inside a single `query_context` budget.
+- Keep exact short canonical terms (such as `税` or `控除`), and naturally include 3+ character domain terms in titles and headings so FTS5 trigram indexes them directly (1–2 character terms rely on path/substring fallback).
 - Keep source persistence separate from wiki synthesis.
 - Do not move or rewrite existing evidence sources unless the user explicitly asks.
 - Stop at review-ready unless the user explicitly asks to push or publish.
@@ -51,6 +53,8 @@ Keep raw evidence under `/Sources/...` and organized notes under `/Knowledge/...
 ## Catalog maintenance
 
 The repository skills are the distribution source of truth. `index.md` is an LLM-maintained agent catalog, not a live inventory or factual evidence. `overview.md` is an optional reader-facing description; the browser does not embed catalog bodies.
+
+`query_context` loads existing canonical namespace root pages (`index.md`, `facts.md`, `preferences.md`, `plans.md`, `open_questions.md`, `overview.md`, `schema.md`, `events.md`, `summary.md`, `provenance.md`) *before* search-hit articles within `budget_tokens` (estimated at 4 chars/token: CLI default 8,000 tokens ≈ 32,000 chars, MCP default 4,000 tokens ≈ 16,000 chars, store API `0` ≈ 4,000 chars; paths, metadata, and link edges also consume budget, and the first existing node is returned even if it alone exceeds the budget). As an authoring guideline, keep `<namespace>/index.md` body text compact (target `<= 2,000` chars) and avoid bloating other canonical root pages so they do not crowd out matched topic articles. When a corpus grows large, spill full listings into subfolder `index.md` pages or a non-canonical page (such as `<namespace>/catalog.md`) linked from `<namespace>/index.md`.
 
 After creating, moving, deleting, or substantially changing a Knowledge article, inspect its existing folder index and the relevant parent/root navigation. Make focused etag-guarded updates when navigation or descriptions need to change; a normal authorized ingest includes these related in-scope edits. Report necessary out-of-scope parent edits. Skip catalog writes for typo-only changes or when content is already accurate. Do not create empty folder indexes or `none` templates. Create a useful root entry when ingest would otherwise leave the new knowledge undiscoverable through the root catalog.
 

@@ -29,7 +29,9 @@ Report concrete findings with paths, evidence, severity, and suggested next acti
 - Report exact paths and the command category used to verify the issue.
 - Treat exact-value drift in `facts.md` as a real canonicality issue.
 - Flag exact evidence leaking into summaries as a canonicality finding, not a style note.
-- Prefer concrete missing-link, stale-index, duplicate-page, isolated-page, and note-role boundary findings.
+- Prefer concrete missing-link, stale-index, bloated-canonical-root, duplicate-page, isolated-page, unbacked-claim, and note-role boundary findings.
+- Treat `<namespace>/index.md` exceeding ~2,000 chars (or large combined canonical root pages `index.md`, `facts.md`, `overview.md`, `summary.md`, etc.) as an inspection trigger, not an automatic defect. Verify actual crowding before filing a `bloated-canonical-root` finding: run an independent `search-remote` using the exact same space-joined `task` and `entities` query string with `--prefix <namespace> --top-k 10` (since `query_context.search_hits` itself is trimmed by remaining budget), compare those top-10 candidates against `query_context.nodes`, and record the effective budget, omitted matched paths, and estimated sizes of preceding candidates so canonical-root bloat is distinguished from an oversized higher-ranked regular article.
+- For multi-claim topic articles, check both inline `/Sources/...` links and applicable folder/scope `provenance.md` records; flag `unbacked-claim` only when one or more distinct claims lack backing across both.
 - Do not produce vague style commentary without a path-specific impact.
 
 ## Safety
