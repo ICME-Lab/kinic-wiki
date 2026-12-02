@@ -37,12 +37,15 @@ requires deliberate reconciliation of that user file.
 Database management commands must also name the authorized database in their
 positional argument. A matching global `--database-id` cannot authorize a different
 positional database. These checks run before any credential helper, even with
-`--allow-non-ii-identity` or anonymous mode. A database-scoped grant cannot authorize
-database creation/listing, marketplace entitlements, canister cycles configuration,
-or public-ID reads, which have no matching database scope. Use a separate, explicitly
-authorized administration workspace for those operations. Local commands that do
-not acquire credentials, such as `database current`, `unlink`, and opening the
-browser cycles page, retain their existing behavior.
+`--allow-non-ii-identity` or anonymous mode. A database-scoped grant cannot authorize database creation or marketplace
+entitlements, which require a separate, explicitly authorized administration
+workspace. Read-only inspection commands (`database list`, `identity show`,
+`cycles config`, and `read-public-node`) and workspace recovery via
+`database link <authorized-db>` are allowed without a prior `--database-id`
+selection as long as the replica host and canister match the grant (and no
+foreign database ID is specified). Local commands that do not acquire
+credentials, such as `database current`, `unlink`, and opening the browser
+cycles page, retain their existing behavior.
 
 `--install-plugin` uses `codex plugin list` and `codex plugin add`, and verifies the
 expected installed/enabled version. It preserves the existing marketplace name

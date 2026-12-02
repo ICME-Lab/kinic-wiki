@@ -115,19 +115,314 @@ fn scoped_grant_rejects_positional_database_changes_before_credentials() {
 
 #[cfg(unix)]
 #[test]
-fn scoped_grant_rejects_operations_without_a_database_scope() {
+fn scoped_grant_rejects_unscoped_mutating_and_marketplace_operations() {
     for args in [
         vec!["database", "create", "new-db"],
-        vec!["database", "list"],
         vec!["market", "entitlements"],
-        vec!["cycles", "config"],
-        vec!["read-public-node", "--public-id", "public-node"],
     ] {
         scoped_command_case(
             &args,
             Some("scoped identity grant cannot authorize this command"),
         );
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn scoped_grant_allows_readonly_inspection_and_link_recovery_without_database_id() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    use vfs_cli_app::identity_policy::{Grant, save};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let home = root.join("home");
+    let bin = root.join("bin");
+    fs::create_dir(&bin).unwrap();
+    fs::create_dir(root.join(".git")).unwrap();
+    let id = home.join("icp/identity");
+    fs::create_dir_all(&id).unwrap();
+    fs::write(
+        id.join("identity_list.json"),
+        r#"{"v":1,"identities":{"fixture":{"kind":"keyring"}}}"#,
+    )
+    .unwrap();
+    fs::write(
+        bin.join("icp"),
+        r#"#!/bin/sh
+printf '%s\n' "$*" >> "$HOME/credential-calls"
+if [ "$1 $2" = 'identity default' ]; then echo fixture; else exit 77; fi
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(bin.join("icp"), fs::Permissions::from_mode(0o755)).unwrap();
+    save(
+        &home,
+        &Grant {
+            project_root: root.clone(),
+            replica_host: "http://127.0.0.1:1".into(),
+            canister_id: "aaaaa-aa".into(),
+            database_id: "allowed-db".into(),
+            identity_name: "fixture".into(),
+            principal: "aaaaa-aa".into(),
+        },
+    )
+    .unwrap();
+
+    // Read-only inspection commands pass destination/command scoping without --database-id.
+    for args in [
+        vec!["database", "list"],
+        vec!["identity", "show"],
+        vec!["cycles", "config"],
+    ] {
+        let _ = fs::remove_file(home.join("credential-calls"));
+        let output = Command::new(env!("CARGO_BIN_EXE_kinic-vfs-cli"))
+            .current_dir(&root)
+            .env_clear()
+            .env("HOME", &home)
+            .env("ICP_HOME", home.join("icp"))
+            .env("PATH", &bin)
+            .args([
+                "--replica-host",
+                "http://127.0.0.1:1",
+                "--canister-id",
+                "aaaaa-aa",
+            ])
+            .args(&args)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("failed to export icp-cli identity `fixture`"),
+            "{args:?}: expected scoped grant to allow command and reach identity export, got: {stderr}"
+        );
+    }
+
+    // Verify with a working keyring fixture that `database link <authorized-db>` succeeds and writes `.kinic/config.toml`,
+    // and that `read-public-node` passes grant + identity checks all the way to the replica boundary.
+    const PEM: &str = "-----BEGIN EC PARAMETERS-----\nBgUrgQQACg==\n-----END EC PARAMETERS-----\n-----BEGIN EC PRIVATE KEY-----\nMHQCAQEEIAgy7nZEcVHkQ4Z1Kdqby8SwyAiyKDQmtbEHTIM+WNeBoAcGBSuBBAAK\noUQDQgAEgO87rJ1ozzdMvJyZQ+GABDqUxGLvgnAnTlcInV3NuhuPv4O3VGzMGzeB\nN3d26cRxD99TPtm8uo2OuzKhSiq6EQ==\n-----END EC PRIVATE KEY-----\n";
+    let working_temp = tempfile::tempdir().unwrap();
+    let working_root = working_temp.path().canonicalize().unwrap();
+    let working_home = working_root.join("home");
+    let working_bin = working_root.join("bin");
+    fs::create_dir(&working_bin).unwrap();
+    fs::create_dir(working_root.join(".git")).unwrap();
+    let working_id = working_home.join("icp/identity");
+    fs::create_dir_all(&working_id).unwrap();
+    fs::write(
+        working_id.join("identity_list.json"),
+        r#"{"v":1,"identities":{"fixture":{"kind":"keyring"}}}"#,
+    )
+    .unwrap();
+    fs::write(
+        working_bin.join("icp"),
+        format!(
+            "#!/bin/sh\ncase \"$2\" in\ndefault) echo fixture;;\nexport) /bin/cat <<'KEY'\n{PEM}KEY\n;;\n*) exit 99;;\nesac\n"
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(working_bin.join("icp"), fs::Permissions::from_mode(0o755)).unwrap();
+    let working_principal = vfs_client::identity_from_pem(PEM.as_bytes())
+        .unwrap()
+        .sender()
+        .unwrap()
+        .to_text();
+    save(
+        &working_home,
+        &Grant {
+            project_root: working_root.clone(),
+            replica_host: "http://127.0.0.1:1".into(),
+            canister_id: "aaaaa-aa".into(),
+            database_id: "allowed-db".into(),
+            identity_name: "fixture".into(),
+            principal: working_principal,
+        },
+    )
+    .unwrap();
+
+    let pub_read = Command::new(env!("CARGO_BIN_EXE_kinic-vfs-cli"))
+        .current_dir(&working_root)
+        .env_clear()
+        .env("HOME", &working_home)
+        .env("ICP_HOME", working_home.join("icp"))
+        .env("PATH", &working_bin)
+        .args([
+            "--replica-host",
+            "http://127.0.0.1:1",
+            "--canister-id",
+            "aaaaa-aa",
+            "read-public-node",
+            "--public-id",
+            "pub-1",
+        ])
+        .output()
+        .unwrap();
+    let pub_stderr = String::from_utf8_lossy(&pub_read.stderr);
+    assert!(
+        !pub_stderr.contains("scoped identity grant")
+            && !pub_stderr.contains("failed to export icp-cli identity"),
+        "read-public-node should reach the replica transport boundary, got: {pub_stderr}"
+    );
+
+    let link_working = Command::new(env!("CARGO_BIN_EXE_kinic-vfs-cli"))
+        .current_dir(&working_root)
+        .env_clear()
+        .env("HOME", &working_home)
+        .env("ICP_HOME", working_home.join("icp"))
+        .env("PATH", &working_bin)
+        .args([
+            "--replica-host",
+            "http://127.0.0.1:1",
+            "--canister-id",
+            "aaaaa-aa",
+            "database",
+            "link",
+            "allowed-db",
+        ])
+        .output()
+        .unwrap();
+    let link_stderr = String::from_utf8_lossy(&link_working.stderr);
+    assert!(
+        !link_stderr.contains("scoped identity grant")
+            && !link_stderr.contains("failed to export icp-cli identity"),
+        "database link should pass scoped grant and identity export, got: {link_stderr}"
+    );
+    if link_working.status.success() {
+        let config_text = fs::read_to_string(working_root.join(".kinic/config.toml")).unwrap();
+        assert!(config_text.contains("allowed-db"), "{config_text}");
+    }
+
+    // Recovery `database link <authorized-db>` works from an unlinked workspace, while foreign DB is rejected before credentials.
+    let _ = fs::remove_file(home.join("credential-calls"));
+    let link_other = Command::new(env!("CARGO_BIN_EXE_kinic-vfs-cli"))
+        .current_dir(&root)
+        .env_clear()
+        .env("HOME", &home)
+        .env("ICP_HOME", home.join("icp"))
+        .env("PATH", &bin)
+        .args([
+            "--replica-host",
+            "http://127.0.0.1:1",
+            "--canister-id",
+            "aaaaa-aa",
+            "database",
+            "link",
+            "other-db",
+        ])
+        .output()
+        .unwrap();
+    assert!(!link_other.status.success());
+    assert!(
+        String::from_utf8_lossy(&link_other.stderr)
+            .contains("scoped identity grant command database mismatch")
+    );
+    assert!(!home.join("credential-calls").exists());
+
+    let link_ok = Command::new(env!("CARGO_BIN_EXE_kinic-vfs-cli"))
+        .current_dir(&root)
+        .env_clear()
+        .env("HOME", &home)
+        .env("ICP_HOME", home.join("icp"))
+        .env("PATH", &bin)
+        .args([
+            "--replica-host",
+            "http://127.0.0.1:1",
+            "--canister-id",
+            "aaaaa-aa",
+            "database",
+            "link",
+            "allowed-db",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&link_ok.stderr)
+            .contains("failed to export icp-cli identity `fixture`")
+    );
+
+    // Foreign host, canister, or explicit database_id are still rejected before credentials even on read-only commands.
+    for (bad_args, expected_field) in [
+        (
+            vec![
+                "--replica-host",
+                "http://127.0.0.1:2",
+                "--canister-id",
+                "aaaaa-aa",
+                "database",
+                "list",
+            ],
+            "replica_host",
+        ),
+        (
+            vec![
+                "--replica-host",
+                "http://127.0.0.1:1",
+                "--canister-id",
+                "2vxsx-fae",
+                "database",
+                "list",
+            ],
+            "canister_id",
+        ),
+        (
+            vec![
+                "--replica-host",
+                "http://127.0.0.1:1",
+                "--canister-id",
+                "aaaaa-aa",
+                "--database-id",
+                "other-db",
+                "database",
+                "list",
+            ],
+            "database_id",
+        ),
+    ] {
+        let _ = fs::remove_file(home.join("credential-calls"));
+        let out = Command::new(env!("CARGO_BIN_EXE_kinic-vfs-cli"))
+            .current_dir(&root)
+            .env_clear()
+            .env("HOME", &home)
+            .env("ICP_HOME", home.join("icp"))
+            .env("PATH", &bin)
+            .args(&bad_args)
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{bad_args:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains(expected_field), "{bad_args:?}: {err}");
+        assert!(!err.contains("allowed-db"), "{bad_args:?}: leaked grant db");
+        assert!(
+            !home.join("credential-calls").exists(),
+            "{bad_args:?}: touched credentials"
+        );
+    }
+
+    // DB-scoped commands without --database-id fail with an actionable, non-leaking error.
+    let _ = fs::remove_file(home.join("credential-calls"));
+    let output = Command::new(env!("CARGO_BIN_EXE_kinic-vfs-cli"))
+        .current_dir(&root)
+        .env_clear()
+        .env("HOME", &home)
+        .env("ICP_HOME", home.join("icp"))
+        .env("PATH", &bin)
+        .args([
+            "--replica-host",
+            "http://127.0.0.1:1",
+            "--canister-id",
+            "aaaaa-aa",
+            "read-node",
+            "--path",
+            "/Knowledge/test",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("no database_id selected"),
+        "expected actionable missing database_id error, got: {stderr}"
+    );
+    assert!(!stderr.contains("allowed-db"));
+    assert!(!home.join("credential-calls").exists());
 }
 
 #[cfg(unix)]
