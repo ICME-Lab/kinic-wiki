@@ -122,6 +122,9 @@ export default function HomePage() {
                 <Link className={`inline-flex min-h-12 items-center justify-center rounded-xl border border-line bg-white px-5 text-sm font-bold text-ink no-underline hover:border-accent hover:bg-accentSoft ${focusRing}`} href="/dashboard">
                   Open Dashboard
                 </Link>
+                <a className={`inline-flex min-h-12 items-center justify-center rounded-xl border border-line bg-white px-5 text-sm font-bold text-ink no-underline hover:border-accent hover:bg-accentSoft ${focusRing}`} href="#memory-flow">
+                  See how it works
+                </a>
               </div>
             </div>
           </div>
