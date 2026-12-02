@@ -10,7 +10,6 @@
     },
     "./api-guidance": "./api-guidance.json",
     "./candid-codecs": "./candid-codecs.ts",
-    "./hub-metadata": "./hub-metadata.ts",
     "./markdown-frontmatter": "./markdown-frontmatter.ts",
     "./search-normalizer": "./search-normalizer.ts",
     "./skill-manifest": "./skill-manifest.ts",

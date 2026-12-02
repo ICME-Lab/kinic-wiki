@@ -286,7 +286,6 @@ const contextOutputSchema = z.object({
 
 const askHubInputSchema = {
   question: z.string().min(1).max(2000),
-  domain: z.string().min(1).max(64).optional(),
   preferred_database_ids: z.array(z.string().min(1)).max(20).optional(),
   max_databases: z.number().int().min(1).max(3).optional(),
   budget_tokens: z.number().int().min(1000).max(16000).optional(),
@@ -297,20 +296,15 @@ const askHubInputSchema = {
 const hubDatasetSummaryOutputSchema = z.object({
   database_id: z.string(),
   name: z.string(),
-  domain: z.string().nullable(),
-  jurisdictions: z.array(z.string()),
-  source: z.string().nullable(),
-  last_synced_at: z.string().nullable(),
+  tags: z.array(z.string()),
   url: z.string(),
-  routing_score: z.number(),
-  routing_method: z.literal("lexical")
+  routing_score: z.number()
 });
 
 const askHubOutputSchema = z.object({
   matched: z.boolean(),
   reason: z.enum(["matched", "context_unavailable", "no_relevant_dataset", "no_visible_databases", "empty_question"]),
   question: z.string(),
-  routing_method: z.enum(["lexical", "none"]),
   selected_databases: z.array(hubDatasetSummaryOutputSchema),
   results: z.array(
     hubDatasetSummaryOutputSchema.extend({

@@ -1,13 +1,9 @@
-import { parseHubRoutingMetadata, type HubDatasetMetadata } from "@kinic/vfs-client-core/hub-metadata";
 import { listDatabases, queryContext, type DatabaseSummary, type QueryContext, type RuntimeEnv } from "./vfs.js";
 
-export type { HubDatasetMetadata } from "@kinic/vfs-client-core/hub-metadata";
-
-export type ScoredHubCandidate = { database: DatabaseSummary; metadata: HubDatasetMetadata; score: number };
+export type ScoredHubCandidate = { database: DatabaseSummary; tags: string[]; score: number };
 
 export type AskHubInput = {
   question: string;
-  domain?: string;
   preferred_database_ids?: string[];
   max_databases?: number;
   budget_tokens?: number;
@@ -18,13 +14,9 @@ export type AskHubInput = {
 export type HubRoutedDatasetSummary = {
   database_id: string;
   name: string;
-  domain: string | null;
-  jurisdictions: string[];
-  source: string | null;
-  last_synced_at: string | null;
+  tags: string[];
   url: string;
   routing_score: number;
-  routing_method: "lexical";
 };
 
 export type HubRoutedResultItem = HubRoutedDatasetSummary & {
@@ -45,7 +37,6 @@ export type AskHubResult = {
   matched: boolean;
   reason: "matched" | "context_unavailable" | "no_relevant_dataset" | "no_visible_databases" | "empty_question";
   question: string;
-  routing_method: "lexical" | "none";
   selected_databases: HubRoutedDatasetSummary[];
   results: HubRoutedResultItem[];
 };
@@ -70,12 +61,34 @@ const MIN_RELEVANCE_SCORE = 3.5;
 const MAX_HUB_NODE_CONTENT_CHARS = 8_000;
 const PUBLIC_CATALOG_CACHE_TTL_MS = 30_000;
 const CJK_TOKEN = /^[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Hangul}]{2,}$/u;
+// Field bitmask: 1 = name (+6), 2 = tags (+5), 4 = body (+2.5)
+const MASK_WEIGHT = [0, 6, 5, 11, 2.5, 8.5, 7.5, 13.5] as const;
 
-type CatalogCacheEntry = { databases: DatabaseSummary[]; expiresAt: number };
+export type HubCatalogIndex = {
+  entries: Array<{ database: DatabaseSummary; tags: string[] }>;
+  postings: Map<string, Int32Array>; // packed (entryIndex << 3) | fieldMask
+  cjkTerms: Array<[string, Int32Array]>;
+  scores: Float64Array;
+  tokenMasks: Uint8Array;
+};
+
+type CatalogCacheEntry = { index: HubCatalogIndex; expiresAt: number; epoch: number };
 const publicCatalogCache = new Map<string, CatalogCacheEntry>();
+let cacheEpoch = 0;
 
 export function clearHubCatalogCache(): void {
+  cacheEpoch += 1;
   publicCatalogCache.clear();
+}
+
+export function parseTags(tagsJson: string): string[] {
+  try {
+    const parsed = JSON.parse(tagsJson);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((t): t is string => typeof t === "string").map((t) => t.trim()).filter(Boolean);
+  } catch {
+    return [];
+  }
 }
 
 export function tokenizeMultilingual(text: string): string[] {
@@ -97,11 +110,45 @@ export function tokenizeMultilingual(text: string): string[] {
   return tokens;
 }
 
+export function buildHubCatalogIndex(databases: DatabaseSummary[]): HubCatalogIndex {
+  const entries: HubCatalogIndex["entries"] = [];
+  const postings = new Map<string, number[]>();
+  const cjkPostings = new Map<string, number[]>();
+
+  for (const database of databases) {
+    if (database.status && database.status.toLowerCase() !== "active") continue;
+    const idx = entries.length;
+    const tags = parseTags(database.tagsJson);
+    entries.push({ database, tags });
+
+    const fieldMasks = new Map<string, number>();
+    const addField = (text: string, bit: number) => {
+      for (const t of tokenizeMultilingual(text)) fieldMasks.set(t, (fieldMasks.get(t) ?? 0) | bit);
+    };
+    addField(database.name, 1);
+    addField(tags.join(" "), 2);
+    addField(`${database.description} ${database.llmSummary ?? ""}`, 4);
+
+    for (const [token, mask] of fieldMasks) {
+      const packed = (idx << 3) | mask;
+      const target = CJK_TOKEN.test(token) ? cjkPostings : postings;
+      const list = target.get(token);
+      if (list) list.push(packed);
+      else target.set(token, [packed]);
+    }
+  }
+  const compactPostings = new Map<string, Int32Array>();
+  for (const [k, v] of postings) compactPostings.set(k, Int32Array.from(v));
+  const cjkTerms: Array<[string, Int32Array]> = [];
+  for (const [k, v] of cjkPostings) cjkTerms.push([k, Int32Array.from(v)]);
+  return { entries, postings: compactPostings, cjkTerms, scores: new Float64Array(entries.length), tokenMasks: new Uint8Array(entries.length) };
+}
+
 function clamp(value: number | undefined, fallback: number, min: number, max: number): number {
   return value === undefined || !Number.isFinite(value) ? fallback : Math.min(max, Math.max(min, Math.trunc(value)));
 }
 
-function clipText(text: string, maxChars: number): string {
+export function clipText(text: string, maxChars: number): string {
   if (maxChars <= 0) return "";
   if (text.length <= maxChars) return text;
   let end = maxChars;
@@ -109,106 +156,129 @@ function clipText(text: string, maxChars: number): string {
   return text.slice(0, end);
 }
 
-function hasTokenMatch(token: string, target: Set<string>): boolean {
-  if (target.has(token)) return true;
-  if (!CJK_TOKEN.test(token)) return false;
-  for (const candidate of target) {
-    if (!CJK_TOKEN.test(candidate)) continue;
-    if (token.includes(candidate) || candidate.includes(token)) return true;
-  }
-  return false;
-}
+export function selectHubCandidatesFromIndex(
+  index: HubCatalogIndex,
+  question: string,
+  options: { preferredDatabaseIds?: string[]; maxCandidates?: number } = {}
+): ScoredHubCandidate[] {
+  const tokens = tokenizeMultilingual(question);
+  if (!tokens.length || !index.entries.length) return [];
 
-function scoreDatabase(
-  database: DatabaseSummary,
-  metadata: HubDatasetMetadata,
-  positiveSummary: string | null,
-  tokens: string[],
-  preferredIds: Set<string>
-): number {
-  const nameTokens = new Set(tokenizeMultilingual(database.name));
-  const tagTokens = new Set(tokenizeMultilingual([metadata.domain ?? "", ...metadata.jurisdictions, ...metadata.plainTags].join(" ")));
-  const bodyTokens = new Set(tokenizeMultilingual(`${database.description} ${positiveSummary ?? ""} ${metadata.whenToUse ?? ""}`));
-  const negativeTokens = metadata.whenNotToUse ? new Set(tokenizeMultilingual(metadata.whenNotToUse)) : null;
+  const preferredIds = options.preferredDatabaseIds?.length
+    ? new Set(options.preferredDatabaseIds.map((id) => id.trim()).filter(Boolean))
+    : null;
+  const maxCandidates = clamp(options.maxCandidates, 5, 1, 10);
+  const { scores, tokenMasks } = index;
+  const touched: number[] = [];
+  const tokenTouched: number[] = [];
 
-  let score = 0;
-  let positiveMatches = 0;
   for (const token of tokens) {
-    let tokenScore = 0;
-    if (hasTokenMatch(token, nameTokens)) tokenScore += 6;
-    if (hasTokenMatch(token, tagTokens)) tokenScore += 5;
-    if (hasTokenMatch(token, bodyTokens)) tokenScore += 2.5;
-    if (tokenScore > 0) {
-      score += tokenScore;
-      positiveMatches += 1;
+    if (CJK_TOKEN.test(token)) {
+      for (let t = 0; t < index.cjkTerms.length; t++) {
+        const [term, list] = index.cjkTerms[t]!;
+        if (!token.includes(term) && !term.includes(token)) continue;
+        for (let i = 0; i < list.length; i++) {
+          const packed = list[i]!;
+          const idx = packed >>> 3;
+          if (tokenMasks[idx] === 0) tokenTouched.push(idx);
+          tokenMasks[idx] = tokenMasks[idx]! | (packed & 7);
+        }
+      }
+      for (let i = 0; i < tokenTouched.length; i++) {
+        const idx = tokenTouched[i]!;
+        if (scores[idx] === 0) touched.push(idx);
+        scores[idx] = scores[idx]! + MASK_WEIGHT[tokenMasks[idx]!]!;
+        tokenMasks[idx] = 0;
+      }
+      tokenTouched.length = 0;
+    } else {
+      const postingsList = index.postings.get(token);
+      if (!postingsList) continue;
+      for (let i = 0; i < postingsList.length; i++) {
+        const packed: number = postingsList[i]!;
+        const idx = packed >>> 3;
+        if (scores[idx] === 0) touched.push(idx);
+        scores[idx] = scores[idx]! + MASK_WEIGHT[packed & 7]!;
+      }
     }
   }
-  if (negativeTokens) {
-    for (const token of tokens) {
-      if (hasTokenMatch(token, negativeTokens)) score -= 4;
+
+  const topIdx: number[] = [];
+  const topScore: number[] = [];
+  for (let i = 0; i < touched.length; i++) {
+    const idx = touched[i]!;
+    const rawScore = scores[idx]!;
+    scores[idx] = 0;
+    const entry = index.entries[idx]!;
+    const total = Math.round((rawScore + (preferredIds?.has(entry.database.databaseId) ? 3 : 0)) * 100) / 100;
+    if (total < MIN_RELEVANCE_SCORE) continue;
+    const id = entry.database.databaseId;
+    let pos = topIdx.length;
+    while (pos > 0) {
+      const prevScore = topScore[pos - 1]!;
+      const prevId = index.entries[topIdx[pos - 1]!]!.database.databaseId;
+      if (total < prevScore || (total === prevScore && id >= prevId)) break;
+      pos -= 1;
+    }
+    if (pos < maxCandidates) {
+      topIdx.splice(pos, 0, idx);
+      topScore.splice(pos, 0, total);
+      if (topIdx.length > maxCandidates) {
+        topIdx.pop();
+        topScore.pop();
+      }
     }
   }
-  if (positiveMatches === 0 || score <= 0) return 0;
-  if (metadata.isHubDataset) score += 1.5;
-  if (preferredIds.has(database.databaseId)) score += 3;
-  return Math.round(score * 100) / 100;
+  return topIdx.map((idx, i) => {
+    const entry = index.entries[idx]!;
+    return { database: entry.database, tags: entry.tags, score: topScore[i]! };
+  });
 }
 
 export function selectHubCandidates(
   databases: DatabaseSummary[],
   question: string,
-  options: { domain?: string; preferredDatabaseIds?: string[]; maxCandidates?: number } = {}
+  options: { preferredDatabaseIds?: string[]; maxCandidates?: number } = {}
 ): ScoredHubCandidate[] {
-  const tokens = tokenizeMultilingual(question);
-  if (!tokens.length) return [];
-
-  const domainFilter = options.domain?.trim().toLowerCase() || null;
-  const preferredIds = new Set((options.preferredDatabaseIds ?? []).map((id) => id.trim()).filter(Boolean));
-  const maxCandidates = clamp(options.maxCandidates, 5, 1, 10);
-
-  const scored: ScoredHubCandidate[] = [];
-  for (const database of databases) {
-    if (database.status && database.status.toLowerCase() !== "active") continue;
-    const { metadata, positiveSummary } = parseHubRoutingMetadata(database.tagsJson, database.llmSummary);
-    if (domainFilter && metadata.domain?.toLowerCase() !== domainFilter) continue;
-    const score = scoreDatabase(database, metadata, positiveSummary, tokens, preferredIds);
-    if (score >= MIN_RELEVANCE_SCORE) scored.push({ database, metadata, score });
-  }
-  scored.sort((a, b) => b.score - a.score || a.database.databaseId.localeCompare(b.database.databaseId));
-  return scored.slice(0, maxCandidates);
+  return selectHubCandidatesFromIndex(buildHubCatalogIndex(databases), question, options);
 }
 
-async function loadPublicCatalog(env: RuntimeEnv, deps: HubRouterDeps): Promise<DatabaseSummary[]> {
+async function loadPublicCatalogIndex(env: RuntimeEnv, deps: HubRouterDeps): Promise<HubCatalogIndex> {
   const now = (deps.now ?? Date.now)();
   const key = `${env.KINIC_WIKI_IC_HOST ?? ""}\0${env.KINIC_WIKI_CANISTER_ID ?? ""}`;
   const cached = publicCatalogCache.get(key);
-  if (cached && cached.expiresAt > now) return cached.databases;
+  if (cached && cached.expiresAt > now) return cached.index;
+
+  const startEpoch = cacheEpoch;
   const databases = await (deps.listDatabases ?? listDatabases)(env);
-  if (databases.length > 0) {
-    publicCatalogCache.set(key, { databases, expiresAt: now + PUBLIC_CATALOG_CACHE_TTL_MS });
+  const index = buildHubCatalogIndex(databases);
+  if (databases.length > 0 && startEpoch === cacheEpoch) {
+    const latest = publicCatalogCache.get(key);
+    if (!latest || latest.expiresAt <= now) {
+      publicCatalogCache.set(key, { index, expiresAt: now + PUBLIC_CATALOG_CACHE_TTL_MS, epoch: startEpoch });
+    }
   }
-  return databases;
+  return index;
 }
 
 export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps: HubRouterDeps = {}): Promise<AskHubResult> {
   const question = input.question.trim();
   if (!question) {
-    return { matched: false, reason: "empty_question", question: "", routing_method: "none", selected_databases: [], results: [] };
+    return { matched: false, reason: "empty_question", question: "", selected_databases: [], results: [] };
   }
 
-  const databases = await loadPublicCatalog(env, deps);
-  if (!databases.length) {
-    return { matched: false, reason: "no_visible_databases", question, routing_method: "none", selected_databases: [], results: [] };
+  const index = await loadPublicCatalogIndex(env, deps);
+  if (!index.entries.length) {
+    return { matched: false, reason: "no_visible_databases", question, selected_databases: [], results: [] };
   }
 
   const maxDatabases = clamp(input.max_databases, 2, 1, 3);
-  const candidates = selectHubCandidates(databases, question, {
-    domain: input.domain,
+  const candidates = selectHubCandidatesFromIndex(index, question, {
     preferredDatabaseIds: input.preferred_database_ids,
     maxCandidates: maxDatabases
   });
   if (!candidates.length) {
-    return { matched: false, reason: "no_relevant_dataset", question, routing_method: "lexical", selected_databases: [], results: [] };
+    return { matched: false, reason: "no_relevant_dataset", question, selected_databases: [], results: [] };
   }
 
   const publicOrigin = (env.KINIC_WIKI_PUBLIC_ORIGIN ?? "https://wiki.kinic.xyz").replace(/\/+$/u, "");
@@ -226,13 +296,9 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
   const summaries: HubRoutedDatasetSummary[] = candidates.map((item) => ({
     database_id: item.database.databaseId,
     name: item.database.name,
-    domain: item.metadata.domain,
-    jurisdictions: [...item.metadata.jurisdictions],
-    source: item.metadata.source,
-    last_synced_at: item.metadata.lastSyncedAt,
+    tags: item.tags,
     url: buildUrl(env, item.database.databaseId),
-    routing_score: item.score,
-    routing_method: "lexical"
+    routing_score: item.score
   }));
 
   const settled = await Promise.allSettled(
@@ -304,7 +370,6 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
     matched: anyGrounded,
     reason: anyGrounded ? "matched" : allErrored ? "context_unavailable" : "no_relevant_dataset",
     question,
-    routing_method: "lexical",
     selected_databases: summaries,
     results
   };
