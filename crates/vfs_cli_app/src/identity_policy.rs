@@ -19,20 +19,20 @@ pub struct Grant {
 }
 impl Grant {
     /// Check the operation as well as its connection before accessing credentials.
-    /// Billing (`purchase-cycles`) and marketplace commands remain restricted to the grant scope.
+    /// Workspace linking (`database link`) and marketplace commands remain restricted to the grant scope.
     pub fn check_command(&self, command: &crate::cli::Command) -> Result<()> {
         use crate::cli::{Command, DatabaseCommand, IdentityCommand};
         use vfs_cli::cli::CyclesCommand;
         match command {
             Command::Database { command } => match command {
-                DatabaseCommand::PurchaseCycles { database_id, .. }
-                | DatabaseCommand::Link { database_id } => ensure!(
+                DatabaseCommand::Link { database_id } => ensure!(
                     database_id == &self.database_id,
                     "scoped identity grant command database mismatch; use the authorized database"
                 ),
                 DatabaseCommand::Create { .. }
                 | DatabaseCommand::List { .. }
                 | DatabaseCommand::Metadata { .. }
+                | DatabaseCommand::PurchaseCycles { .. }
                 | DatabaseCommand::CyclesHistory { .. }
                 | DatabaseCommand::CyclesPending { .. }
                 | DatabaseCommand::Grant { .. }
@@ -195,27 +195,21 @@ fn read_grant(path: &Path) -> Result<Grant> {
         .map_err(|_| anyhow::anyhow!("invalid scoped identity grant"))
 }
 pub fn requires_pinned_database(command: &crate::cli::Command) -> bool {
-    use crate::cli::{Command, DatabaseCommand};
+    use crate::cli::Command;
     matches!(
         command,
-        Command::Agent { .. }
-            | Command::Learn { .. }
-            | Command::Eval { .. }
-            | Command::Dsh { .. }
-            | Command::Database {
-                command: DatabaseCommand::PurchaseCycles { .. }
-            }
+        Command::Agent { .. } | Command::Learn { .. } | Command::Eval { .. } | Command::Dsh { .. }
     )
 }
 
 pub fn allows_unspecified_database(command: &crate::cli::Command) -> bool {
-    use crate::cli::{Command, DatabaseCommand, IdentityCommand};
+    use crate::cli::{Command, IdentityCommand};
     use vfs_cli::cli::CyclesCommand;
     match command {
         Command::Identity { command } => match command {
             IdentityCommand::Show { .. } => true,
         },
-        Command::Database { command } => !matches!(command, DatabaseCommand::PurchaseCycles { .. }),
+        Command::Database { .. } => true,
         Command::Cycles { command } => match command {
             CyclesCommand::Config { .. } => true,
         },
@@ -315,15 +309,6 @@ mod tests {
     #[test]
     fn scoped_grant_rejects_each_changed_destination() {
         use clap::Parser;
-        let purchase_other = crate::cli::Cli::try_parse_from([
-            "kinic",
-            "database",
-            "purchase-cycles",
-            "another-db",
-            "1",
-        ])
-        .unwrap();
-        assert!(grant().check_command(&purchase_other.command).is_err());
         let g = grant();
         let base = connection();
         assert!(g.check_target(&base).is_ok());
@@ -394,6 +379,7 @@ mod tests {
             vec![
                 "kinic", "database", "metadata", "other-db", "--input", "m.json",
             ],
+            vec!["kinic", "database", "purchase-cycles", "other-db", "1"],
             vec!["kinic", "identity", "show"],
             vec!["kinic", "cycles", "config"],
             vec!["kinic", "read-public-node", "--public-id", "pub-1"],
