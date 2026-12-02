@@ -328,8 +328,16 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
     source: item.metadata.source, last_synced_at: item.metadata.lastSyncedAt, url: buildUrl(env, item.database.databaseId), routing_score: item.score, routing_method: routingMethod
   }));
 
+  const asciiTokens = tokens.filter((t) => /^[a-z0-9][a-z0-9._-]*$/iu.test(t)).slice(0, 8);
+  const fallbackTask = asciiTokens.join(" ");
+  const hasAsciiFallback = fallbackTask.length > 0 && fallbackTask.toLowerCase() !== question.toLowerCase();
+
   const settled = await Promise.allSettled(
-    selected.map(async (item) => fetchContext(env, { databaseId: item.database.databaseId, task: question, entities, namespace: "/Knowledge", budgetTokens: perDbBudget, includeEvidence: input.include_evidence ?? true, depth }))
+    selected.map(async (item) => {
+      const first = await fetchContext(env, { databaseId: item.database.databaseId, task: question, entities, namespace: "/Knowledge", budgetTokens: perDbBudget, includeEvidence: input.include_evidence ?? true, depth });
+      if (first.nodes.length > 0 || !hasAsciiFallback) return first;
+      return fetchContext(env, { databaseId: item.database.databaseId, task: fallbackTask, entities: asciiTokens, namespace: "/Knowledge", budgetTokens: perDbBudget, includeEvidence: input.include_evidence ?? true, depth });
+    })
   );
 
   const results: HubRoutedResultItem[] = summaries.map((summary, i) => {

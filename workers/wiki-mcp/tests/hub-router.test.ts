@@ -304,6 +304,49 @@ describe("hub-router", () => {
     expect(res.reason).toBe("context_unavailable");
   });
 
+  it("retries queryContext with extracted ASCII tokens when a mixed-language query returns zero nodes", async () => {
+    const tasks: string[] = [];
+    const res = await routeAndQueryHub(
+      {},
+      { question: "HonoでCloudflare Workersのミドルウェアから環境変数を読む方法は？" },
+      {
+        listDatabases: async () => [
+          {
+            databaseId: "db_hono",
+            name: "hono-docs",
+            description: "Hono development knowledge base for Cloudflare Workers middleware and bindings.",
+            llmSummary: "",
+            tagsJson: JSON.stringify(["hub:dataset", "domain:dev"]),
+            status: "active"
+          }
+        ],
+        listMarketListings: async () => [],
+        queryContext: async (_env, input) => {
+          tasks.push(input.task);
+          if (tasks.length === 1) {
+            return { task: input.task, namespace: "/Knowledge", truncated: false, nodes: [], graphLinks: [], searchHits: [], evidence: [] };
+          }
+          return {
+            task: input.task,
+            namespace: "/Knowledge",
+            truncated: false,
+            nodes: [{ score: 10, incomingLinks: [], outgoingLinks: [], node: { path: "/Knowledge/bindings.md", kind: "file", content: "Use c.env.USERNAME in middleware.", contentSize: 33, etag: "e1", createdAt: "1", updatedAt: "1", metadataJson: "{}" } }],
+            graphLinks: [],
+            searchHits: [],
+            evidence: []
+          };
+        }
+      }
+    );
+    expect(tasks).toEqual([
+      "HonoでCloudflare Workersのミドルウェアから環境変数を読む方法は？",
+      "hono cloudflare workers"
+    ]);
+    expect(res.matched).toBe(true);
+    expect(res.results[0]?.context?.nodes).toHaveLength(1);
+    expect(res.results[0]?.context?.nodes[0]?.path).toBe("/Knowledge/bindings.md");
+  });
+
   it("always hides /hub/mcp under private_required, including preflight and invalid auth configuration", async () => {
     for (const method of ["GET", "HEAD", "POST", "OPTIONS", "DELETE"]) {
       for (const origin of ["https://example.com", "https://other.example"]) {
