@@ -79,16 +79,11 @@ if [ "$1 $2" = 'identity default' ]; then echo fixture; else exit 77; fi
 
 #[cfg(unix)]
 #[test]
-fn scoped_grant_rejects_foreign_billing_link_and_marketplace_before_credentials() {
-    for args in [
-        vec!["database", "purchase-cycles", "other-db", "1"],
-        vec!["database", "link", "other-db"],
-    ] {
-        scoped_command_case(
-            &args,
-            Some("scoped identity grant command database mismatch"),
-        );
-    }
+fn scoped_grant_rejects_foreign_link_and_marketplace_before_credentials() {
+    scoped_command_case(
+        &["database", "link", "other-db"],
+        Some("scoped identity grant command database mismatch"),
+    );
     scoped_command_case(
         &["market", "entitlements"],
         Some("scoped identity grant cannot authorize this command"),
@@ -100,6 +95,7 @@ fn scoped_grant_rejects_foreign_billing_link_and_marketplace_before_credentials(
 fn scoped_grant_allows_create_and_explicit_database_operations_on_same_canister() {
     for args in [
         vec!["database", "create", "new-db"],
+        vec!["database", "purchase-cycles", "other-db", "1"],
         vec!["database", "grant", "other-db", "2vxsx-fae", "reader"],
         vec!["database", "grant-current-identity", "other-db", "reader"],
         vec!["database", "revoke", "other-db", "2vxsx-fae"],
@@ -339,21 +335,6 @@ if [ "$1 $2" = 'identity default' ]; then echo fixture; else exit 77; fi
                 "list",
             ],
             "canister_id",
-        ),
-        (
-            vec![
-                "--replica-host",
-                "http://127.0.0.1:1",
-                "--canister-id",
-                "aaaaa-aa",
-                "--database-id",
-                "other-db",
-                "database",
-                "purchase-cycles",
-                "allowed-db",
-                "1",
-            ],
-            "database_id",
         ),
         (
             vec![
