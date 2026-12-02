@@ -38,3 +38,24 @@ test('KinicVaultAutoFill/Info.plist does not expose the Wiki keychain access gro
   const plist = read('KinicVaultAutoFill/Info.plist');
   assert.equal(plist.KINIC_KEYCHAIN_ACCESS_GROUP, undefined);
 });
+test('Release KinicApp/Info.plist omits dev local-networking keys and leaves encryption declaration to App Store Connect', () => {
+  const plist = read('KinicApp/Info.plist');
+  assert.equal(plist.NSAppTransportSecurity, undefined);
+  assert.equal(plist.NSLocalNetworkUsageDescription, undefined);
+  assert.equal(plist.ITSAppUsesNonExemptEncryption, undefined);
+});
+test('KinicApp/PrivacyInfo.xcprivacy declares App Group UserDefaults reason 1C8F.1', () => {
+  const privacy = read('KinicApp/PrivacyInfo.xcprivacy');
+  const ud = privacy.NSPrivacyAccessedAPITypes?.find(
+    entry => entry.NSPrivacyAccessedAPIType === 'NSPrivacyAccessedAPICategoryUserDefaults'
+  );
+  assert.ok(ud, 'KinicApp/PrivacyInfo.xcprivacy must declare NSPrivacyAccessedAPICategoryUserDefaults');
+  assert.ok(
+    ud.NSPrivacyAccessedAPITypeReasons?.includes('1C8F.1'),
+    'KinicApp/PrivacyInfo.xcprivacy must declare reason 1C8F.1 for App Group UserDefaults'
+  );
+});
+test('KinicVaultAutoFill/PrivacyInfo.xcprivacy exists and disables tracking', () => {
+  const privacy = read('KinicVaultAutoFill/PrivacyInfo.xcprivacy');
+  assert.equal(privacy.NSPrivacyTracking, false);
+});

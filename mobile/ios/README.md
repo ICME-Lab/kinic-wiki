@@ -57,6 +57,7 @@ The Bundle IDs are fixed to the App Store records:
 - `KINIC_APP_BUNDLE_ID = xyz.kinic.ios.KinicWiki`
 - `KINIC_SHARE_EXTENSION_BUNDLE_ID = xyz.kinic.ios.KinicWiki.ShareExtension`
 - `KINIC_WIDGET_BUNDLE_ID = xyz.kinic.ios.KinicWiki.WorkItemsWidget`
+- `KINIC_AUTOFILL_EXTENSION_BUNDLE_ID = xyz.kinic.ios.KinicWiki.VaultAutoFill`
 
 The production AASA document is served by `wikibrowser/app/.well-known/apple-app-site-association/route.ts`.
 It uses the fixed App ID `AKN976G7AK.xyz.kinic.ios.KinicWiki` and must return `content-type: application/json`.
@@ -169,8 +170,8 @@ The script fails before upload if either the app archive or Share Extension arch
 Vault authentication uses its own canister derivation origin, Keychain session
 (`xyz.kinic.vault.session.<canister>`), and root key store. Wiki sign-in is
 never reused for Vault. Both the **Vault** tab and **Settings → Vault AutoFill**
-share one state model supporting logins, secure notes, live TOTP codes, password
-and passphrase generation, `SaveInline` create/edit, and offline Face ID unlock.
+share one state model supporting logins (including multiple logins per item), secure notes, password
+generation, `SaveInline` create/edit, and offline Face ID unlock.
 
 For production or staging builds, configure dedicated Vault build settings in
 `Config/Kinic.xcconfig` (or via build-setting overrides):

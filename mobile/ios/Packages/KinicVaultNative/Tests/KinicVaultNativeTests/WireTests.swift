@@ -111,6 +111,22 @@ func encodesVaultMutations() throws {
     )
     #expect(renameArgs.values.count == 1)
 
+    let deleteVaultArgs = try VaultWire.deleteVaultArguments(
+        vault: vault,
+        mutationOperation: op
+    )
+    #expect(deleteVaultArgs.values.count == 1)
+
+    let progressFields = [CandidField("Progress", type: .bool), CandidField("Done", type: .null)]
+    let inProgress = try CandidVariant(fields: progressFields, tag: "Progress", value: .bool(false))
+    let completed = try CandidVariant(fields: progressFields, tag: "Progress", value: .bool(true))
+    let wrongTag = try CandidVariant(fields: progressFields, tag: "Done", value: .null)
+    #expect(try VaultWire.unwrapProgressMutation(.variant(inProgress)) == false)
+    #expect(try VaultWire.unwrapProgressMutation(.variant(completed)) == true)
+    #expect(throws: VaultNativeError.invalidResponse) {
+        _ = try VaultWire.unwrapProgressMutation(.variant(wrongTag))
+    }
+
     #expect(VaultNativeClient.isValidVaultName("Personal Vault"))
     #expect(!VaultNativeClient.isValidVaultName("   "))
     #expect(!VaultNativeClient.isValidVaultName("Bad\nName"))

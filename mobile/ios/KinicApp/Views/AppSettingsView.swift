@@ -23,7 +23,7 @@ struct AppSettingsView: View {
                     Button("Sign out of Wiki & Vault", systemImage: "rectangle.portrait.and.arrow.right") {
                         showsSignOutConfirmation = true
                     }
-                    .disabled(model.databaseSelectionLocked)
+                    .disabled(model.databaseSelectionLocked || model.vaultAutoFill.isDeletingVaultData)
                 } else {
                     Button("Sign in with Internet Identity", systemImage: "person.crop.circle", action: model.startSignIn)
                         .disabled(model.isSigningIn)
@@ -118,13 +118,16 @@ struct AppSettingsView: View {
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            await model.vaultAutoFill.prepareOnAppear()
+        }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Done", action: close)
-                    .disabled(model.isDeletingAccount)
+                    .disabled(model.isDeletingAccount || model.vaultAutoFill.isDeletingVaultData)
             }
         }
-        .interactiveDismissDisabled(model.isDeletingAccount)
+        .interactiveDismissDisabled(model.isDeletingAccount || model.vaultAutoFill.isDeletingVaultData)
         .alert("Sign out of Wiki & Vault?", isPresented: $showsSignOutConfirmation) {
             Button("Cancel", role: .cancel) {}
             Button("Sign Out", role: .destructive) {

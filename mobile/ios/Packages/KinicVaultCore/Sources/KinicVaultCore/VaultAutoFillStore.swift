@@ -263,10 +263,15 @@ public final class VaultAutoFillSnapshotStore: Sendable {
     }
 
     public func save(_ snapshot: VaultAutoFillSnapshot) throws {
-        let dir = fileURL.deletingLastPathComponent()
+        var dir = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var backupValues = URLResourceValues()
+        backupValues.isExcludedFromBackup = true
+        try? dir.setResourceValues(backupValues)
         let data = try JSONEncoder().encode(snapshot)
         try data.write(to: fileURL, options: [.atomic, .completeFileProtection])
+        var target = fileURL
+        try? target.setResourceValues(backupValues)
     }
 
     public func load() throws -> VaultAutoFillSnapshot? {

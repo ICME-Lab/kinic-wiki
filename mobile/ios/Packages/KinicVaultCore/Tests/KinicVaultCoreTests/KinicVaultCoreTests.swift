@@ -493,4 +493,20 @@ struct KinicVaultCoreTests {
         #expect(reloaded.tags == ["work", "legacy"])
     }
 
+    @Test("AutoFill snapshot files are excluded from iCloud/iTunes backup")
+    func snapshotIsExcludedFromBackup() throws {
+        let context = try makeTestContext()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vault-backup-flag-\(UUID().uuidString)")
+        let fileURL = dir.appendingPathComponent("snapshot.v1.json")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = VaultAutoFillSnapshotStore(fileURL: fileURL)
+        try store.save(VaultAutoFillSnapshot(context: context, records: []))
+
+        let fileValues = try fileURL.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        let dirValues = try dir.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        #expect(fileValues.isExcludedFromBackup == true)
+        #expect(dirValues.isExcludedFromBackup == true)
+    }
+
 }

@@ -29,6 +29,8 @@ enum VaultClipboardKind: Equatable, Sendable {
 
 @MainActor
 enum VaultClipboardHelper {
+    private static var lastSecretChangeCount: Int?
+
     static func copy(_ value: String, kind: VaultClipboardKind) {
         #if canImport(UIKit)
         if kind.isLocalOnly {
@@ -37,8 +39,21 @@ enum VaultClipboardHelper {
                 options[.expirationDate] = Date().addingTimeInterval(seconds)
             }
             UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: value]], options: options)
+            lastSecretChangeCount = UIPasteboard.general.changeCount
         } else {
             UIPasteboard.general.string = value
+            lastSecretChangeCount = nil
+        }
+        #endif
+    }
+
+    /// Clears the pasteboard on lock/sign-out only if it still holds our last secret copy.
+    static func clearPendingSecretIfUnchanged() {
+        #if canImport(UIKit)
+        guard let expected = lastSecretChangeCount else { return }
+        lastSecretChangeCount = nil
+        if UIPasteboard.general.changeCount == expected {
+            UIPasteboard.general.items = []
         }
         #endif
     }

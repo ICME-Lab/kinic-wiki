@@ -480,17 +480,29 @@ private struct VaultItemEditorForm: View {
         }
 
         Section {
-            ForEach(draft.fields.extraURLs.indices, id: \.self) { index in
+            ForEach(Array(draft.fields.extraURLs.enumerated()), id: \.offset) { index, _ in
                 HStack {
-                    TextField("Additional URL", text: $draft.fields.extraURLs[index])
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                        .textContentType(.URL)
+                    TextField(
+                        "Additional URL",
+                        text: Binding(
+                            get: { index < draft.fields.extraURLs.count ? draft.fields.extraURLs[index] : "" },
+                            set: { newValue in
+                                guard index < draft.fields.extraURLs.count else { return }
+                                draft.fields.extraURLs[index] = newValue
+                            }
+                        )
+                    )
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
                     Button(role: .destructive) {
+                        guard index < draft.fields.extraURLs.count else { return }
                         draft.fields.extraURLs.remove(at: index)
                     } label: {
                         Image(systemName: "minus.circle.fill")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Remove URL")
