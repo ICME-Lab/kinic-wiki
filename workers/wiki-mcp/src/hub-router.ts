@@ -1,0 +1,376 @@
+import { listDatabases, queryContext, type DatabaseSummary, type QueryContext, type RuntimeEnv } from "./vfs.js";
+
+export type ScoredHubCandidate = { database: DatabaseSummary; tags: string[]; score: number };
+
+export type AskHubInput = {
+  question: string;
+  preferred_database_ids?: string[];
+  max_databases?: number;
+  budget_tokens?: number;
+  include_evidence?: boolean;
+  depth?: number;
+};
+
+export type HubRoutedDatasetSummary = {
+  database_id: string;
+  name: string;
+  tags: string[];
+  url: string;
+  routing_score: number;
+};
+
+export type HubRoutedResultItem = HubRoutedDatasetSummary & {
+  context: {
+    task: string;
+    namespace: string;
+    truncated: boolean;
+    nodes: Array<{ path: string; kind: string; content: string; etag: string; updated_at: string }>;
+    evidence: Array<{
+      node_path: string;
+      refs: Array<{ source_path: string; link_text: string; raw_href: string; source_updated_at: string | null }>;
+    }>;
+  } | null;
+  error: string | null;
+};
+
+export type AskHubResult = {
+  matched: boolean;
+  reason: "matched" | "context_unavailable" | "no_relevant_dataset" | "no_visible_databases" | "empty_question";
+  question: string;
+  selected_databases: HubRoutedDatasetSummary[];
+  results: HubRoutedResultItem[];
+};
+
+export type HubRouterDeps = {
+  listDatabases?: (env: RuntimeEnv) => Promise<DatabaseSummary[]>;
+  queryContext?: (
+    env: RuntimeEnv,
+    params: { databaseId: string; task: string; entities: string[]; namespace: string; budgetTokens: number; includeEvidence: boolean; depth: number }
+  ) => Promise<QueryContext>;
+  databaseUrl?: (env: RuntimeEnv, databaseId: string) => string;
+  now?: () => number;
+};
+
+const STOP_WORDS = new Set([
+  "a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does", "for", "from", "how", "i", "in", "is",
+  "it", "me", "my", "of", "on", "or", "please", "tell", "that", "the", "this", "to", "what", "when", "where",
+  "which", "who", "why", "with", "you", "your", "について", "教えて", "ください", "方法", "とは", "ある", "いる", "する", "できる", "です", "ます"
+]);
+
+const MIN_RELEVANCE_SCORE = 3.5;
+const MAX_HUB_NODE_CONTENT_CHARS = 8_000;
+const PUBLIC_CATALOG_CACHE_TTL_MS = 30_000;
+const CJK_TOKEN = /^[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Hangul}]{2,}$/u;
+// Field bitmask: 1 = name (+6), 2 = tags (+5), 4 = body (+2.5)
+const MASK_WEIGHT = [0, 6, 5, 11, 2.5, 8.5, 7.5, 13.5] as const;
+
+export type HubCatalogIndex = {
+  entries: Array<{ database: DatabaseSummary; tags: string[] }>;
+  postings: Map<string, Int32Array>; // packed (entryIndex << 3) | fieldMask
+  cjkTerms: Array<[string, Int32Array]>;
+  scores: Float64Array;
+  tokenMasks: Uint8Array;
+};
+
+type CatalogCacheEntry = { index: HubCatalogIndex; expiresAt: number; epoch: number };
+const publicCatalogCache = new Map<string, CatalogCacheEntry>();
+let cacheEpoch = 0;
+
+export function clearHubCatalogCache(): void {
+  cacheEpoch += 1;
+  publicCatalogCache.clear();
+}
+
+export function parseTags(tagsJson: string): string[] {
+  try {
+    const parsed = JSON.parse(tagsJson);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((t): t is string => typeof t === "string").map((t) => t.trim()).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+export function tokenizeMultilingual(text: string): string[] {
+  const normalized = text.normalize("NFKC").toLowerCase();
+  const raw = normalized.match(/[a-z0-9][a-z0-9._-]*|\p{Script=Han}{2,}|\p{Script=Katakana}{2,}|\p{Script=Hiragana}{2,}|\p{Script=Hangul}{2,}/gu) ?? [];
+  const tokens: string[] = [];
+  const seen = new Set<string>();
+  const push = (t: string) => {
+    if (t.length < 2 || STOP_WORDS.has(t) || seen.has(t)) return;
+    seen.add(t);
+    tokens.push(t);
+  };
+  for (const part of raw) {
+    push(part);
+    if (part.includes("-") || part.includes("_") || part.includes(".")) {
+      for (const sub of part.split(/[-_.]+/u)) push(sub);
+    }
+  }
+  return tokens;
+}
+
+export function buildHubCatalogIndex(databases: DatabaseSummary[]): HubCatalogIndex {
+  const entries: HubCatalogIndex["entries"] = [];
+  const postings = new Map<string, number[]>();
+  const cjkPostings = new Map<string, number[]>();
+
+  for (const database of databases) {
+    if (database.status && database.status.toLowerCase() !== "active") continue;
+    const idx = entries.length;
+    const tags = parseTags(database.tagsJson);
+    entries.push({ database, tags });
+
+    const fieldMasks = new Map<string, number>();
+    const addField = (text: string, bit: number) => {
+      for (const t of tokenizeMultilingual(text)) fieldMasks.set(t, (fieldMasks.get(t) ?? 0) | bit);
+    };
+    addField(database.name, 1);
+    addField(tags.join(" "), 2);
+    addField(`${database.description} ${database.llmSummary ?? ""}`, 4);
+
+    for (const [token, mask] of fieldMasks) {
+      const packed = (idx << 3) | mask;
+      const target = CJK_TOKEN.test(token) ? cjkPostings : postings;
+      const list = target.get(token);
+      if (list) list.push(packed);
+      else target.set(token, [packed]);
+    }
+  }
+  const compactPostings = new Map<string, Int32Array>();
+  for (const [k, v] of postings) compactPostings.set(k, Int32Array.from(v));
+  const cjkTerms: Array<[string, Int32Array]> = [];
+  for (const [k, v] of cjkPostings) cjkTerms.push([k, Int32Array.from(v)]);
+  return { entries, postings: compactPostings, cjkTerms, scores: new Float64Array(entries.length), tokenMasks: new Uint8Array(entries.length) };
+}
+
+function clamp(value: number | undefined, fallback: number, min: number, max: number): number {
+  return value === undefined || !Number.isFinite(value) ? fallback : Math.min(max, Math.max(min, Math.trunc(value)));
+}
+
+export function clipText(text: string, maxChars: number): string {
+  if (maxChars <= 0) return "";
+  if (text.length <= maxChars) return text;
+  let end = maxChars;
+  if (end > 0 && text.charCodeAt(end - 1) >= 0xd800 && text.charCodeAt(end - 1) <= 0xdbff) end -= 1;
+  return text.slice(0, end);
+}
+
+export function selectHubCandidatesFromIndex(
+  index: HubCatalogIndex,
+  question: string,
+  options: { preferredDatabaseIds?: string[]; maxCandidates?: number } = {}
+): ScoredHubCandidate[] {
+  const tokens = tokenizeMultilingual(question);
+  if (!tokens.length || !index.entries.length) return [];
+
+  const preferredIds = options.preferredDatabaseIds?.length
+    ? new Set(options.preferredDatabaseIds.map((id) => id.trim()).filter(Boolean))
+    : null;
+  const maxCandidates = clamp(options.maxCandidates, 5, 1, 10);
+  const { scores, tokenMasks } = index;
+  const touched: number[] = [];
+  const tokenTouched: number[] = [];
+
+  for (const token of tokens) {
+    if (CJK_TOKEN.test(token)) {
+      for (let t = 0; t < index.cjkTerms.length; t++) {
+        const [term, list] = index.cjkTerms[t]!;
+        if (!token.includes(term) && !term.includes(token)) continue;
+        for (let i = 0; i < list.length; i++) {
+          const packed = list[i]!;
+          const idx = packed >>> 3;
+          if (tokenMasks[idx] === 0) tokenTouched.push(idx);
+          tokenMasks[idx] = tokenMasks[idx]! | (packed & 7);
+        }
+      }
+      for (let i = 0; i < tokenTouched.length; i++) {
+        const idx = tokenTouched[i]!;
+        if (scores[idx] === 0) touched.push(idx);
+        scores[idx] = scores[idx]! + MASK_WEIGHT[tokenMasks[idx]!]!;
+        tokenMasks[idx] = 0;
+      }
+      tokenTouched.length = 0;
+    } else {
+      const postingsList = index.postings.get(token);
+      if (!postingsList) continue;
+      for (let i = 0; i < postingsList.length; i++) {
+        const packed: number = postingsList[i]!;
+        const idx = packed >>> 3;
+        if (scores[idx] === 0) touched.push(idx);
+        scores[idx] = scores[idx]! + MASK_WEIGHT[packed & 7]!;
+      }
+    }
+  }
+
+  const topIdx: number[] = [];
+  const topScore: number[] = [];
+  for (let i = 0; i < touched.length; i++) {
+    const idx = touched[i]!;
+    const rawScore = scores[idx]!;
+    scores[idx] = 0;
+    const entry = index.entries[idx]!;
+    const total = Math.round((rawScore + (preferredIds?.has(entry.database.databaseId) ? 3 : 0)) * 100) / 100;
+    if (total < MIN_RELEVANCE_SCORE) continue;
+    const id = entry.database.databaseId;
+    let pos = topIdx.length;
+    while (pos > 0) {
+      const prevScore = topScore[pos - 1]!;
+      const prevId = index.entries[topIdx[pos - 1]!]!.database.databaseId;
+      if (total < prevScore || (total === prevScore && id >= prevId)) break;
+      pos -= 1;
+    }
+    if (pos < maxCandidates) {
+      topIdx.splice(pos, 0, idx);
+      topScore.splice(pos, 0, total);
+      if (topIdx.length > maxCandidates) {
+        topIdx.pop();
+        topScore.pop();
+      }
+    }
+  }
+  return topIdx.map((idx, i) => {
+    const entry = index.entries[idx]!;
+    return { database: entry.database, tags: entry.tags, score: topScore[i]! };
+  });
+}
+
+export function selectHubCandidates(
+  databases: DatabaseSummary[],
+  question: string,
+  options: { preferredDatabaseIds?: string[]; maxCandidates?: number } = {}
+): ScoredHubCandidate[] {
+  return selectHubCandidatesFromIndex(buildHubCatalogIndex(databases), question, options);
+}
+
+async function loadPublicCatalogIndex(env: RuntimeEnv, deps: HubRouterDeps): Promise<HubCatalogIndex> {
+  const now = (deps.now ?? Date.now)();
+  const key = `${env.KINIC_WIKI_IC_HOST ?? ""}\0${env.KINIC_WIKI_CANISTER_ID ?? ""}`;
+  const cached = publicCatalogCache.get(key);
+  if (cached && cached.expiresAt > now) return cached.index;
+
+  const startEpoch = cacheEpoch;
+  const databases = await (deps.listDatabases ?? listDatabases)(env);
+  const index = buildHubCatalogIndex(databases);
+  if (databases.length > 0 && startEpoch === cacheEpoch) {
+    const latest = publicCatalogCache.get(key);
+    if (!latest || latest.expiresAt <= now) {
+      publicCatalogCache.set(key, { index, expiresAt: now + PUBLIC_CATALOG_CACHE_TTL_MS, epoch: startEpoch });
+    }
+  }
+  return index;
+}
+
+export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps: HubRouterDeps = {}): Promise<AskHubResult> {
+  const question = input.question.trim();
+  if (!question) {
+    return { matched: false, reason: "empty_question", question: "", selected_databases: [], results: [] };
+  }
+
+  const index = await loadPublicCatalogIndex(env, deps);
+  if (!index.entries.length) {
+    return { matched: false, reason: "no_visible_databases", question, selected_databases: [], results: [] };
+  }
+
+  const maxDatabases = clamp(input.max_databases, 2, 1, 3);
+  const candidates = selectHubCandidatesFromIndex(index, question, {
+    preferredDatabaseIds: input.preferred_database_ids,
+    maxCandidates: maxDatabases
+  });
+  if (!candidates.length) {
+    return { matched: false, reason: "no_relevant_dataset", question, selected_databases: [], results: [] };
+  }
+
+  const publicOrigin = (env.KINIC_WIKI_PUBLIC_ORIGIN ?? "https://wiki.kinic.xyz").replace(/\/+$/u, "");
+  const buildUrl = deps.databaseUrl ?? ((_e, id) => `${publicOrigin}/db/${encodeURIComponent(id)}`);
+  const perDbBudget = Math.floor(clamp(input.budget_tokens, 4_000, 1_000, 16_000) / candidates.length);
+  const tokens = tokenizeMultilingual(question);
+  const entities = tokens.slice(0, 8);
+  const depth = clamp(input.depth, 1, 0, 2);
+  const fetchContext = deps.queryContext ?? queryContext;
+
+  const asciiTokens = tokens.filter((t) => /^[a-z0-9][a-z0-9._-]*$/iu.test(t)).slice(0, 8);
+  const fallbackTask = asciiTokens.join(" ");
+  const hasAsciiFallback = fallbackTask.length > 0 && fallbackTask.toLowerCase() !== question.toLowerCase();
+
+  const summaries: HubRoutedDatasetSummary[] = candidates.map((item) => ({
+    database_id: item.database.databaseId,
+    name: item.database.name,
+    tags: item.tags,
+    url: buildUrl(env, item.database.databaseId),
+    routing_score: item.score
+  }));
+
+  const settled = await Promise.allSettled(
+    candidates.map(async (item) => {
+      const first = await fetchContext(env, {
+        databaseId: item.database.databaseId,
+        task: question,
+        entities,
+        namespace: "/Knowledge",
+        budgetTokens: perDbBudget,
+        includeEvidence: input.include_evidence ?? true,
+        depth
+      });
+      const onlyIndexFallback =
+        first.searchHits.length === 0 &&
+        (first.nodes.length === 0 || first.nodes.every((n) => n.node.path === "/Knowledge/index.md"));
+      if (!onlyIndexFallback || !hasAsciiFallback) return first;
+      const retried = await fetchContext(env, {
+        databaseId: item.database.databaseId,
+        task: fallbackTask,
+        entities: asciiTokens,
+        namespace: "/Knowledge",
+        budgetTokens: perDbBudget,
+        includeEvidence: input.include_evidence ?? true,
+        depth
+      });
+      return retried.nodes.length > 0 ? retried : first;
+    })
+  );
+
+  const results: HubRoutedResultItem[] = summaries.map((summary, i) => {
+    const out = settled[i]!;
+    if (out.status !== "fulfilled") {
+      return { ...summary, context: null, error: out.reason instanceof Error ? out.reason.message : "context query failed" };
+    }
+    const ctx = out.value;
+    let clipped = false;
+    let remainingChars = perDbBudget * 4;
+    const nodes = ctx.nodes.map(({ node }) => {
+      const content = clipText(node.content, Math.min(MAX_HUB_NODE_CONTENT_CHARS, remainingChars));
+      remainingChars -= content.length;
+      if (content.length !== node.content.length) clipped = true;
+      return { path: node.path, kind: node.kind, content, etag: node.etag, updated_at: node.updatedAt };
+    });
+    return {
+      ...summary,
+      context: {
+        task: ctx.task,
+        namespace: ctx.namespace,
+        truncated: ctx.truncated || clipped,
+        nodes,
+        evidence: ctx.evidence.map((ev) => ({
+          node_path: ev.nodePath,
+          refs: ev.refs.map((r) => ({
+            source_path: r.sourcePath,
+            link_text: r.linkText,
+            raw_href: r.rawHref,
+            source_updated_at: r.sourceUpdatedAt
+          }))
+        }))
+      },
+      error: null
+    };
+  });
+
+  const anyGrounded = results.some((r) => r.context !== null && r.context.nodes.length > 0);
+  const allErrored = results.every((r) => r.context === null);
+  return {
+    matched: anyGrounded,
+    reason: anyGrounded ? "matched" : allErrored ? "context_unavailable" : "no_relevant_dataset",
+    question,
+    selected_databases: summaries,
+    results
+  };
+}

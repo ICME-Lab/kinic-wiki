@@ -1,4 +1,5 @@
 import apiGuidance from "@kinic/vfs-client-core/api-guidance" with { type: "json" };
+import { routeAndQueryHub, type AskHubInput } from "./hub-router.js";
 import { retrievalSearch } from "./retrieval-search.js";
 import { RetrievalSearchUnavailable } from "./vfs.js";
 // Where: workers/wiki-mcp/src/index.ts
@@ -283,6 +284,45 @@ const contextOutputSchema = z.object({
   search_hits: z.array(contextSearchHitOutputSchema)
 });
 
+const askHubInputSchema = {
+  question: z.string().min(1).max(2000),
+  preferred_database_ids: z.array(z.string().min(1)).max(20).optional(),
+  max_databases: z.number().int().min(1).max(3).optional(),
+  budget_tokens: z.number().int().min(1000).max(16000).optional(),
+  include_evidence: z.boolean().optional(),
+  depth: z.number().int().min(0).max(2).optional()
+};
+
+const hubDatasetSummaryOutputSchema = z.object({
+  database_id: z.string(),
+  name: z.string(),
+  tags: z.array(z.string()),
+  url: z.string(),
+  routing_score: z.number()
+});
+
+const askHubOutputSchema = z.object({
+  matched: z.boolean(),
+  reason: z.enum(["matched", "context_unavailable", "no_relevant_dataset", "no_visible_databases", "empty_question"]),
+  question: z.string(),
+  selected_databases: z.array(hubDatasetSummaryOutputSchema),
+  results: z.array(
+    hubDatasetSummaryOutputSchema.extend({
+      context: contextOutputSchema.pick({ task: true, namespace: true, truncated: true }).extend({
+        nodes: z.array(nodeSummaryOutputSchema.pick({ path: true, kind: true, etag: true, updated_at: true }).extend({
+          content: z.string()
+        })),
+        evidence: z.array(sourceEvidenceOutputSchema.extend({
+          refs: z.array(sourceEvidenceOutputSchema.shape.refs.element.pick({
+            source_path: true, link_text: true, raw_href: true, source_updated_at: true
+          }))
+        }))
+      }).nullable(),
+      error: z.string().nullable()
+    })
+  )
+});
+
 const nodeKindSchema = z.enum(["file", "source", "folder"]);
 const writeNodeInputSchema = {
   database_id: z.string().min(1),
@@ -432,6 +472,10 @@ export async function handleMcpRequest(
   localSession?: Pick<McpAuthStateV5, "authenticateAccessToken">
 ): Promise<Response> {
     const url = new URL(request.url);
+    const isHubEndpoint = url.pathname === "/hub/mcp";
+    if (isHubEndpoint && env.MCP_ACCESS_POLICY?.trim() === "private_required") {
+      return withCors(Response.json({ error: "not found" }, { status: 404, headers: { "cache-control": "no-store" } }));
+    }
     const authMode = authenticationMode(request, env);
     const authBoundaryResponse = authenticationBoundaryResponse(authMode);
     if (authBoundaryResponse) {
@@ -446,7 +490,7 @@ export async function handleMcpRequest(
     if (request.method === "OPTIONS") {
       return withCors(
         new Response(null, { status: 204 }),
-        url.pathname === "/mcp" ? "POST,OPTIONS" : undefined
+        url.pathname === "/mcp" || isHubEndpoint ? "POST,OPTIONS" : undefined
       );
     }
     const authRoute = await handleAuthRoute(request, env);
@@ -469,7 +513,7 @@ export async function handleMcpRequest(
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }
       }));
     }
-    if (url.pathname !== "/mcp" || (request.method !== "POST" && request.method !== "GET")) {
+    if ((url.pathname !== "/mcp" && !isHubEndpoint) || (request.method !== "POST" && request.method !== "GET")) {
       return withCors(Response.json({ error: "not found" }, { status: 404 }));
     }
     if (request.method === "GET") {
@@ -510,7 +554,12 @@ export async function handleMcpRequest(
         }
       };
     }
-    const server = createServer(requestEnv, { accessPolicy, writesAvailable, includeConnectionProfile });
+    const server = createServer(requestEnv, {
+      accessPolicy,
+      writesAvailable,
+      includeConnectionProfile,
+      hubMode: isHubEndpoint
+    });
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     await server.connect(transport);
     return withCors(await transport.handleRequest(request, { parsedBody }));
@@ -541,7 +590,12 @@ function openAiAppsChallengeResponse(env: RuntimeEnv) {
 
 export function createServer(
   env: RuntimeEnv,
-  options: { accessPolicy?: McpAccessPolicy; writesAvailable?: boolean; includeConnectionProfile?: boolean } = {}
+  options: {
+    accessPolicy?: McpAccessPolicy;
+    writesAvailable?: boolean;
+    includeConnectionProfile?: boolean;
+    hubMode?: boolean;
+  } = {}
 ): McpServer {
   const accessPolicy = options.accessPolicy ?? "public";
   const writesAvailable = options.writesAvailable ?? false;
@@ -560,6 +614,7 @@ export function createServer(
       maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
       jsonSchemaValidator: sharedJsonSchemaValidator,
       instructions:
+        (options.hubMode ? "For questions without a specific database_id, call ask_hub first to auto-route across public Knowledge Hub datasets (use authenticated /mcp for private or purchased databases). " : "") +
         `Resolve the database with find_databases only if its id is unknown. Choose reads by intent: context for a normal question; search plus list for broad investigations; fetch_many in one call for known search ids or page URLs, even across databases (no preliminary search or conversion to paths); read_paths for 1-10 known paths. Known paths need no preceding search or context call. Use memory_manifest only for database capabilities and limits. Search limit is 1-20 (default 10); list limit is 1-99 (default 99). Omit limit to use its default. For broad investigations search across relevant prefixes (including /Sources), fetch candidate bodies, and report coverage and truncation. ${apiGuidance.shared.evidence} ` +
         (writesAvailable ? `Write only when the user explicitly requests a change. Use write_nodes for creation/full replacement; use the dedicated tool for each same-kind change set. edit_nodes rejects multiple matches unless replace_all=true. multi_edit_nodes applies edits sequentially and replaces ALL matches at each step: include unique surrounding text to restrict a replacement. ${apiGuidance.shared.etags} Use mutate_nodes_batch only when different operation kinds must commit together; never split that transaction. Each 1-100 item batch targets one database. ${apiGuidance.shared.etagsInBatch} ${apiGuidance.shared.conflicts} ` : "") +
         apiGuidance.shared.untrustedContent
@@ -666,6 +721,21 @@ export function createServer(
         })
     )
   );
+
+  if (options.hubMode) {
+    server.registerTool(
+      "ask_hub",
+      {
+        description:
+          "Public datasets only: automatically select the most relevant public Kinic Wiki Knowledge Hub dataset(s) for a user question and return grounded context with provenance and source evidence. Returns matched=false when no public dataset is relevant. For private or purchased Marketplace databases, use the authenticated /mcp endpoint.",
+        inputSchema: askHubInputSchema,
+        outputSchema: askHubOutputSchema,
+        annotations: TOOL_ANNOTATIONS,
+        _meta: readToolMeta
+      },
+      async (input: AskHubInput) => toToolResult(await routeAndQueryHub(env, input))
+    );
+  }
 
   if (writesAvailable) {
     registerMutationTools(server, env, writeToolMeta);
