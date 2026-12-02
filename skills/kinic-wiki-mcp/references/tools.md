@@ -117,6 +117,7 @@ For `move`, `expected_etag` protects the source. With `overwrite: true`, read th
 ## Read notes
 
 - Known paths need no preliminary search or context call. Use context for normal questions; use list/search plus fetched bodies for broad investigations.
+- For `context` (`task`) and `search` (`query`), prefer 2–4 space-separated keywords of 3+ characters each over free-form unsegmented Japanese/CJK sentences: FTS5 trigram uses >=3-char tokens (AND + OR recall), whereas 1–2 char terms act as strict AND post-filters and unsegmented free-form sentences easily miss on phrasing differences. For `search`, check `results` and fetch candidate bodies with `fetch_many`; for `context`, check `nodes` and `search_hits` (not only `index.md`). If `context` returns empty `search_hits` with `truncated: true`, check returned `nodes` first and run `search` with the same keywords if needed. On a true miss, drop optional 1–2 char modifiers first, narrow to 1–2 core 3+ char terms, or inspect `list` across `/Knowledge`, `/Skills`, and `/Sources` (MCP `context.namespace` defaults to `/`). For multi-claim questions, verify that cited `/Sources` evidence covers each claim and explicitly note any gap.
 - `search` previews and `list` entries are routing metadata, not final evidence.
 - Pass exact opaque search IDs or public page URLs (including user-provided URLs) together to `fetch_many`, even across databases. No search or conversion to paths is needed. Never pass host-local aliases such as `turn0file0`.
 - Treat `truncated: true` as incomplete evidence.
