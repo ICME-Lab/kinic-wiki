@@ -25,7 +25,8 @@ impl Grant {
         use vfs_cli::cli::CyclesCommand;
         match command {
             Command::Database { command } => match command {
-                DatabaseCommand::PurchaseCycles { database_id, .. } => ensure!(
+                DatabaseCommand::PurchaseCycles { database_id, .. }
+                | DatabaseCommand::Link { database_id } => ensure!(
                     database_id == &self.database_id,
                     "scoped identity grant command database mismatch; use the authorized database"
                 ),
@@ -38,7 +39,6 @@ impl Grant {
                 | DatabaseCommand::GrantCurrentIdentity { .. }
                 | DatabaseCommand::Revoke { .. }
                 | DatabaseCommand::Members { .. }
-                | DatabaseCommand::Link { .. }
                 | DatabaseCommand::Cycles { .. }
                 | DatabaseCommand::EvidenceRebuild { .. }
                 | DatabaseCommand::Current { .. }
@@ -126,10 +126,11 @@ impl Grant {
             self.canister_id == connection.canister_id,
             "scoped identity grant destination mismatch: canister_id does not match authorized grant; review agent setup --authorize-keyring"
         );
+        let explicit_cli_db = connection.database_id_source.as_deref() == Some("--database-id");
         let pinned_db_required = command.is_none_or(requires_pinned_database);
         match connection.database_id.as_deref() {
             Some(actual_db) => {
-                if pinned_db_required {
+                if pinned_db_required || !explicit_cli_db {
                     ensure!(
                         self.database_id == actual_db,
                         "scoped identity grant destination mismatch: database_id does not match authorized grant; review agent setup --authorize-keyring"
@@ -340,14 +341,21 @@ mod tests {
                 .to_string()
                 .contains("canister_id")
         );
-        let mut foreign_db = base.clone();
-        foreign_db.database_id = Some("foreign".into());
-        let db_err = g.check_target(&foreign_db).unwrap_err().to_string();
+        let mut foreign_db_implicit = base.clone();
+        foreign_db_implicit.database_id = Some("foreign".into());
+        foreign_db_implicit.database_id_source = Some(".kinic/config.toml".into());
+        let db_err = g
+            .check_target(&foreign_db_implicit)
+            .unwrap_err()
+            .to_string();
         assert!(db_err.contains("database_id"));
         assert!(!db_err.contains("private-db"));
 
-        // Explicit --database-id works for ordinary CLI commands on the same replica/canister,
-        // while background agent/learn/eval/dsh and purchase-cycles stay pinned to the grant DB.
+        let mut foreign_db_explicit = foreign_db_implicit.clone();
+        foreign_db_explicit.database_id_source = Some("--database-id".into());
+
+        // Implicit workspace/env defaults to a foreign DB stay rejected even for write-node/write-nodes,
+        // while an explicit CLI `--database-id` works for ordinary commands on the same replica/canister.
         let write_node = crate::cli::Cli::try_parse_from([
             "kinic",
             "write-node",
@@ -358,12 +366,19 @@ mod tests {
         ])
         .unwrap();
         assert!(
-            g.check_target_for_command(&foreign_db, Some(&write_node.command))
+            g.check_target_for_command(&foreign_db_implicit, Some(&write_node.command))
+                .is_err()
+        );
+        assert!(
+            g.check_target_for_command(&foreign_db_explicit, Some(&write_node.command))
                 .is_ok()
         );
-        let agent_status = crate::cli::Cli::try_parse_from(["kinic", "agent", "status"]).unwrap();
+        // Background agent/learn commands stay pinned even when `--database-id` is explicit.
+        let agent_recall =
+            crate::cli::Cli::try_parse_from(["kinic", "agent", "recall", "--task", "check"])
+                .unwrap();
         assert!(
-            g.check_target_for_command(&foreign_db, Some(&agent_status.command))
+            g.check_target_for_command(&foreign_db_explicit, Some(&agent_recall.command))
                 .is_err()
         );
 
@@ -375,7 +390,7 @@ mod tests {
         for args in [
             vec!["kinic", "database", "create", "new-db"],
             vec!["kinic", "database", "list"],
-            vec!["kinic", "database", "link", "other-db"],
+            vec!["kinic", "database", "link", "private-db"],
             vec![
                 "kinic", "database", "metadata", "other-db", "--input", "m.json",
             ],
@@ -390,6 +405,9 @@ mod tests {
                     .is_ok()
             );
         }
+        let link_other =
+            crate::cli::Cli::try_parse_from(["kinic", "database", "link", "other-db"]).unwrap();
+        assert!(g.check_command(&link_other.command).is_err());
         let market = crate::cli::Cli::try_parse_from(["kinic", "market", "entitlements"]).unwrap();
         assert!(g.check_command(&market.command).is_err());
         let read_node =

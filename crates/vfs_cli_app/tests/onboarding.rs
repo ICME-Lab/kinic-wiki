@@ -79,11 +79,16 @@ if [ "$1 $2" = 'identity default' ]; then echo fixture; else exit 77; fi
 
 #[cfg(unix)]
 #[test]
-fn scoped_grant_rejects_foreign_billing_and_marketplace_before_credentials() {
-    scoped_command_case(
-        &["database", "purchase-cycles", "other-db", "1"],
-        Some("scoped identity grant command database mismatch"),
-    );
+fn scoped_grant_rejects_foreign_billing_link_and_marketplace_before_credentials() {
+    for args in [
+        vec!["database", "purchase-cycles", "other-db", "1"],
+        vec!["database", "link", "other-db"],
+    ] {
+        scoped_command_case(
+            &args,
+            Some("scoped identity grant command database mismatch"),
+        );
+    }
     scoped_command_case(
         &["market", "entitlements"],
         Some("scoped identity grant cannot authorize this command"),
@@ -102,7 +107,6 @@ fn scoped_grant_allows_create_and_explicit_database_operations_on_same_canister(
         vec!["database", "cycles-history", "other-db"],
         vec!["database", "cycles-pending", "other-db"],
         vec!["database", "members", "other-db"],
-        vec!["database", "link", "other-db"],
     ] {
         scoped_command_case(&args, None);
     }
@@ -351,6 +355,21 @@ if [ "$1 $2" = 'identity default' ]; then echo fixture; else exit 77; fi
             ],
             "database_id",
         ),
+        (
+            vec![
+                "--replica-host",
+                "http://127.0.0.1:1",
+                "--canister-id",
+                "aaaaa-aa",
+                "--database-id",
+                "other-db",
+                "agent",
+                "recall",
+                "--task",
+                "check",
+            ],
+            "database_id",
+        ),
     ] {
         let _ = fs::remove_file(home.join("credential-calls"));
         let out = Command::new(env!("CARGO_BIN_EXE_kinic-vfs-cli"))
@@ -371,6 +390,33 @@ if [ "$1 $2" = 'identity default' ]; then echo fixture; else exit 77; fi
             "{bad_args:?}: touched credentials"
         );
     }
+
+    // Regression: an implicit foreign workspace default (.kinic/config.toml) must NOT allow
+    // `write-nodes` (used by background Stop hooks without `--database-id`) to touch a foreign DB.
+    fs::create_dir_all(root.join(".kinic")).unwrap();
+    fs::write(
+        root.join(".kinic/config.toml"),
+        "replica_host = \"http://127.0.0.1:1\"\ncanister_id = \"aaaaa-aa\"\ndatabase_id = \"other-db\"\n",
+    )
+    .unwrap();
+    let _ = fs::remove_file(home.join("credential-calls"));
+    let implicit_write_nodes = Command::new(env!("CARGO_BIN_EXE_kinic-vfs-cli"))
+        .current_dir(&root)
+        .env_clear()
+        .env("HOME", &home)
+        .env("ICP_HOME", home.join("icp"))
+        .env("PATH", &bin)
+        .args(["write-nodes", "--input", "absent.json"])
+        .output()
+        .unwrap();
+    assert!(!implicit_write_nodes.status.success());
+    let implicit_err = String::from_utf8_lossy(&implicit_write_nodes.stderr);
+    assert!(
+        implicit_err.contains("database_id does not match authorized grant"),
+        "expected implicit foreign workspace default to be rejected, got: {implicit_err}"
+    );
+    assert!(!home.join("credential-calls").exists());
+    let _ = fs::remove_dir_all(root.join(".kinic"));
 
     // DB-scoped commands without --database-id fail with an actionable, non-leaking error.
     let _ = fs::remove_file(home.join("credential-calls"));
