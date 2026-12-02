@@ -5,9 +5,13 @@
 import KinicVaultCore
 import KinicVaultNative
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct VaultTabView: View {
     @Bindable var model: VaultWorkspaceModel
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var itemPath: [String] = []
     @State private var isShowingRenameVault = false
@@ -19,6 +23,7 @@ struct VaultTabView: View {
     @State private var showsSignOutConfirmation = false
     @State private var isChoosingVault = false
     @State private var chosenVault: Data?
+    @State private var isShowingStandaloneGenerator = false
 
     var body: some View {
         NavigationStack(path: $itemPath) {
@@ -68,6 +73,9 @@ struct VaultTabView: View {
         .sheet(isPresented: $isChoosingVault, onDismiss: applyChosenVault) {
             vaultSelectionSheet
         }
+        .sheet(isPresented: $isShowingStandaloneGenerator) {
+            VaultPasswordGeneratorSheet(onUse: nil)
+        }
         .sheet(item: editorSheet) { presentation in
             VaultItemEditorView(model: model, presentation: presentation, showToast: showToast)
                 .id(presentation.id)
@@ -89,6 +97,7 @@ struct VaultTabView: View {
                 Task {
                     do {
                         try await model.renameSelectedVault(to: renameDraft)
+                        renameError = nil
                         showToast("Vault renamed")
                     } catch {
                         renameError = error.localizedDescription
@@ -174,6 +183,21 @@ struct VaultTabView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { isChoosingVault = false }
                 }
+            }
+        }
+        .overlay {
+            if scenePhase != .active {
+                ZStack {
+                    Color(.systemBackground).ignoresSafeArea()
+                    VStack(spacing: 12) {
+                        Image(systemName: "lock.shield.fill")
+                            .font(.system(size: 40))
+                            .foregroundStyle(KinicDesign.hotPink)
+                        Text("Kinic Vault")
+                            .font(.headline)
+                    }
+                }
+                .accessibilityHidden(true)
             }
         }
     }
@@ -630,8 +654,12 @@ struct VaultTabView: View {
                     Task { await model.unlockWithDeviceAuthentication() }
                 } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: "lock.open.fill")
-                        Text("Unlock Vault")
+                        if model.busy {
+                            ProgressView().tint(.white)
+                        } else {
+                            Image(systemName: "lock.open.fill")
+                        }
+                        Text(model.busy ? "Unlocking…" : "Unlock Vault")
                     }
                     .font(.headline)
                     .foregroundStyle(.white)
@@ -641,6 +669,7 @@ struct VaultTabView: View {
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.capsule)
                 .tint(KinicDesign.actionPink)
+                .disabled(model.busy)
                 .padding(.horizontal, 24)
 
                 if !model.status.isEmpty {
@@ -796,9 +825,10 @@ struct VaultTabView: View {
                 .padding(.horizontal, 24)
 
                 if !model.status.isEmpty {
+                    let isDefaultPrompt = model.status == "Sign in to Kinic Vault to sync your passwords and enable iOS AutoFill."
                     Text(model.status)
                         .font(.footnote)
-                        .foregroundStyle(KinicDesign.errorRed)
+                        .foregroundStyle(isDefaultPrompt ? .secondary : KinicDesign.errorRed)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
                 }
@@ -833,6 +863,16 @@ struct VaultTabView: View {
                         .multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, 24)
+
+                Button {
+                    isShowingStandaloneGenerator = true
+                } label: {
+                    Label("Open Password Generator", systemImage: "wand.and.stars")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .tint(KinicDesign.hotPink)
             }
         }
     }
@@ -842,7 +882,7 @@ struct VaultTabView: View {
         model.configurationError
             ?? "Configure KINIC_VAULT_CANISTER_ID in Kinic.xcconfig or KINIC_LOCAL_VAULT_CONFIG in Debug builds."
 #else
-        "Kinic Vault is temporarily unavailable in this build. You can still use the password generator below."
+        "Kinic Vault is temporarily unavailable in this build. You can still generate strong passwords below."
 #endif
     }
 
@@ -893,6 +933,9 @@ struct VaultTabView: View {
     private func showToast(_ message: String) {
         toastTask?.cancel()
         toastMessage = message
+        #if canImport(UIKit)
+        UIAccessibility.post(notification: .announcement, argument: message)
+        #endif
         toastTask = Task {
             try? await Task.sleep(for: .seconds(2.4))
             if !Task.isCancelled {

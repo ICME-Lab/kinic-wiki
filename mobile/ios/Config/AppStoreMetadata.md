@@ -3,11 +3,14 @@
 ## App
 
 - Name: KinicWiki: AI Memory
-- Subtitle: Save and browse your AI memory
+- Subtitle: AI memory & encrypted Vault
 - Bundle ID: xyz.kinic.ios.KinicWiki
 - Share Extension Bundle ID: xyz.kinic.ios.KinicWiki.ShareExtension
+- Widget Bundle ID: xyz.kinic.ios.KinicWiki.WorkItemsWidget
+- Vault AutoFill Extension Bundle ID: xyz.kinic.ios.KinicWiki.VaultAutoFill
 - Team ID: AKN976G7AK
 - App Group: group.xyz.kinic.ios.KinicWiki
+- Keychain Access Groups: `AKN976G7AK.xyz.kinic.ios.KinicWiki` (Wiki), `AKN976G7AK.xyz.kinic.ios.KinicWiki.vault` (Vault)
 - Primary category: Productivity
 - Privacy Policy URL: https://wiki.kinic.xyz/privacy-policy
 
@@ -31,8 +34,9 @@ With KinicWiki, you can:
 - Read Markdown documents, and edit existing notes outside Sources when you are an Owner or Writer
 - Choose and manage multiple databases
 - Control who can read or write each database
+- Store logins and secure notes in Kinic Vault with end-to-end encryption, Face ID unlock, password generation, and iOS AutoFill
 
-Sign in with Internet Identity and keep your wiki on the Internet Computer.
+Sign in with Internet Identity and keep your wiki and encrypted Vault on the Internet Computer.
 
 Create your first database at no cost. An initial usage grant is included so you can start building your AI memory right away. Additional databases or usage may require payment.
 
@@ -40,11 +44,12 @@ Create your first database at no cost. An initial usage grant is included so you
 
 wiki, knowledge, capture, links, notes, Internet Computer
 
-## What's New in 1.0.6
+## What's New in 1.0.8
 
-- Create and manage shared work items from Home and the share sheet.
-- View open work items with the new Home Screen widget.
-- Ask AI uses DeepSeek for typed answers and Jev to find relevant Wiki content, as described in the privacy policy.
+- Added Kinic Vault: an end-to-end encrypted password manager and secure notes workspace isolated from your Wiki databases.
+- Added iOS AutoFill Credential Provider extension with Face ID / passcode unlock and offline encrypted caching.
+- Added built-in strong password generator, multi-login support, and 5-minute background lock grace window.
+- Added dedicated "Delete Vault Data" deletion flow under Settings → Kinic Vault AutoFill.
 
 ## Screenshot Story
 
@@ -85,4 +90,6 @@ Submission preparation: verify that the review account has access to a populated
 
 To test writable features, create a database using the initial free database grant. Select that database, then share an HTTP or HTTPS URL into "Save to KinicWiki" to test capture.
 
-To test account deletion, sign in, open Settings, and choose "Delete Account" under Account Deletion. The confirmation explains that sole-owned databases are permanently deleted, shared databases remain while the current user's access is removed, purchased access is revoked, and local account history is erased. Internet Identity itself and transaction records required for settlement and duplicate-grant prevention are not deleted. After successful deletion, the app signs out automatically.
+To test Kinic Vault and AutoFill, open the Vault tab and sign in with Internet Identity. Create a Vault, add a login (you can tap the password generator button in the Password field) or a secure note, and verify Face ID / passcode lock and unlock. To test AutoFill, enable KinicWiki in iOS Settings → General → AutoFill & Passwords, sync the Vault, and select a matching saved login in Safari or an app login form.
+
+To test Wiki account deletion, sign in to Wiki, open Settings, and choose "Delete Account" under Account Deletion. The confirmation explains that sole-owned Wiki databases are deleted, shared databases remain while the current user's access is removed, purchased access is revoked, and local account history is erased. To test Vault data deletion, sign in to Kinic Vault, open Settings → Kinic Vault AutoFill, and choose "Delete Vault Data" (note: deleting the Wiki account signs out of Vault as well, so test Vault data deletion before Wiki account deletion or sign back into Vault afterward). The confirmation identifies the signed-in Vault principal and explains that all Vaults owned by that principal (including owned Vaults shared with other members) and local offline AutoFill data are removed, while Wiki databases and Internet Identity are not deleted. Internet Identity itself and transaction records required for settlement and duplicate-grant prevention are not deleted. After successful deletion, the corresponding session signs out automatically.

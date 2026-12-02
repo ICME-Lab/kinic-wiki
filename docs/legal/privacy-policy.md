@@ -102,7 +102,15 @@ The production canister is hosted on an Internet Computer confidential subnet th
 
 Kinic personnel do not routinely access user content. Access may occur only when necessary to perform a user-requested operation, investigate a security or reliability incident, comply with law, or when the user has authorized access. Canister controllers retain the technical ability to maintain and upgrade the Service.
 
-No system can be guaranteed completely secure. Users should not store secrets such as private keys, seed phrases, passwords, or unencrypted authentication tokens in the Service.
+No system can be guaranteed completely secure. For Wiki databases (Knowledge, Memory, Sessions, Skills, and Sources), users should not store secrets such as private keys, seed phrases, passwords, or unencrypted authentication tokens.
+
+### Kinic Vault (End-to-End Encrypted Password Manager)
+
+Kinic Vault is a separate end-to-end encrypted storage workspace for logins and secure notes, isolated from Wiki databases by canister, Internet Identity derivation origin, and iOS Keychain access group:
+
+- **Client-side encryption:** Vault items (titles, domains, usernames, passwords, and secure notes) are encrypted on the user's device using AES-256-GCM with keys derived via Internet Computer vetKD (`ic-vetkeys`). Plaintext credentials and notes are not sent to Kinic canisters or Ask AI providers.
+- **iOS AutoFill and Face ID:** When a user enables offline AutoFill on iOS, an encrypted Vault snapshot is stored in the App Group container with iOS Complete File Protection and the iOS backup-exclusion attribute requested on the cache directory and snapshot file (subject to iOS backup behavior). The Vault root key is stored in the device Keychain with biometric/passcode protection (`WhenUnlockedThisDeviceOnly`). Face ID / device passcode is evaluated solely by iOS.
+- **Vault data deletion:** From Settings → Kinic Vault AutoFill in the iOS app, a signed-in Vault user can choose "Delete Vault Data" to delete all Vaults owned by that Vault principal (including owned Vaults shared with other members) until the Vault canister confirms completion, and then clear the local Vault session, Keychain root key, encrypted offline snapshot, and iOS AutoFill credential registrations. Because the Internet Computer uses replicated state, deletion removes content from active canister state but may not immediately erase historical physical copies. Wiki databases and Internet Identity are separate and are not deleted by this action; losing access to Internet Identity prevents recovery of encrypted Vault data.
 
 ## 4. How long we keep information
 

@@ -1734,7 +1734,11 @@ final class AppModel {
 
     func appDidBecomeActive() {
         startRecoverPendingDatabaseCreditPurchases()
+        #if canImport(UIKit)
+        vaultAutoFill.appDidBecomeActive(isProtectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
+        #else
         vaultAutoFill.appDidBecomeActive()
+        #endif
     }
 
     func updateDatabaseMetadata(databaseId: String, name: String, description: String, tagsInput: String, llmSummary: String) async -> Bool {

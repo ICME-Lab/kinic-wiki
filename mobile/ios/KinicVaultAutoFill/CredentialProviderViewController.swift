@@ -147,7 +147,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
                 )
             )
         } catch {
-            embedError("Could not decrypt cached Vault logins. Open Kinic to refresh.")
+            embedError("Could not decrypt cached Vault logins. Open KinicWiki to refresh.")
         }
     }
 
@@ -175,7 +175,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
                 }
                 rootKey = loaded
             } catch {
-                logger.error("AutoFill failed: Keychain root key read error: \(error.localizedDescription, privacy: .public)")
+                logger.error("AutoFill failed: Keychain root key read error: \(error.localizedDescription, privacy: .private)")
                 embedError("Could not read your Vault key from Keychain. Try again on your iPhone or re-sync in KinicWiki.")
                 return
             }
@@ -197,7 +197,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             )
             extensionContext.completeRequest(withSelectedCredential: credential, completionHandler: nil)
         } catch {
-            logger.error("AutoFill failed: credential decrypt error: \(error.localizedDescription, privacy: .public)")
+            logger.error("AutoFill failed: credential decrypt error: \(error.localizedDescription, privacy: .private)")
             embedError("Could not decrypt this login. Open KinicWiki to sync your Vault again.")
         }
     }
@@ -280,9 +280,9 @@ private struct AutoFillRootView: View {
                     ContentUnavailableView("Enable KinicWiki AutoFill", systemImage: "lock.shield", description: Text("Tap Done to finish enabling KinicWiki in AutoFill & Passwords, then return to the KinicWiki app and open the Vault tab to sign in and sync."))
                 case .configurationNeeded:
                     ContentUnavailableView(
-                        "Open Kinic to Sync Vault",
+                        "Open KinicWiki to Sync Vault",
                         systemImage: "lock.shield",
-                        description: Text("Sign in to your Vault inside the Kinic app to enable offline AutoFill on this device.")
+                        description: Text("Sign in to your Vault inside the KinicWiki app to enable offline AutoFill on this device.")
                     )
                 case let .error(message):
                     ContentUnavailableView(
@@ -321,7 +321,13 @@ private struct AutoFillRootView: View {
             }
 
         Group {
-            if !trimmedQuery.isEmpty && filteredAll.isEmpty {
+            if matched.isEmpty && all.isEmpty {
+                ContentUnavailableView(
+                    "No Saved Logins",
+                    systemImage: "key.slash",
+                    description: Text("No matching logins are available in your synced Vault.")
+                )
+            } else if !trimmedQuery.isEmpty && filteredAll.isEmpty {
                 ContentUnavailableView {
                     Label("No Matching Logins", systemImage: "magnifyingglass")
                 } description: {

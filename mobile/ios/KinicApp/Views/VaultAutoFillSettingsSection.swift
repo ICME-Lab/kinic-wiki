@@ -8,6 +8,7 @@ import SwiftUI
 struct VaultAutoFillSettingsSection: View {
     @Bindable var model: VaultWorkspaceModel
     @State private var showsVaultSignOutConfirmation = false
+    @State private var showsVaultDeletionConfirmation = false
     @State private var pendingVaultSelection: Data?
     @State private var didCopyPrincipal = false
     @State private var copyFeedbackCount = 0
@@ -144,7 +145,35 @@ struct VaultAutoFillSettingsSection: View {
                     Button("Sign Out of Vault", role: .destructive) {
                         showsVaultSignOutConfirmation = true
                     }
-                    .disabled(model.busy)
+                    .disabled(model.busy || model.isDeletingVaultData)
+                }
+
+                if model.hasPendingLocalCleanup {
+                    Button("Retry On-Device Vault Cleanup", role: .destructive) {
+                        Task { await model.retryLocalCleanup() }
+                    }
+                    .disabled(model.busy || model.isDeletingVaultData)
+                }
+
+                if model.isSignedIn {
+                    Button("Delete Vault Data", role: .destructive) {
+                        showsVaultDeletionConfirmation = true
+                    }
+                    .disabled(model.busy || model.isSaving || model.isDeletingVaultData)
+
+                    if model.isDeletingVaultData {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("Deleting Vault data…")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                if let error = model.vaultDeletionError {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
                 }
             } header: {
                 Text(sectionTitle)
@@ -158,6 +187,15 @@ struct VaultAutoFillSettingsSection: View {
                 }
             } message: {
                 Text("This signs out of Kinic Vault only and removes offline AutoFill data from this device. Your Kinic Wiki session stays signed in.")
+            }
+            .alert("Delete All Owned Vaults?", isPresented: $showsVaultDeletionConfirmation) {
+                Button("Cancel", role: .cancel) {}
+                Button("Delete Vault Data", role: .destructive) {
+                    Task { _ = await model.deleteAllOwnedVaultsAndSignOut() }
+                }
+            } message: {
+                let targetAccount = model.principal.map { " for Vault account \($0)" } ?? ""
+                Text("This deletes every Vault owned by your signed-in Vault account\(targetAccount), including any owned Vaults shared with other members, and removes offline AutoFill data from this device. Your Kinic Wiki databases and Internet Identity are not deleted. This cannot be undone.")
             }
             .alert("Switch AutoFill Vault?", isPresented: Binding(
                 get: { pendingVaultSelection != nil },

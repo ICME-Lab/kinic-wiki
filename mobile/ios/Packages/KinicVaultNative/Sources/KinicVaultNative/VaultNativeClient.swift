@@ -220,6 +220,31 @@ enum VaultWire {
         )
     }
 
+    static func deleteVaultArguments(
+        vault: Data,
+        mutationOperation: Data
+    ) throws -> CandidArguments {
+        let (deleteType, deleteValue) = record([
+            ("vault", .vector(.nat8), .blob(vault)),
+        ])
+        return try mutationArguments(
+            actionTag: "DeleteVault",
+            actionType: deleteType,
+            actionValue: deleteValue,
+            operation: mutationOperation
+        )
+    }
+
+    static func unwrapProgressMutation(_ value: CandidValue) throws -> Bool {
+        guard case .variant(let mutation) = value,
+              mutation.tag == Candid.fieldID("Progress"),
+              case .bool(let done) = mutation.value
+        else {
+            throw VaultNativeError.invalidResponse
+        }
+        return done
+    }
+
     static func unwrapRevisionMutation(_ value: CandidValue) throws -> CandidValue {
         guard case .variant(let mutation) = value,
               mutation.tag == Candid.fieldID("Revision")
@@ -366,6 +391,41 @@ public actor VaultNativeClient {
             guard case .variant(let state) = try VaultWire.rawField("state", value) else { throw VaultNativeError.invalidResponse }
             guard state.tag == Candid.fieldID("Active") else { return nil }
             return try VaultNativeHeader(value)
+        }
+    }
+
+    /// Returns owned Vault IDs in Active, Deleting, or Pending state so all owned Vaults
+    /// (including interrupted creations or deletions) are cleaned up.
+    public func deletableOwnedVaultIDs(identity: ICAuthSession) async throws -> [Data] {
+        let values = try VaultWire.array(await call("list_vaults", identity: identity))
+        let activeTag = Candid.fieldID("Active")
+        let deletingTag = Candid.fieldID("Deleting")
+        let pendingTag = Candid.fieldID("Pending")
+        return try values.compactMap { value in
+            guard case .variant(let state) = try VaultWire.rawField("state", value) else {
+                throw VaultNativeError.invalidResponse
+            }
+            guard state.tag == activeTag || state.tag == deletingTag || state.tag == pendingTag else { return nil }
+            let id: Data = try VaultWire.field("id", value)
+            guard id.count == 16 else { throw VaultNativeError.invalidResponse }
+            return id
+        }
+    }
+
+    /// Runs chunked DeleteVault mutations until the canister reports Progress(true).
+    public func deleteVault(vaultId: Data, identity: ICAuthSession) async throws {
+        guard vaultId.count == 16 else { throw VaultNativeError.invalidInput }
+        while true {
+            try Task.checkCancellation()
+            let operation = try Self.randomBytes16()
+            let args = try VaultWire.deleteVaultArguments(
+                vault: vaultId,
+                mutationOperation: operation
+            )
+            let result = try await call("mutate", args, identity: identity)
+            if try VaultWire.unwrapProgressMutation(result) {
+                return
+            }
         }
     }
 

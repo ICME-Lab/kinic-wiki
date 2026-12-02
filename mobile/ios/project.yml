@@ -63,8 +63,10 @@ targets:
       configs:
         Debug:
           CODE_SIGN_ENTITLEMENTS: KinicApp/KinicDebug.entitlements
+          INFOPLIST_FILE: KinicApp/InfoDebug.plist
         Release:
           CODE_SIGN_ENTITLEMENTS: KinicApp/Kinic.entitlements
+          INFOPLIST_FILE: KinicApp/Info.plist
     scheme:
       testTargets:
         - KinicTests

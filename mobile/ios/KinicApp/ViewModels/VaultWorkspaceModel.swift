@@ -81,6 +81,9 @@ final class VaultWorkspaceModel {
     private(set) var busy = false
     private(set) var isAuthenticating = false
     private(set) var isSaving = false
+    private(set) var isDeletingVaultData = false
+    private(set) var vaultDeletionError: String?
+    private(set) var hasPendingLocalCleanup = false
     private(set) var connectionMode: VaultEnvironment?
     private(set) var configurationError: String?
     private(set) var principal: String? {
@@ -382,6 +385,7 @@ final class VaultWorkspaceModel {
     func lock() {
         backgroundedAt = nil
         sealAndReleaseActiveEditorDraft()
+        VaultClipboardHelper.clearPendingSecretIfUnchanged()
         unlockRevision += 1
         activeRootKey = nil
         activeSnapshot = nil
@@ -1249,14 +1253,137 @@ final class VaultWorkspaceModel {
     }
 
     func signOut() {
+        VaultClipboardHelper.clearPendingSecretIfUnchanged()
         session = nil
         principal = nil
         vaults = []
         selectedVault = nil
         offlineAutoFillVault = nil
         vaultListError = nil
+        vaultDeletionError = nil
         try? sessionStore?.clear()
         revokeMaterial(message: "Offline AutoFill disabled on this device.")
+    }
+
+    /// Deletes all owned Vaults (Active, Deleting, and Pending) until the canister confirms
+    /// completion, then clears local Vault credentials and AutoFill data.
+    func deleteAllOwnedVaultsAndSignOut() async -> Bool {
+        guard !isDeletingVaultData, !busy, !isSaving else { return false }
+        guard let identity = session ?? (try? sessionStore?.load()), let native else {
+            vaultDeletionError = "Sign in to Kinic Vault before deleting Vault data."
+            return false
+        }
+        let startTicket = generation
+        isDeletingVaultData = true
+        busy = true
+        vaultDeletionError = nil
+        defer {
+            isDeletingVaultData = false
+            if generation == startTicket {
+                busy = false
+            }
+        }
+
+        do {
+            while true {
+                let ids = try await native.deletableOwnedVaultIDs(identity: identity)
+                guard generation == startTicket else { return false }
+                if ids.isEmpty { break }
+                for vaultId in ids {
+                    try await native.deleteVault(vaultId: vaultId, identity: identity)
+                    guard generation == startTicket else { return false }
+                }
+            }
+        } catch {
+            if generation == startTicket {
+                vaultDeletionError = error.localizedDescription
+            }
+            return false
+        }
+
+        VaultClipboardHelper.clearPendingSecretIfUnchanged()
+        generation += 1
+        let cleanupTicket = generation
+        session = nil
+        principal = nil
+        vaults = []
+        selectedVault = nil
+        offlineAutoFillVault = nil
+        vaultListError = nil
+        clearEditorDrafts()
+        lock()
+        autoFillStatus = .notSynced
+        var localCleanupFailed = false
+        do {
+            try sessionStore?.clear()
+        } catch {
+            localCleanupFailed = true
+        }
+        await native.forgetKeys()
+        if let cleanup = cache?.invalidate() {
+            do {
+                try await cleanup.value
+            } catch {
+                localCleanupFailed = true
+            }
+        }
+        guard generation == cleanupTicket else { return false }
+        busy = false
+        hasOfflineSnapshot = cache?.hasOfflineSnapshot() ?? false
+        if !hasOfflineSnapshot {
+            lastSyncedAt = nil
+        }
+        if localCleanupFailed {
+            hasPendingLocalCleanup = true
+            let message = "Your owned Vaults were deleted, but some on-device AutoFill data could not be removed. Retry cleanup or delete the app to remove any remaining local data."
+            vaultDeletionError = message
+            status = message
+            autoFillStatus = .error(message)
+            onCleanupFailure(message)
+            return false
+        }
+        hasPendingLocalCleanup = false
+        status = "Vault data deleted on this device."
+        return true
+    }
+
+    func retryLocalCleanup() async {
+        guard !busy, !isDeletingVaultData else { return }
+        VaultClipboardHelper.clearPendingSecretIfUnchanged()
+        generation += 1
+        let ticket = generation
+        busy = true
+        vaultDeletionError = nil
+        var failed = false
+        do {
+            try sessionStore?.clear()
+        } catch {
+            failed = true
+        }
+        await native?.forgetKeys()
+        if let cleanup = cache?.invalidate() {
+            do {
+                try await cleanup.value
+            } catch {
+                failed = true
+            }
+        }
+        guard generation == ticket else { return }
+        busy = false
+        hasOfflineSnapshot = cache?.hasOfflineSnapshot() ?? false
+        if !hasOfflineSnapshot {
+            lastSyncedAt = nil
+        }
+        hasPendingLocalCleanup = failed
+        if failed {
+            let message = "Offline Vault cleanup is still incomplete. Try again or delete the app."
+            vaultDeletionError = message
+            status = message
+            autoFillStatus = .error(message)
+        } else {
+            autoFillStatus = .notSynced
+            status = "Offline Vault data removed from this device."
+        }
     }
 
     // MARK: - Preview Fixture

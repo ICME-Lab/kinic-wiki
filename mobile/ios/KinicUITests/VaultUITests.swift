@@ -172,4 +172,70 @@ final class VaultUITests: XCTestCase {
         let welcomeApp = launchVault(screen: "welcome")
         XCTAssertTrue(welcomeApp.buttons["Sign in to Kinic Vault"].waitForExistence(timeout: 10))
     }
+
+    @MainActor
+    func testDetailEditExtraURLsAndDiscardChanges() {
+        let app = launchVault(screen: "list")
+
+        // Open an existing login from the preview fixture.
+        let existingRow = app.staticTexts["GitHub"].firstMatch
+        XCTAssertTrue(existingRow.waitForExistence(timeout: 10))
+        existingRow.tap()
+
+        // Toggle password visibility on detail screen.
+        let showPassword = app.buttons["Show password"].firstMatch
+        if showPassword.waitForExistence(timeout: 5) {
+            showPassword.tap()
+            XCTAssertTrue(app.buttons["Hide password"].firstMatch.waitForExistence(timeout: 5))
+        }
+
+        // Open Edit sheet.
+        let editButton = app.buttons["Edit"]
+        XCTAssertTrue(editButton.waitForExistence(timeout: 5))
+        editButton.tap()
+
+        // Add and then safely remove an additional URL (guards against index-based ForEach crashes).
+        let addURLButton = app.buttons["Add Additional URL"]
+        XCTAssertTrue(addURLButton.waitForExistence(timeout: 5))
+        addURLButton.tap()
+
+        let removeURLButtons = app.buttons.matching(identifier: "Remove URL")
+        XCTAssertGreaterThanOrEqual(removeURLButtons.count, 1)
+        removeURLButtons.element(boundBy: removeURLButtons.count - 1).tap()
+
+        // Make an unsaved edit and verify Discard Changes? confirmation.
+        let titleField = app.textFields["Title (e.g. GitHub)"]
+        XCTAssertTrue(titleField.waitForExistence(timeout: 5))
+        titleField.tap()
+        titleField.typeText(" Edited")
+
+        let cancelButton = app.buttons["Cancel"]
+        XCTAssertTrue(cancelButton.waitForExistence(timeout: 5))
+        cancelButton.tap()
+
+        let discardAlert = app.alerts["Discard Changes?"]
+        XCTAssertTrue(discardAlert.waitForExistence(timeout: 5))
+        discardAlert.buttons["Keep Editing"].tap()
+        XCTAssertTrue(discardAlert.waitForNonExistence(timeout: 5))
+
+        // Save the edited title and confirm it persists back to Detail.
+        let saveButton = app.buttons["Save"]
+        XCTAssertTrue(saveButton.isEnabled)
+        saveButton.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Edited")).firstMatch.waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    func testPasswordGeneratorSheetControls() {
+        let app = launchVault(screen: "generator")
+
+        let regenerate = app.buttons["Regenerate"]
+        XCTAssertTrue(regenerate.waitForExistence(timeout: 10))
+        regenerate.tap()
+
+        let copyButton = app.buttons["Copy"].exists ? app.buttons["Copy"] : app.buttons["Copy Password"]
+        XCTAssertTrue(copyButton.waitForExistence(timeout: 5))
+        copyButton.tap()
+        XCTAssertTrue(app.buttons["Copied"].waitForExistence(timeout: 5))
+    }
 }

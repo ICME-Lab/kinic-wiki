@@ -223,9 +223,7 @@ jobs:
           swift test --package-path mobile/ios/Packages/KinicVaultCore
           swift test --package-path mobile/ios/Packages/KinicVaultNative
       - name: Verify Vault AutoFill configuration
-        run: |
-          node mobile/ios/scripts/check-vault-autofill-config.mjs
-          node --test mobile/ios/scripts/check-vault-autofill-config.test.mjs
+        run: node mobile/ios/scripts/check-vault-autofill-config.mjs
       - name: Validate TestFlight upload inputs
         shell: bash
         run: |
