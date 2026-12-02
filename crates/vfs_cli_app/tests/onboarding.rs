@@ -79,51 +79,32 @@ if [ "$1 $2" = 'identity default' ]; then echo fixture; else exit 77; fi
 
 #[cfg(unix)]
 #[test]
-fn scoped_grant_rejects_positional_database_changes_before_credentials() {
-    for args in [
-        vec!["database", "grant", "other-db", "2vxsx-fae", "reader"],
-        vec!["database", "grant-current-identity", "other-db", "reader"],
-        vec!["database", "revoke", "other-db", "2vxsx-fae"],
-        vec!["database", "metadata", "other-db", "--input", "absent.json"],
-        vec!["database", "purchase-cycles", "other-db", "1"],
-        vec!["database", "cycles-history", "other-db"],
-        vec!["database", "cycles-pending", "other-db"],
-        vec!["database", "members", "other-db"],
-        vec!["database", "link", "other-db"],
-        vec![
-            "--allow-non-ii-identity",
-            "database",
-            "grant",
-            "other-db",
-            "2vxsx-fae",
-            "reader",
-        ],
-        vec![
-            "--identity-mode",
-            "anonymous",
-            "database",
-            "members",
-            "other-db",
-        ],
-    ] {
-        scoped_command_case(
-            &args,
-            Some("scoped identity grant command database mismatch"),
-        );
-    }
+fn scoped_grant_rejects_foreign_billing_and_marketplace_before_credentials() {
+    scoped_command_case(
+        &["database", "purchase-cycles", "other-db", "1"],
+        Some("scoped identity grant command database mismatch"),
+    );
+    scoped_command_case(
+        &["market", "entitlements"],
+        Some("scoped identity grant cannot authorize this command"),
+    );
 }
 
 #[cfg(unix)]
 #[test]
-fn scoped_grant_rejects_unscoped_mutating_and_marketplace_operations() {
+fn scoped_grant_allows_create_and_explicit_database_operations_on_same_canister() {
     for args in [
         vec!["database", "create", "new-db"],
-        vec!["market", "entitlements"],
+        vec!["database", "grant", "other-db", "2vxsx-fae", "reader"],
+        vec!["database", "grant-current-identity", "other-db", "reader"],
+        vec!["database", "revoke", "other-db", "2vxsx-fae"],
+        vec!["database", "metadata", "other-db", "--input", "absent.json"],
+        vec!["database", "cycles-history", "other-db"],
+        vec!["database", "cycles-pending", "other-db"],
+        vec!["database", "members", "other-db"],
+        vec!["database", "link", "other-db"],
     ] {
-        scoped_command_case(
-            &args,
-            Some("scoped identity grant cannot authorize this command"),
-        );
+        scoped_command_case(&args, None);
     }
 }
 
@@ -290,55 +271,48 @@ if [ "$1 $2" = 'identity default' ]; then echo fixture; else exit 77; fi
         assert!(config_text.contains("allowed-db"), "{config_text}");
     }
 
-    // Recovery `database link <authorized-db>` works from an unlinked workspace, while foreign DB is rejected before credentials.
-    let _ = fs::remove_file(home.join("credential-calls"));
-    let link_other = Command::new(env!("CARGO_BIN_EXE_kinic-vfs-cli"))
-        .current_dir(&root)
-        .env_clear()
-        .env("HOME", &home)
-        .env("ICP_HOME", home.join("icp"))
-        .env("PATH", &bin)
-        .args([
+    // Explicit --database-id and database create work on the same authorized host/canister.
+    for allowed_args in [
+        vec![
             "--replica-host",
             "http://127.0.0.1:1",
             "--canister-id",
             "aaaaa-aa",
             "database",
-            "link",
+            "create",
+            "new-db",
+        ],
+        vec![
+            "--replica-host",
+            "http://127.0.0.1:1",
+            "--canister-id",
+            "aaaaa-aa",
+            "--database-id",
             "other-db",
-        ])
-        .output()
-        .unwrap();
-    assert!(!link_other.status.success());
-    assert!(
-        String::from_utf8_lossy(&link_other.stderr)
-            .contains("scoped identity grant command database mismatch")
-    );
-    assert!(!home.join("credential-calls").exists());
+            "write-node",
+            "--path",
+            "/index.md",
+            "--input",
+            "absent.md",
+        ],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_kinic-vfs-cli"))
+            .current_dir(&root)
+            .env_clear()
+            .env("HOME", &home)
+            .env("ICP_HOME", home.join("icp"))
+            .env("PATH", &bin)
+            .args(&allowed_args)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            err.contains("failed to export icp-cli identity `fixture`"),
+            "{allowed_args:?}: expected scoped grant to allow explicit DB op, got: {err}"
+        );
+    }
 
-    let link_ok = Command::new(env!("CARGO_BIN_EXE_kinic-vfs-cli"))
-        .current_dir(&root)
-        .env_clear()
-        .env("HOME", &home)
-        .env("ICP_HOME", home.join("icp"))
-        .env("PATH", &bin)
-        .args([
-            "--replica-host",
-            "http://127.0.0.1:1",
-            "--canister-id",
-            "aaaaa-aa",
-            "database",
-            "link",
-            "allowed-db",
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        String::from_utf8_lossy(&link_ok.stderr)
-            .contains("failed to export icp-cli identity `fixture`")
-    );
-
-    // Foreign host, canister, or explicit database_id are still rejected before credentials even on read-only commands.
+    // Foreign host, canister, or foreign database_id on pinned background commands are rejected before credentials.
     for (bad_args, expected_field) in [
         (
             vec![
@@ -371,7 +345,9 @@ if [ "$1 $2" = 'identity default' ]; then echo fixture; else exit 77; fi
                 "--database-id",
                 "other-db",
                 "database",
-                "list",
+                "purchase-cycles",
+                "allowed-db",
+                "1",
             ],
             "database_id",
         ),

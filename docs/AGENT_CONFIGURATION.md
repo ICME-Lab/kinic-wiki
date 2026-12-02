@@ -34,18 +34,17 @@ a key. Apply exports through icp-cli only in memory; no private key is stored in
 the grant. Reapplying the same binding is idempotent; replacing a different grant
 requires deliberate reconciliation of that user file.
 
-Database management commands must also name the authorized database in their
-positional argument. A matching global `--database-id` cannot authorize a different
-positional database. These checks run before any credential helper, even with
-`--allow-non-ii-identity` or anonymous mode. A database-scoped grant cannot authorize database creation or marketplace
-entitlements, which require a separate, explicitly authorized administration
-workspace. Read-only inspection commands (`database list`, `identity show`,
-`cycles config`, and `read-public-node`) and workspace recovery via
-`database link <authorized-db>` are allowed without a prior `--database-id`
-selection as long as the replica host and canister match the grant (and no
-foreign database ID is specified). Local commands that do not acquire
-credentials, such as `database current`, `unlink`, and opening the browser
-cycles page, retain their existing behavior.
+Billing (`database purchase-cycles`) and background agent/learning commands
+(`agent`, `learn`, `eval`, `dsh`) remain pinned to the authorized database in
+the grant, and marketplace commands (`market`) remain excluded. Explicit
+operator CLI commands on the same authorized replica host and canister —
+including `database create`, `database list`, `database metadata`, `database
+link`, `identity show`, `cycles config`, `read-public-node`, and node
+operations with an explicit `--database-id` — are allowed without being blocked
+by the single-database pin. A mismatched replica host, canister, identity name,
+kind, or principal still stops commands before any credential helper runs.
+Local commands that do not acquire credentials, such as `database current`,
+`unlink`, and opening the browser cycles page, retain their existing behavior.
 
 `--install-plugin` uses `codex plugin list` and `codex plugin add`, and verifies the
 expected installed/enabled version. It preserves the existing marketplace name
