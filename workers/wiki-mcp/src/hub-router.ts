@@ -1,11 +1,7 @@
-import { parseHubDatasetMetadata, parseHubRoutingMetadata, type HubDatasetMetadata } from "@kinic/vfs-client-core/hub-metadata";
+import { parseHubRoutingMetadata, type HubDatasetMetadata } from "@kinic/vfs-client-core/hub-metadata";
 import { listDatabases, queryContext, type DatabaseSummary, type QueryContext, type RuntimeEnv } from "./vfs.js";
 
 export type { HubDatasetMetadata } from "@kinic/vfs-client-core/hub-metadata";
-
-export function parseHubMetadata(database: Pick<DatabaseSummary, "tagsJson" | "llmSummary">): HubDatasetMetadata {
-  return parseHubDatasetMetadata(database.tagsJson, database.llmSummary);
-}
 
 export type ScoredHubCandidate = { database: DatabaseSummary; metadata: HubDatasetMetadata; score: number };
 
@@ -73,6 +69,7 @@ const STOP_WORDS = new Set([
 const MIN_RELEVANCE_SCORE = 3.5;
 const MAX_HUB_NODE_CONTENT_CHARS = 8_000;
 const PUBLIC_CATALOG_CACHE_TTL_MS = 30_000;
+const CJK_TOKEN = /^[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Hangul}]{2,}$/u;
 
 type CatalogCacheEntry = { databases: DatabaseSummary[]; expiresAt: number };
 const publicCatalogCache = new Map<string, CatalogCacheEntry>();
@@ -112,7 +109,23 @@ function clipText(text: string, maxChars: number): string {
   return text.slice(0, end);
 }
 
-function scoreDatabase(database: DatabaseSummary, metadata: HubDatasetMetadata, positiveSummary: string | null, tokens: string[], preferredIds: Set<string>): number {
+function hasTokenMatch(token: string, target: Set<string>): boolean {
+  if (target.has(token)) return true;
+  if (!CJK_TOKEN.test(token)) return false;
+  for (const candidate of target) {
+    if (!CJK_TOKEN.test(candidate)) continue;
+    if (token.includes(candidate) || candidate.includes(token)) return true;
+  }
+  return false;
+}
+
+function scoreDatabase(
+  database: DatabaseSummary,
+  metadata: HubDatasetMetadata,
+  positiveSummary: string | null,
+  tokens: string[],
+  preferredIds: Set<string>
+): number {
   const nameTokens = new Set(tokenizeMultilingual(database.name));
   const tagTokens = new Set(tokenizeMultilingual([metadata.domain ?? "", ...metadata.jurisdictions, ...metadata.plainTags].join(" ")));
   const bodyTokens = new Set(tokenizeMultilingual(`${database.description} ${positiveSummary ?? ""} ${metadata.whenToUse ?? ""}`));
@@ -122,9 +135,9 @@ function scoreDatabase(database: DatabaseSummary, metadata: HubDatasetMetadata, 
   let positiveMatches = 0;
   for (const token of tokens) {
     let tokenScore = 0;
-    if (nameTokens.has(token)) tokenScore += 6;
-    if (tagTokens.has(token)) tokenScore += 5;
-    if (bodyTokens.has(token)) tokenScore += 2.5;
+    if (hasTokenMatch(token, nameTokens)) tokenScore += 6;
+    if (hasTokenMatch(token, tagTokens)) tokenScore += 5;
+    if (hasTokenMatch(token, bodyTokens)) tokenScore += 2.5;
     if (tokenScore > 0) {
       score += tokenScore;
       positiveMatches += 1;
@@ -132,7 +145,7 @@ function scoreDatabase(database: DatabaseSummary, metadata: HubDatasetMetadata, 
   }
   if (negativeTokens) {
     for (const token of tokens) {
-      if (negativeTokens.has(token)) score -= 4;
+      if (hasTokenMatch(token, negativeTokens)) score -= 4;
     }
   }
   if (positiveMatches === 0 || score <= 0) return 0;
@@ -166,12 +179,11 @@ export function selectHubCandidates(
 }
 
 async function loadPublicCatalog(env: RuntimeEnv, deps: HubRouterDeps): Promise<DatabaseSummary[]> {
-  if (deps.listDatabases) return deps.listDatabases(env);
   const now = (deps.now ?? Date.now)();
   const key = `${env.KINIC_WIKI_IC_HOST ?? ""}\0${env.KINIC_WIKI_CANISTER_ID ?? ""}`;
   const cached = publicCatalogCache.get(key);
   if (cached && cached.expiresAt > now) return cached.databases;
-  const databases = await listDatabases(env);
+  const databases = await (deps.listDatabases ?? listDatabases)(env);
   if (databases.length > 0) {
     publicCatalogCache.set(key, { databases, expiresAt: now + PUBLIC_CATALOG_CACHE_TTL_MS });
   }
@@ -234,8 +246,11 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
         includeEvidence: input.include_evidence ?? true,
         depth
       });
-      if (first.nodes.length > 0 || !hasAsciiFallback) return first;
-      return fetchContext(env, {
+      const onlyIndexFallback =
+        first.searchHits.length === 0 &&
+        (first.nodes.length === 0 || first.nodes.every((n) => n.node.path === "/Knowledge/index.md"));
+      if (!onlyIndexFallback || !hasAsciiFallback) return first;
+      const retried = await fetchContext(env, {
         databaseId: item.database.databaseId,
         task: fallbackTask,
         entities: asciiTokens,
@@ -244,6 +259,7 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
         includeEvidence: input.include_evidence ?? true,
         depth
       });
+      return retried.nodes.length > 0 ? retried : first;
     })
   );
 
@@ -282,10 +298,11 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
     };
   });
 
-  const anySuccess = results.some((r) => r.context !== null);
+  const anyGrounded = results.some((r) => r.context !== null && r.context.nodes.length > 0);
+  const allErrored = results.every((r) => r.context === null);
   return {
-    matched: anySuccess,
-    reason: anySuccess ? "matched" : "context_unavailable",
+    matched: anyGrounded,
+    reason: anyGrounded ? "matched" : allErrored ? "context_unavailable" : "no_relevant_dataset",
     question,
     routing_method: "lexical",
     selected_databases: summaries,

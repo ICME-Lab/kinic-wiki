@@ -65,15 +65,36 @@ export function parseHubRoutingMetadata(tagsJson: string, llmSummary?: string | 
 
   for (const tag of tags) {
     const lower = tag.toLowerCase();
-    if (lower === "hub:dataset") isHubDataset = true;
-    else if (lower.startsWith("domain:") && tag.length > 7) domain = tag.slice(7).trim().toLowerCase();
-    else if (lower.startsWith("jurisdiction:") && tag.length > 13) {
-      const code = tag.slice(13).trim().toLowerCase();
-      if (code) jurisdictions.add(code);
-    } else if (lower.startsWith("source:") && tag.length > 7) source = tag.slice(7).trim();
-    else if (lower.startsWith("synced:") && tag.length > 7) lastSyncedAt = tag.slice(7).trim();
-    else if (lower.startsWith("cadence:") && tag.length > 8) cadence = tag.slice(8).trim().toLowerCase();
-    else plainTags.push(tag);
+    if (lower === "hub:dataset") {
+      isHubDataset = true;
+      continue;
+    }
+    const colon = lower.indexOf(":");
+    if (colon > 0) {
+      const prefix = lower.slice(0, colon);
+      const val = tag.slice(colon + 1).trim();
+      if (prefix === "domain") {
+        if (val) domain = val.toLowerCase();
+        continue;
+      }
+      if (prefix === "jurisdiction") {
+        if (val) jurisdictions.add(val.toLowerCase());
+        continue;
+      }
+      if (prefix === "source") {
+        if (val) source = val;
+        continue;
+      }
+      if (prefix === "synced") {
+        if (val) lastSyncedAt = val;
+        continue;
+      }
+      if (prefix === "cadence") {
+        if (val) cadence = val.toLowerCase();
+        continue;
+      }
+    }
+    plainTags.push(tag);
   }
 
   const summary = llmSummary ? parseSummary(llmSummary) : null;
@@ -87,22 +108,4 @@ export function parseHubRoutingMetadata(tagsJson: string, llmSummary?: string | 
     whenNotToUse: summary?.get("when_not_to_use") ?? null
   };
   return { metadata, positiveSummary: summary?.get("summary") ?? null };
-}
-
-function comparablePrice(value: string): string | null {
-  const price = value.trim();
-  return /^\d+$/u.test(price) ? price.replace(/^0+(?=\d)/u, "") : null;
-}
-
-export function compareHubListings(
-  a: { priceE8s: string; listingId: string },
-  b: { priceE8s: string; listingId: string }
-): number {
-  const x = comparablePrice(a.priceE8s), y = comparablePrice(b.priceE8s);
-  if (x !== y) {
-    if (x === null) return 1;
-    if (y === null) return -1;
-    return x.length - y.length || (x < y ? -1 : 1);
-  }
-  return a.listingId < b.listingId ? -1 : a.listingId > b.listingId ? 1 : 0;
 }

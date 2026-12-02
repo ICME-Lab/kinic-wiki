@@ -1,9 +1,8 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   clearHubCatalogCache,
-  parseHubMetadata,
   routeAndQueryHub,
   selectHubCandidates,
   tokenizeMultilingual
@@ -19,7 +18,7 @@ const SAMPLE_DATABASES: DatabaseSummary[] = [
     llmSummary:
       "Summary: Privacy compliance rules and breach notification timelines.\n" +
       "When to use: Questions about GDPR, APPI, PDPA, personal data consent, cross-border transfers, or breach deadlines.\n" +
-      "When not to use: Tax filing, invoice rules, or general programming tutorials.",
+      "When not to use: Tax filing, invoice rules, 確定申告, or general programming tutorials.",
     tagsJson: JSON.stringify([
       "hub:dataset",
       "domain:privacy",
@@ -64,7 +63,7 @@ const SAMPLE_DATABASES: DatabaseSummary[] = [
   }
 ];
 
-function mockContext(task: string, path: string, content: string): QueryContext {
+function mockContext(task: string, path: string, content: string, hasSearchHit = true): QueryContext {
   return {
     task,
     namespace: "/Knowledge",
@@ -86,7 +85,9 @@ function mockContext(task: string, path: string, content: string): QueryContext 
       }
     ],
     graphLinks: [],
-    searchHits: [],
+    searchHits: hasSearchHit
+      ? [{ path, kind: "file", score: 10, snippet: content, preview: null, matchReasons: ["body"] }]
+      : [],
     evidence: [
       {
         nodePath: path,
@@ -107,26 +108,22 @@ function mockContext(task: string, path: string, content: string): QueryContext 
 }
 
 describe("hub-router", () => {
-  it("parses structured hub metadata tags and guidance", () => {
-    const parsed = parseHubMetadata(SAMPLE_DATABASES[0]!);
-    expect(parsed.isHubDataset).toBe(true);
-    expect(parsed.domain).toBe("privacy");
-    expect(parsed.jurisdictions).toEqual(["jp", "eu"]);
-    expect(parsed.source).toBe("github:cool-japan/legalis");
-    expect(parsed.lastSyncedAt).toBe("2026-12-01");
-    expect(parsed.whenToUse).toContain("GDPR");
-    expect(parsed.whenNotToUse).toContain("Tax filing");
+  beforeEach(() => {
+    clearHubCatalogCache();
   });
 
   it("tokenizes multilingual English and Japanese compound queries", () => {
     expect(tokenizeMultilingual("GDPR 72時間 ルールとインボイス制度")).toEqual(
-      expect.arrayContaining(["gdpr", "時間", "ルールとインボイス", "インボイス", "制度"].filter((t) => t !== "ルールとインボイス"))
+      expect.arrayContaining(["gdpr", "時間", "インボイス", "制度"])
     );
   });
 
-  it("routes English and Japanese queries to the right active database and skips suspended ones", () => {
+  it("routes English, Japanese, and CJK compound queries to the right active database and skips suspended ones", () => {
     const gdpr = selectHubCandidates(SAMPLE_DATABASES, "What is the EU GDPR breach notification deadline?");
     expect(gdpr.map((c) => c.database.databaseId)).toEqual(["db_privacy_global"]);
+
+    const compoundJp = selectHubCandidates(SAMPLE_DATABASES, "個人情報保護法違反の罰則を教えて");
+    expect(compoundJp.map((c) => c.database.databaseId)).toEqual(["db_privacy_global"]);
 
     const tax = selectHubCandidates(SAMPLE_DATABASES, "インボイス制度の確定申告ルールを教えて");
     expect(tax.map((c) => c.database.databaseId)).toEqual(["db_tax_jp"]);
@@ -137,13 +134,31 @@ describe("hub-router", () => {
     expect(selectHubCandidates(SAMPLE_DATABASES, "How do I merge two pandas DataFrames in Python?")).toEqual([]);
   });
 
-  it("penalizes matches hitting when_not_to_use cues", () => {
-    const candidates = selectHubCandidates([SAMPLE_DATABASES[0]!], "tax filing invoice rules tutorial");
-    expect(candidates).toEqual([]);
+  it("penalizes matches hitting English or CJK compound when_not_to_use cues", () => {
+    expect(selectHubCandidates([SAMPLE_DATABASES[0]!], "tax filing invoice rules tutorial")).toEqual([]);
+    expect(selectHubCandidates([SAMPLE_DATABASES[0]!], "確定申告書の作成方法")).toEqual([]);
+  });
+
+  it("caches public catalog for 30 seconds and refreshes after expiry", async () => {
+    let now = 1_000;
+    let calls = 0;
+    const listDatabases = async () => {
+      calls += 1;
+      return SAMPLE_DATABASES;
+    };
+    const queryContext = async (_env: unknown, input: { task: string }) => mockContext(input.task, "/Knowledge/gdpr.md", "72h");
+
+    await routeAndQueryHub({}, { question: "EU GDPR deadline" }, { listDatabases, queryContext, now: () => now });
+    now += 15_000;
+    await routeAndQueryHub({}, { question: "EU GDPR deadline" }, { listDatabases, queryContext, now: () => now });
+    expect(calls).toBe(1);
+
+    now += 20_000;
+    await routeAndQueryHub({}, { question: "EU GDPR deadline" }, { listDatabases, queryContext, now: () => now });
+    expect(calls).toBe(2);
   });
 
   it("returns matched=false with context_unavailable when all context fetches fail", async () => {
-    clearHubCatalogCache();
     const res = await routeAndQueryHub(
       {},
       { question: "EU GDPR breach notification deadline" },
@@ -159,7 +174,7 @@ describe("hub-router", () => {
     expect(res.results[0]?.error).toBe("canister timeout");
   });
 
-  it("retries queryContext with extracted ASCII tokens when a mixed-language query returns zero nodes", async () => {
+  it("retries with ASCII tokens when mixed-language query returns only /Knowledge/index.md with zero search hits", async () => {
     const tasks: string[] = [];
     const res = await routeAndQueryHub(
       {},
@@ -178,9 +193,9 @@ describe("hub-router", () => {
         queryContext: async (_env, input) => {
           tasks.push(input.task);
           if (tasks.length === 1) {
-            return { task: input.task, namespace: "/Knowledge", truncated: false, nodes: [], graphLinks: [], searchHits: [], evidence: [] };
+            return mockContext(input.task, "/Knowledge/index.md", "# hono-docs overview", false);
           }
-          return mockContext(input.task, "/Knowledge/bindings.md", "Use c.env.USERNAME in middleware.");
+          return mockContext(input.task, "/Knowledge/bindings.md", "Use c.env.USERNAME in middleware.", true);
         }
       }
     );
@@ -189,8 +204,37 @@ describe("hub-router", () => {
       "hono cloudflare workers"
     ]);
     expect(res.matched).toBe(true);
-    expect(res.results[0]?.context?.nodes).toHaveLength(1);
     expect(res.results[0]?.context?.nodes[0]?.path).toBe("/Knowledge/bindings.md");
+  });
+
+  it("returns matched=false when both initial and ASCII fallback queries return zero nodes", async () => {
+    const res = await routeAndQueryHub(
+      {},
+      { question: "HonoでCloudflare Workersの未知の機能" },
+      {
+        listDatabases: async () => [
+          {
+            databaseId: "db_hono",
+            name: "hono-docs",
+            description: "Hono development knowledge base for Cloudflare Workers.",
+            llmSummary: "",
+            tagsJson: JSON.stringify(["hub:dataset", "domain:dev"]),
+            status: "active"
+          }
+        ],
+        queryContext: async (_env, input) => ({
+          task: input.task,
+          namespace: "/Knowledge",
+          truncated: false,
+          nodes: [],
+          graphLinks: [],
+          searchHits: [],
+          evidence: []
+        })
+      }
+    );
+    expect(res.matched).toBe(false);
+    expect(res.reason).toBe("no_relevant_dataset");
   });
 
   it("always hides /hub/mcp under private_required", async () => {
@@ -204,13 +248,14 @@ describe("hub-router", () => {
     }
   });
 
-  it("registers ask_hub only when hubMode is enabled, preserving standard /mcp tool contract", async () => {
+  it("registers ask_hub and hub routing instructions only when hubMode is enabled", async () => {
     const hubServer = createServer({}, { hubMode: true });
     const hubClient = new Client({ name: "hub-test", version: "1" });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     try {
       await hubServer.connect(serverTransport);
       await hubClient.connect(clientTransport);
+      expect(hubClient.getInstructions()).toContain("ask_hub");
       const { tools } = await hubClient.listTools();
       expect(tools.map((t) => t.name)).toContain("ask_hub");
       expect(tools).toHaveLength(8);

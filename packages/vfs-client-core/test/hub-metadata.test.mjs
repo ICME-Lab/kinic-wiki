@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compareHubListings, parseHubRoutingMetadata, parseTagsJson } from "../hub-metadata.ts";
+import { parseHubRoutingMetadata, parseTagsJson } from "../hub-metadata.ts";
 
 test("mixed-case tags keep order, last domain, and first unique jurisdiction", () => {
   let seed = 20261201;
@@ -59,12 +59,29 @@ test("valid objects, malformed JSON, and empty guidance never turn negative hint
   }
 });
 
-test("listing prices sort numerically across the Nat64 range and malformed prices sort last", () => {
-  const values = ["0", "00", "9", "010", "9007199254740992", "18446744073709551615", "bad"];
-  const prices = values.map((priceE8s, i) => ({ priceE8s, listingId: `listing-${i}` }));
-  for (const [i, a] of prices.entries()) {
-    for (const [j, b] of prices.entries()) {
-      assert.equal(Math.sign(compareHubListings(a, b)), Math.sign(i - j));
+test("whitespace-only structured tags never overwrite values with empty strings or leak into plainTags", () => {
+  const prefixes = ["domain", "jurisdiction", "source", "synced", "cadence"];
+  const spaces = ["", " ", "   ", "\t"];
+  const fallbackSummary = JSON.stringify({ domain: "fallback-domain", source: "fallback-source", last_synced_at: "2026-12-01" });
+  for (const p of prefixes) {
+    for (const s of spaces) {
+      const { metadata } = parseHubRoutingMetadata(JSON.stringify([`${p}:${s}`]), fallbackSummary);
+      assert.equal(metadata.plainTags.length, 0, `${p}:${JSON.stringify(s)} must not leak into plainTags`);
+      assert.notEqual(metadata.domain, "");
+      assert.notEqual(metadata.source, "");
+      assert.notEqual(metadata.lastSyncedAt, "");
+      assert.notEqual(metadata.cadence, "");
+      assert.equal(metadata.domain, "fallback-domain");
+      assert.equal(metadata.source, "fallback-source");
+      assert.equal(metadata.lastSyncedAt, "2026-12-01");
     }
   }
+  const { metadata: preserved } = parseHubRoutingMetadata(
+    JSON.stringify(["domain:tax-jp", "domain:   ", "source:nta", "source:\t", "synced:2026-12-02", "synced:  ", "cadence:weekly", "cadence: "])
+  );
+  assert.equal(preserved.domain, "tax-jp");
+  assert.equal(preserved.source, "nta");
+  assert.equal(preserved.lastSyncedAt, "2026-12-02");
+  assert.equal(preserved.cadence, "weekly");
+  assert.deepEqual(preserved.plainTags, []);
 });

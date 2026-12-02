@@ -55,7 +55,7 @@ Datasets advertise routing metadata through existing `DatabaseSummary` fields (`
 
 | Prefix | Example | Purpose |
 | :--- | :--- | :--- |
-| `hub:dataset` | `"hub:dataset"` | Marks the database as a curated Knowledge Hub dataset |
+| `hub:dataset` | `"hub:dataset"` | Optional boost marking a curated Knowledge Hub dataset (all active public databases remain routable) |
 | `domain:<slug>` | `"domain:privacy"`, `"domain:llm-api"`, `"domain:security"` | Primary domain for filtering and routing |
 | `jurisdiction:<code>` | `"jurisdiction:jp"`, `"jurisdiction:eu"`, `"jurisdiction:global"` | Geographic or regulatory scope |
 | `source:<ref>` | `"source:github:cool-japan/legalis"` | Upstream repository or official source identifier |
@@ -72,7 +72,7 @@ When to use: Questions comparing privacy compliance, consent, breach notificatio
 When not to use: General coding help, casual conversation, or unrelated criminal/family law questions.
 ```
 
-The Hub router parses `When to use:` and `When not to use:` (case-insensitive) to boost relevant datasets and penalize out-of-scope matches.
+The Hub router parses `When to use:` and `When not to use:` (case-insensitive) from plain text, or `summary`, `domain`, `source`, `last_synced_at`, `when_to_use`, and `when_not_to_use` from JSON, to boost relevant datasets and penalize out-of-scope matches.
 
 ---
 
