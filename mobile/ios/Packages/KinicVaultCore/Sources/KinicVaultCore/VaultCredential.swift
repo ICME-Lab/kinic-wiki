@@ -101,6 +101,8 @@ private struct CredentialWirePayload: Codable {
 }
 
 public enum VaultCredentialCodec {
+    public static let maxDomains = 32
+
     private static let blockedSchemes: Set<String> = [
         "javascript", "data", "vbscript", "blob", "file", "about", "mailto", "tel",
     ]
@@ -139,9 +141,22 @@ public enum VaultCredentialCodec {
         if host.hasSuffix(".") {
             host.removeLast()
         }
-        guard !host.isEmpty else { return nil }
+        guard !host.isEmpty,
+              !host.hasPrefix("."),
+              !host.hasSuffix("."),
+              !host.contains("..")
+        else {
+            return nil
+        }
         if host != "localhost" && !host.contains(".") && !host.allSatisfy(\.isNumber) {
             return nil
+        }
+        if let scheme = components.scheme?.lowercased(), scheme != "http", scheme != "https" {
+            guard let roundTrip = URLComponents(string: "https://\(host)")?.host?.lowercased(),
+                  roundTrip == host
+            else {
+                return nil
+            }
         }
         return host
     }
@@ -152,7 +167,7 @@ public enum VaultCredentialCodec {
         for url in urls {
             guard let domain = normalizeDomain(url), seen.insert(domain).inserted else { continue }
             result.append(domain)
-            if result.count >= 32 { break }
+            if result.count >= maxDomains { break }
         }
         return result
     }
@@ -179,7 +194,7 @@ public enum VaultCredentialCodec {
         return parts.count == 4 && parts.allSatisfy { !$0.isEmpty && $0.count <= 3 && $0.allSatisfy(\.isNumber) }
     }
 
-    private static func canMatchAsParentDomain(_ domain: String) -> Bool {
+    fileprivate static func canMatchAsParentDomain(_ domain: String) -> Bool {
         guard domain.contains("."), !isIpOrLocalhost(domain) else { return false }
         return !nonMatchableParentDomains.contains(domain)
     }
@@ -270,3 +285,87 @@ public enum VaultCredentialCodec {
         )
     }
 }
+
+/// Inverted domain index supporting exact and allowed parent-domain suffix matching
+/// in O(labels + matches) instead of O(N * D) linear scan over all credentials.
+public struct VaultDomainIndex<Item> {
+    private let items: [Item]
+    private let exactMap: [String: [Int]]
+    private let parentMap: [String: [Int]]
+
+    public init(items: [Item], domains getDomains: (Item) -> [String]) {
+        self.items = items
+        var exact: [String: [Int]] = [:]
+        var parent: [String: [Int]] = [:]
+
+        for (index, item) in items.enumerated() {
+            let domains = getDomains(item)
+            guard !domains.isEmpty else { continue }
+            var seenExact = Set<String>()
+            var seenParent = Set<String>()
+            for raw in domains {
+                guard let domain = VaultCredentialCodec.normalizeDomain(raw) else { continue }
+                if seenExact.insert(domain).inserted {
+                    exact[domain, default: []].append(index)
+                }
+                if VaultCredentialCodec.canMatchAsParentDomain(domain),
+                   seenParent.insert(domain).inserted
+                {
+                    parent[domain, default: []].append(index)
+                }
+            }
+        }
+
+        self.exactMap = exact
+        self.parentMap = parent
+    }
+
+    public func match(queryHost: String) -> [Item] {
+        match(queryHosts: [queryHost])
+    }
+
+    public func match(queryHosts: [String]) -> [Item] {
+        guard !queryHosts.isEmpty else { return [] }
+        var matchedIndices: [Int] = []
+        var seen: Set<Int>?
+        var needsSort = false
+
+        func collect(_ bucket: [Int]?) {
+            guard let bucket, !bucket.isEmpty else { return }
+            if matchedIndices.isEmpty {
+                matchedIndices = bucket
+                return
+            }
+            if seen == nil {
+                seen = Set(matchedIndices)
+            }
+            for idx in bucket {
+                if seen!.insert(idx).inserted {
+                    matchedIndices.append(idx)
+                    needsSort = true
+                }
+            }
+        }
+
+        for queryHost in queryHosts {
+            guard let target = VaultCredentialCodec.normalizeDomain(queryHost) else { continue }
+            collect(exactMap[target])
+            var searchStart = target.startIndex
+            while let dot = target[searchStart...].firstIndex(of: ".") {
+                let next = target.index(after: dot)
+                guard next < target.endIndex else { break }
+                let suffix = String(target[next...])
+                collect(parentMap[suffix])
+                searchStart = next
+            }
+        }
+
+        guard !matchedIndices.isEmpty else { return [] }
+        if needsSort {
+            matchedIndices.sort()
+        }
+        return matchedIndices.map { items[$0] }
+    }
+}
+
+extension VaultDomainIndex: Sendable where Item: Sendable {}

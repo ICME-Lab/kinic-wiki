@@ -77,7 +77,6 @@ func localReplicaRoundTrip() async throws {
     let credential = try store.decryptCredential(recordIdentifier: candidate.recordIdentifier, rootKey: keys.load(context: payload.snapshot.context))
     #expect(credential?.username == "native-user")
     #expect(credential?.password == "local-only-password")
-    #expect(credential?.totpCode?.count == 6)
     #expect(!(try String(contentsOf: url, encoding: .utf8)).contains("local-only-password"))
     // Verify Swift write mutations (RenameVault, SaveInline create & update, DeleteObject) against the real canister.
     let selected = try #require(headers.first)

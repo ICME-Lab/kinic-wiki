@@ -230,20 +230,17 @@ struct KinicVaultCoreTests {
         #expect(try store.decryptCredential(recordIdentifier: objectId, rootKey: rootKey) == nil)
         #expect(matched[0].title == "GitHub")
         #expect(matched[0].username == "alice@example.com")
-        #expect(matched[0].hasTotp == true)
 
         let unmatched = try store.listCandidates(rootKey: rootKey, matchingHost: "example.org")
         #expect(unmatched.isEmpty)
 
-        // On-demand decryption returns password + live TOTP code.
+        // On-demand decryption returns username and password.
         let decrypted = try store.decryptCredential(
             recordIdentifier: matched[0].recordIdentifier,
-            rootKey: rootKey,
-            now: Date(timeIntervalSince1970: 59)
+            rootKey: rootKey
         )
         #expect(decrypted?.username == "alice@example.com")
         #expect(decrypted?.password == "S3cur3!Password")
-        #expect(decrypted?.totpCode?.count == 6)
     }
 
     @Test("Generates unbiased strong passwords honoring options")
@@ -315,7 +312,6 @@ struct KinicVaultCoreTests {
         let account = try #require(matches.last)
         let filled = try store.decryptCredential(recordIdentifier: account.recordIdentifier, rootKey: key)
         #expect(filled?.password == "another-value")
-        #expect(filled?.totpCode == nil)
         try save(revision: 2)
         #expect(try store.decryptCredential(recordIdentifier: account.recordIdentifier, rootKey: key) == nil)
     }
@@ -346,7 +342,6 @@ struct KinicVaultCoreTests {
         let filled = try store.decryptCredential(recordIdentifier: candidate.recordIdentifier, rootKey: key)
         #expect(filled?.username == "alice")
         #expect(filled?.password == "keep-password")
-        #expect(filled?.totpCode == nil)
     }
 
     @Test("Formats TOTP codes cleanly for 6-digit and 8-digit displays")
@@ -438,7 +433,8 @@ struct KinicVaultCoreTests {
         #expect(items.count == 2)
         #expect(items.first(where: { $0.kind == .credential })?.favorite == true)
         #expect(items.first(where: { $0.kind == .credential })?.matches(query: "gist.github.com") == true)
-        #expect(items.first(where: { $0.kind == .note })?.matches(query: "ops") == true)
+        #expect(items.first(where: { $0.kind == .note })?.matches(query: "backup") == true)
+        #expect(items.first(where: { $0.kind == .note })?.matches(query: "ops") == false)
 
         // AutoFill candidates remain strictly credential-only.
         let candidates = try store.listCandidates(rootKey: key)
@@ -507,6 +503,110 @@ struct KinicVaultCoreTests {
         let dirValues = try dir.resourceValues(forKeys: [.isExcludedFromBackupKey])
         #expect(fileValues.isExcludedFromBackup == true)
         #expect(dirValues.isExcludedFromBackup == true)
+    }
+
+    @Test("VaultDomainIndex matches exact and parent domains in original order without duplicates")
+    func domainIndexMatching() {
+        struct Entry: Equatable {
+            let id: String
+            let domains: [String]
+        }
+
+        let entries = [
+            Entry(id: "github-root", domains: ["https://github.com", "gist.github.com"]),
+            Entry(id: "github-api", domains: ["api.github.com"]),
+            Entry(id: "public-suffix", domains: ["co.jp", "github.io"]),
+            Entry(id: "ip", domains: ["127.0.0.1", "localhost"]),
+            Entry(id: "example", domains: ["example.com"]),
+        ]
+        let index = VaultDomainIndex(items: entries, domains: \.domains)
+
+        #expect(index.match(queryHost: "api.github.com").map(\.id) == ["github-root", "github-api"])
+        #expect(index.match(queryHost: "sub.example.com").map(\.id) == ["example"])
+        #expect(index.match(queryHost: "evil.co.jp").isEmpty)
+        #expect(index.match(queryHost: "other.github.io").isEmpty)
+        #expect(index.match(queryHost: "github.io").map(\.id) == ["public-suffix"])
+        #expect(index.match(queryHost: "127.0.0.1").map(\.id) == ["ip"])
+        #expect(index.match(queryHost: "sub.localhost").isEmpty)
+        #expect(
+            index.match(queryHosts: ["sub.example.com", "api.github.com", "github.com"]).map(\.id)
+                == ["github-root", "github-api", "example"]
+        )
+    }
+
+    @Test("listCandidates prefilters manifests and avoids decrypting unrelated credential chunks")
+    func listCandidatesSkipsUnrelatedChunkDecryption() throws {
+        let context = try makeTestContext()
+        let key = SymmetricKey(data: Data(repeating: 0x33, count: 32))
+
+        let githubRecord = VaultCredentialRecord(
+            label: "GitHub",
+            username: "octocat",
+            password: "gh-password",
+            url: "https://github.com/login"
+        )
+        let githubObject = Data(repeating: 0x01, count: 16)
+        let githubEncrypted = try VaultDocumentV3.encrypt(
+            rootKey: key,
+            context: context,
+            object: githubObject,
+            revision: 1,
+            metadata: VaultCredentialCodec.buildMetadata(title: "GitHub", record: githubRecord),
+            plaintext: try VaultCredentialCodec.serialize(githubRecord)
+        )
+
+        let bankRecord = VaultCredentialRecord(
+            label: "Bank",
+            username: "bank-user",
+            password: "bank-password",
+            url: "https://bank.example.org/login"
+        )
+        let bankObject = Data(repeating: 0x02, count: 16)
+        let bankEncrypted = try VaultDocumentV3.encrypt(
+            rootKey: key,
+            context: context,
+            object: bankObject,
+            revision: 1,
+            metadata: VaultCredentialCodec.buildMetadata(title: "Bank", record: bankRecord),
+            plaintext: try VaultCredentialCodec.serialize(bankRecord)
+        )
+
+        // Corrupt the unrelated Bank record's chunk payload while keeping its manifest intact.
+        // If listCandidates(matchingHosts:) tried to decrypt unrelated records, it would throw.
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("vault-prefilter-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = VaultAutoFillSnapshotStore(fileURL: url)
+        try store.save(
+            VaultAutoFillSnapshot(
+                context: context,
+                records: [
+                    VaultAutoFillRecordSnapshot(
+                        objectIdBase64URL: Base64URL.encode(githubObject),
+                        revision: 1,
+                        manifestBase64URL: Base64URL.encode(githubEncrypted.manifest),
+                        chunksBase64URL: githubEncrypted.chunks.map(Base64URL.encode),
+                        hashesBase64URL: githubEncrypted.hashes.map(Base64URL.encode)
+                    ),
+                    VaultAutoFillRecordSnapshot(
+                        objectIdBase64URL: Base64URL.encode(bankObject),
+                        revision: 1,
+                        manifestBase64URL: Base64URL.encode(bankEncrypted.manifest),
+                        chunksBase64URL: [Base64URL.encode(Data([0xFF, 0xFE, 0xFD]))],
+                        hashesBase64URL: bankEncrypted.hashes.map(Base64URL.encode)
+                    ),
+                ]
+            )
+        )
+
+        let matched = try store.listCandidates(rootKey: key, matchingHosts: ["api.github.com"])
+        #expect(matched.count == 1)
+        #expect(matched[0].title == "GitHub")
+        #expect(matched[0].username == "octocat")
+
+        #expect(try store.listCandidates(rootKey: key, matchingHosts: ["unrelated.example.net"]).isEmpty)
+        #expect(throws: (any Error).self) {
+            _ = try store.listCandidates(rootKey: key, matchingHosts: ["bank.example.org"])
+        }
     }
 
 }

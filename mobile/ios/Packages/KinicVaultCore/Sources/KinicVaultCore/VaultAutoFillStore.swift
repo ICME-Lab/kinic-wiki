@@ -48,7 +48,6 @@ public struct VaultAutoFillCandidate: Equatable, Sendable {
     public let title: String
     public let username: String
     public let domains: [String]
-    public let hasTotp: Bool
 }
 
 public struct VaultAutoFillDecryptedCredential: Equatable, Sendable {
@@ -56,7 +55,6 @@ public struct VaultAutoFillDecryptedCredential: Equatable, Sendable {
     public let title: String
     public let username: String
     public let password: String
-    public let totpCode: String?
 }
 
 public struct VaultItemSummary: Equatable, Identifiable, Hashable, Sendable {
@@ -106,7 +104,6 @@ public struct VaultItemSummary: Equatable, Identifiable, Hashable, Sendable {
         if title.lowercased().contains(lowered)
             || username.lowercased().contains(lowered)
             || domains.contains(where: { $0.lowercased().contains(lowered) })
-            || tags.contains(where: { $0.lowercased().contains(lowered) })
             || (filename?.lowercased().contains(lowered) ?? false)
         {
             return true
@@ -297,16 +294,44 @@ public final class VaultAutoFillSnapshotStore: Sendable {
         rootKey: SymmetricKey,
         matchingHost: String? = nil
     ) throws -> [VaultAutoFillCandidate] {
+        try listCandidates(rootKey: rootKey, matchingHosts: matchingHost.map { [$0] } ?? [])
+    }
+
+    /// Reads only matching credential bodies and returns a candidate for each account.
+    /// When `matchingHosts` is non-empty, manifests are prefiltered with an inverted domain index
+    /// so unrelated credential chunks are never decrypted.
+    public func listCandidates(
+        rootKey: SymmetricKey,
+        matchingHosts: [String]
+    ) throws -> [VaultAutoFillCandidate] {
         guard let snapshot = try load() else { return [] }
         let binding = try Self.recordBinding(snapshot.context)
+        let credentialSummaries = try snapshot.listItems(rootKey: rootKey).filter { $0.kind == .credential }
+
+        let targetSummaries: [VaultItemSummary]
+        if matchingHosts.isEmpty {
+            targetSummaries = credentialSummaries
+        } else {
+            let index = VaultDomainIndex(items: credentialSummaries, domains: \.domains)
+            let matchedIds = Set(index.match(queryHosts: matchingHosts).map(\.objectIdBase64URL))
+            targetSummaries = credentialSummaries.filter { summary in
+                matchedIds.contains(summary.objectIdBase64URL)
+                    || summary.domains.isEmpty
+                    || summary.domains.count >= VaultCredentialCodec.maxDomains
+            }
+        }
+
         var results: [VaultAutoFillCandidate] = []
-        for summary in try snapshot.listItems(rootKey: rootKey) where summary.kind == .credential {
+        for summary in targetSummaries {
             guard let credential = try snapshot.decryptItem(objectIdBase64URL: summary.objectIdBase64URL, rootKey: rootKey)?.credential else {
                 continue
             }
             for (index, login) in Self.logins(credential, legacyDomains: summary.domains).enumerated() {
-                if let matchingHost,
-                   !VaultCredentialCodec.matchesDomain(domains: login.domains, queryHost: matchingHost) {
+                if !matchingHosts.isEmpty,
+                   !matchingHosts.contains(where: {
+                       VaultCredentialCodec.matchesDomain(domains: login.domains, queryHost: $0)
+                   })
+                {
                     continue
                 }
                 guard !login.password.isEmpty else { continue }
@@ -314,8 +339,7 @@ public final class VaultAutoFillSnapshotStore: Sendable {
                     recordIdentifier: "\(binding).\(summary.objectIdBase64URL).\(summary.revision).\(index)",
                     title: summary.title,
                     username: login.username,
-                    domains: login.domains,
-                    hasTotp: !login.totp.isEmpty
+                    domains: login.domains
                 ))
             }
         }
@@ -326,8 +350,7 @@ public final class VaultAutoFillSnapshotStore: Sendable {
     public func decryptCredential(
         recordIdentifier: String,
         rootKey: SymmetricKey,
-        matchingHosts: [String] = [],
-        now: Date = Date()
+        matchingHosts: [String] = []
     ) throws -> VaultAutoFillDecryptedCredential? {
         guard let snapshot = try load() else { return nil }
         let parts = recordIdentifier.split(separator: ".", omittingEmptySubsequences: false)
@@ -343,13 +366,11 @@ public final class VaultAutoFillSnapshotStore: Sendable {
         guard !login.password.isEmpty, matchingHosts.isEmpty || matchingHosts.contains(where: {
             VaultCredentialCodec.matchesDomain(domains: login.domains, queryHost: $0)
         }) else { return nil }
-        let code = login.totp.isEmpty ? nil : try? VaultTOTP.generate(input: login.totp, now: now).code
         return VaultAutoFillDecryptedCredential(
             recordIdentifier: recordIdentifier,
             title: item.summary.title,
             username: login.username,
-            password: login.password,
-            totpCode: code
+            password: login.password
         )
     }
 
@@ -361,15 +382,14 @@ public final class VaultAutoFillSnapshotStore: Sendable {
         let username: String
         let password: String
         let domains: [String]
-        let totp: String
     }
 
     private static func logins(_ credential: VaultCredentialRecord, legacyDomains: [String]) -> [Login] {
         let primaryDomains = VaultCredentialCodec.extractDomains([credential.url] + credential.urls)
         let domains = primaryDomains.isEmpty && credential.additionalLogins.isEmpty ? legacyDomains : primaryDomains
-        return [Login(username: credential.username, password: credential.password, domains: domains, totp: credential.totp)]
+        return [Login(username: credential.username, password: credential.password, domains: domains)]
             + credential.additionalLogins.map {
-                Login(username: $0.username, password: $0.password, domains: VaultCredentialCodec.extractDomains([$0.url]), totp: "")
+                Login(username: $0.username, password: $0.password, domains: VaultCredentialCodec.extractDomains([$0.url]))
             }
     }
 

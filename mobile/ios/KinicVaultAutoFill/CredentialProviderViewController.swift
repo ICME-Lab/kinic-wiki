@@ -124,20 +124,14 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         }
 
         do {
-            let allCandidates = try store.listCandidates(rootKey: rootKey)
-            let matched = serviceHosts.isEmpty
-                ? []
-                : allCandidates.filter { candidate in
-                    serviceHosts.contains { host in
-                        VaultCredentialCodec.matchesDomain(
-                            domains: candidate.domains,
-                            queryHost: host
-                        )
-                    }
-                }
+            let candidates = try store.listCandidates(
+                rootKey: rootKey,
+                matchingHosts: serviceHosts
+            )
+            let matched = serviceHosts.isEmpty ? [] : candidates
             embed(
                 AutoFillRootView(
-                    state: .ready(matched: matched, all: serviceHosts.isEmpty ? allCandidates : matched),
+                    state: .ready(matched: matched, all: candidates),
                     onSelect: { [weak self] recordId in
                         self?.completeWithCredential(recordIdentifier: recordId, matchingHosts: serviceHosts, rootKey: rootKey)
                     },
