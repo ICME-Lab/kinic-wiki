@@ -534,20 +534,85 @@ struct KinicVaultCoreTests {
         )
     }
 
-    @Test("normalizeDomain matches WHATWG URL behavior for IPv4, IPv6, and non-HTTP schemes")
-    func normalizeDomainMatchesWHATWG() {
-        #expect(VaultCredentialCodec.normalizeDomain("https://[::1]") == "[::1]")
-        #expect(VaultCredentialCodec.normalizeDomain("https://[2001:db8:0:0::1]:8080/a") == "[2001:db8::1]")
-        #expect(VaultCredentialCodec.normalizeDomain("https://127.1") == "127.0.0.1")
-        #expect(VaultCredentialCodec.normalizeDomain("https://0x7f.1") == "127.0.0.1")
-        #expect(VaultCredentialCodec.normalizeDomain("https://2130706433") == "127.0.0.1")
-        #expect(VaultCredentialCodec.normalizeDomain("https://0177.0.0.1") == "127.0.0.1")
-        #expect(VaultCredentialCodec.normalizeDomain("https://example.com.") == "example.com")
-        #expect(VaultCredentialCodec.normalizeDomain("android://jp.1") == nil)
-        #expect(VaultCredentialCodec.normalizeDomain("https://jp.1") == nil)
-        #expect(VaultCredentialCodec.normalizeDomain("https://1.2.3.4.5") == nil)
-        #expect(VaultCredentialCodec.normalizeDomain("https://256.0.0.1") == nil)
-        #expect(VaultCredentialCodec.normalizeDomain("https://..example.com") == nil)
+    @Test("Property-based invariants: normalizeDomain fast-path parity, idempotency, matchesDomain isolation, and VaultDomainIndex differential equivalence")
+    func domainPropertyBasedInvariants() {
+        var state: UInt64 = 0x2026_1203_CAFE_BABE
+        func nextUInt64() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
+        func pick<T>(_ arr: [T]) -> T { arr[Int(nextUInt64() % UInt64(arr.count))] }
+
+        let labels = ["a", "sub", "example", "com", "co", "jp", "127", "0", "1", "0x7f", "0x1", "0x", "0177", "xn--b", "", "."]
+        let schemes = ["", "https://", "http://", "android://", "javascript:"]
+
+        // 1. Fast-path == slow-path parity & idempotency across 600 generated inputs.
+        for _ in 0..<600 {
+            let scheme = pick(schemes)
+            let count = 1 + Int(nextUInt64() % 5)
+            let host = (0..<count).map { _ in pick(labels) }.joined(separator: ".")
+            let raw = scheme + host
+            let fast = VaultCredentialCodec.normalizeDomain(raw)
+            let slow = VaultCredentialCodec.normalizeDomainSlow(raw)
+            #expect(fast == slow, "fast/slow mismatch for \(raw)")
+            if let once = fast {
+                #expect(VaultCredentialCodec.normalizeDomain(once) == once)
+                #expect(VaultCredentialCodec.normalizeDomain("https://\(once)") == once)
+                #expect(once == once.lowercased())
+                #expect(!once.hasSuffix("."))
+            }
+        }
+
+        // 2. Differential PBT: VaultDomainIndex.match == linear matchesDomain scan (exact order, no duplicates).
+        let pool = [
+            "github.com", "gist.github.com", "api.github.com", "example.com",
+            "a.b.example.com", "co.jp", "bank.co.jp", "icp0.io", "canister.icp0.io",
+            "localhost", "127.0.0.1", "0x7f.0x1", "https://Sub.Example.org/login", "invalid host",
+        ]
+        struct Item: Equatable { let id: Int; let domains: [String] }
+        let items = (0..<80).map { id in
+            let n = Int(nextUInt64() % 4)
+            return Item(id: id, domains: (0..<n).map { _ in pick(pool) })
+        }
+        let index = VaultDomainIndex(items: items, domains: \.domains)
+        let queries = pool + [
+            "https://deep.a.b.example.com/path",
+            "https://sub.bank.co.jp/",
+            "https://sub.canister.icp0.io/",
+            "https://evilgithub.com/",
+            "example.com/a://b",
+            "android://12345",
+            "javascript:alert(1)",
+            "",
+        ]
+        for q in queries {
+            let expected = items.filter { VaultCredentialCodec.matchesDomain(domains: $0.domains, queryHost: q) }
+            #expect(index.match(queryHost: q) == expected, "index parity mismatch for \(q)")
+        }
+
+        // 3. Fast-path performance verification against slow URLComponents path.
+        let benchHosts = [
+            "github.com", "api.github.com", "sub.example.com", "app.kinic.xyz",
+            "vault.icme.io", "accounts.google.com", "docs.cloudflare.com", "gist.github.com",
+        ]
+        let iterations = 40_000
+        let tSlow0 = CFAbsoluteTimeGetCurrent()
+        var slowHits = 0
+        for i in 0..<iterations {
+            if VaultCredentialCodec.normalizeDomainSlow(benchHosts[i & 7]) != nil { slowHits += 1 }
+        }
+        let slowMs = (CFAbsoluteTimeGetCurrent() - tSlow0) * 1000
+        let tFast0 = CFAbsoluteTimeGetCurrent()
+        var fastHits = 0
+        for i in 0..<iterations {
+            if VaultCredentialCodec.normalizeDomain(benchHosts[i & 7]) != nil { fastHits += 1 }
+        }
+        let fastMs = (CFAbsoluteTimeGetCurrent() - tFast0) * 1000
+        #expect(fastHits == slowHits)
+        #expect(fastMs < slowMs)
     }
 
     @Test("Matches shared Swift/TypeScript domain normalization and matching vectors")

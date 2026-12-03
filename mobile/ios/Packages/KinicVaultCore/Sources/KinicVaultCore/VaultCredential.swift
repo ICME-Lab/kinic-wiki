@@ -112,25 +112,92 @@ public enum VaultCredentialCodec {
         "javascript", "data", "vbscript", "blob", "file", "about", "mailto", "tel",
     ]
 
+    /// Zero-allocation UTF-8 fast-path for already-normalized lowercase ASCII multi-label hostnames
+    /// (non-IPv4, non-punycode). Matches WHATWG URL `https://\(raw)` identically.
+    @inline(__always)
+    private static func isFastNormalizedHost(_ raw: String) -> Bool {
+        var mutable = raw
+        if let result = mutable.withUTF8({ buf -> Bool in
+            let count = buf.count
+            guard count >= 3, count <= 255 else { return false }
+            var hasDot = false
+            var labelLen = 0
+            var lastLabelStart = 0
+            for i in 0..<count {
+                let b = buf[i]
+                if b == 0x2E { // '.'
+                    if labelLen == 0 { return false }
+                    hasDot = true
+                    labelLen = 0
+                    lastLabelStart = i &+ 1
+                    continue
+                }
+                let isLowerAlpha = b >= 0x61 && b <= 0x7A
+                let isDigit = b >= 0x30 && b <= 0x39
+                if !isLowerAlpha && !isDigit && b != 0x2D {
+                    return false
+                }
+                if labelLen == 3 && b == 0x2D && buf[i &- 3] == 0x78 && buf[i &- 2] == 0x6E && buf[i &- 1] == 0x2D {
+                    return false
+                }
+                labelLen &+= 1
+            }
+            guard hasDot, labelLen > 0 else { return false }
+            var allDigits = true
+            for i in lastLabelStart..<count {
+                let b = buf[i]
+                if b < 0x30 || b > 0x39 { allDigits = false; break }
+            }
+            if allDigits { return false }
+            if labelLen >= 2 && buf[lastLabelStart] == 0x30 && buf[lastLabelStart &+ 1] == 0x78 {
+                var restHex = true
+                for i in (lastLabelStart &+ 2)..<count {
+                    let b = buf[i]
+                    if !((b >= 0x30 && b <= 0x39) || (b >= 0x61 && b <= 0x66)) { restHex = false; break }
+                }
+                if restHex { return false }
+            }
+            return true
+        }) as Bool? {
+            return result
+        }
+        return false
+    }
+
     public static func normalizeDomain(_ raw: String) -> String? {
+        if isFastNormalizedHost(raw) {
+            return raw
+        }
+        return normalizeDomainSlow(raw)
+    }
+
+    internal static func normalizeDomainSlow(_ raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= 2048 else { return nil }
 
+        var scheme: String?
+        var hasSchemeSeparator = false
         if let colon = trimmed.firstIndex(of: ":") {
-            let prefix = String(trimmed[..<colon]).lowercased()
-            let validScheme = prefix.first?.isLetter == true && prefix.allSatisfy {
-                $0.isLetter || $0.isNumber || $0 == "+" || $0 == "." || $0 == "-"
-            }
-            if validScheme {
-                if blockedSchemes.contains(prefix) { return nil }
-                if prefix != "http" && prefix != "https" && prefix != "android" && !trimmed.contains("://") {
+            let prefix = trimmed[..<colon]
+            if let first = prefix.utf8.first,
+               (first >= 0x41 && first <= 0x5A) || (first >= 0x61 && first <= 0x7A),
+               prefix.utf8.allSatisfy({
+                   ($0 >= 0x41 && $0 <= 0x5A) || ($0 >= 0x61 && $0 <= 0x7A)
+                       || ($0 >= 0x30 && $0 <= 0x39) || $0 == 0x2B || $0 == 0x2E || $0 == 0x2D
+               })
+            {
+                let lower = prefix.lowercased()
+                if blockedSchemes.contains(lower) { return nil }
+                hasSchemeSeparator = trimmed[trimmed.index(after: colon)...].hasPrefix("//")
+                if lower != "http" && lower != "https" && lower != "android" && !hasSchemeSeparator {
                     return nil
                 }
+                scheme = lower
             }
         }
 
         var candidate = trimmed
-        if !candidate.contains("://") {
+        if !hasSchemeSeparator {
             if candidate.rangeOfCharacter(from: .whitespacesAndNewlines) != nil { return nil }
             candidate = "https://\(candidate)"
         }
@@ -156,8 +223,11 @@ public enum VaultCredentialCodec {
         else {
             return nil
         }
+        let isHttp = scheme == nil || scheme == "http" || scheme == "https"
         if endsInNumber(host) {
-            return normalizeIPv4Host(host)
+            guard let normalized = normalizeIPv4Host(host) else { return nil }
+            if !isHttp && normalized != host { return nil }
+            return normalized
         }
         if host != "localhost" && !host.contains(".") {
             return nil
@@ -269,13 +339,28 @@ public enum VaultCredentialCodec {
 
     private static func isIpOrLocalhost(_ host: String) -> Bool {
         if host == "localhost" { return true }
-        if host.hasPrefix("[") && host.hasSuffix("]") { return true }
-        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
-        return parts.count == 4 && parts.allSatisfy { !$0.isEmpty && $0.count <= 3 && $0.allSatisfy(\.isNumber) }
+        let utf8 = host.utf8
+        if utf8.first == 0x5B && utf8.last == 0x5D { return true } // '[' ... ']'
+        var groups = 1
+        var digits = 0
+        for b in utf8 {
+            if b == 0x2E { // '.'
+                if digits == 0 || digits > 3 { return false }
+                groups += 1
+                if groups > 4 { return false }
+                digits = 0
+            } else if b >= 0x30 && b <= 0x39 {
+                digits += 1
+                if digits > 3 { return false }
+            } else {
+                return false
+            }
+        }
+        return groups == 4 && digits >= 1 && digits <= 3
     }
 
     fileprivate static func canMatchAsParentDomain(_ domain: String) -> Bool {
-        guard domain.contains("."), !isIpOrLocalhost(domain) else { return false }
+        guard domain.utf8.contains(0x2E), !isIpOrLocalhost(domain) else { return false }
         return !nonMatchableParentDomains.contains(domain)
     }
 
@@ -283,11 +368,21 @@ public enum VaultCredentialCodec {
         guard let target = normalizeDomain(queryHost), let domains, !domains.isEmpty else {
             return false
         }
-        return domains.contains { raw in
-            guard let domain = normalizeDomain(raw) else { return false }
+        let targetUtf8 = target.utf8
+        let targetLen = targetUtf8.count
+        for raw in domains {
+            guard let domain = normalizeDomain(raw) else { continue }
             if domain == target { return true }
-            return canMatchAsParentDomain(domain) && target.hasSuffix(".\(domain)")
+            let diff = targetLen - domain.utf8.count
+            if diff > 1,
+               targetUtf8[targetUtf8.index(targetUtf8.startIndex, offsetBy: diff - 1)] == 0x2E,
+               target.hasSuffix(domain),
+               canMatchAsParentDomain(domain)
+            {
+                return true
+            }
         }
+        return false
     }
 
     public static func parse(_ data: Data) -> VaultCredentialRecord {

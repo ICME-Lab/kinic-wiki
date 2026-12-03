@@ -58,9 +58,9 @@ describe("vault-crypto credential & domain property-based invariants", () => {
         expect(normalizeDomain(once)).toBe(once);
       }
     }
-    const labels = ["a", "sub", "example", "com", "co", "jp", "127", "0", "1", "", "."];
+    const labels = ["a", "sub", "example", "com", "co", "jp", "127", "0", "1", "0x7f", "0x1", "0x", "0177", "xn--b", "", "."];
     const schemes = ["", "https://", "http://", "android://", "javascript:"];
-    for (let i = 0; i < 400; i++) {
+    for (let i = 0; i < 600; i++) {
       const scheme = schemes[Math.floor(rng() * schemes.length)];
       const parts = Array.from(
         { length: 1 + Math.floor(rng() * 5) },
@@ -70,8 +70,13 @@ describe("vault-crypto credential & domain property-based invariants", () => {
       const once = normalizeDomain(raw);
       if (once !== null) {
         expect(normalizeDomain(once)).toBe(once);
+        expect(normalizeDomain(`https://${once}`)).toBe(once);
         expect(once).toBe(once.toLowerCase());
         expect(once.endsWith(".")).toBe(false);
+      }
+      // Fast-path parity: bare host without scheme must match `https://${raw}` identically.
+      if (scheme === "" && !raw.includes(":")) {
+        expect(normalizeDomain(raw), `scheme parity for ${raw}`).toBe(normalizeDomain(`https://${raw}`));
       }
     }
   });

@@ -8,34 +8,25 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 
 # Shell values are explicit invocation inputs and take precedence over local defaults.
-caller_asc_app_id_set="${ASC_APP_ID+x}"
-caller_asc_app_id="${ASC_APP_ID-}"
-caller_asc_profile_set="${ASC_PROFILE+x}"
-caller_asc_profile="${ASC_PROFILE-}"
-caller_build_number_set="${KINIC_IOS_BUILD_NUMBER+x}"
-caller_build_number="${KINIC_IOS_BUILD_NUMBER-}"
 caller_marketing_version_set="${KINIC_IOS_MARKETING_VERSION+x}"
-caller_marketing_version="${KINIC_IOS_MARKETING_VERSION-}"
-caller_archive_path_set="${KINIC_IOS_ARCHIVE_PATH+x}"
-caller_archive_path="${KINIC_IOS_ARCHIVE_PATH-}"
-caller_export_path_set="${KINIC_IOS_EXPORT_PATH+x}"
-caller_export_path="${KINIC_IOS_EXPORT_PATH-}"
-caller_scheme_set="${KINIC_IOS_SCHEME+x}"
-caller_scheme="${KINIC_IOS_SCHEME-}"
-caller_configuration_set="${KINIC_IOS_CONFIGURATION+x}"
-caller_configuration="${KINIC_IOS_CONFIGURATION-}"
-caller_signing_style_set="${KINIC_IOS_SIGNING_STYLE+x}"
-caller_signing_style="${KINIC_IOS_SIGNING_STYLE-}"
-caller_signing_identity_set="${KINIC_IOS_SIGNING_IDENTITY+x}"
-caller_signing_identity="${KINIC_IOS_SIGNING_IDENTITY-}"
-caller_profile_app_set="${KINIC_IOS_PROFILE_APP+x}"
-caller_profile_app="${KINIC_IOS_PROFILE_APP-}"
-caller_profile_share_set="${KINIC_IOS_PROFILE_SHARE+x}"
-caller_profile_share="${KINIC_IOS_PROFILE_SHARE-}"
-caller_profile_widget_set="${KINIC_IOS_PROFILE_WIDGET+x}"
-caller_profile_widget="${KINIC_IOS_PROFILE_WIDGET-}"
-caller_profile_autofill_set="${KINIC_IOS_PROFILE_AUTOFILL+x}"
-caller_profile_autofill="${KINIC_IOS_PROFILE_AUTOFILL-}"
+caller_env_vars=(
+  ASC_APP_ID ASC_PROFILE KINIC_IOS_BUILD_NUMBER KINIC_IOS_MARKETING_VERSION
+  KINIC_IOS_ARCHIVE_PATH KINIC_IOS_EXPORT_PATH KINIC_IOS_SCHEME KINIC_IOS_CONFIGURATION
+  KINIC_IOS_SIGNING_STYLE KINIC_IOS_SIGNING_IDENTITY
+  KINIC_IOS_PROFILE_APP KINIC_IOS_PROFILE_SHARE KINIC_IOS_PROFILE_WIDGET KINIC_IOS_PROFILE_AUTOFILL
+)
+caller_env_set=()
+caller_env_val=()
+for _i in "${!caller_env_vars[@]}"; do
+  _v="${caller_env_vars[$_i]}"
+  if [[ -n "${!_v+x}" ]]; then
+    caller_env_set[$_i]=1
+    caller_env_val[$_i]="${!_v}"
+  else
+    caller_env_set[$_i]=0
+    caller_env_val[$_i]=""
+  fi
+done
 
 env_files=("$repo_root/mobile/ios/.env.local" "$repo_root/mobile/ios/.env.testflight.local")
 if [[ -n "${KINIC_IOS_ENV_FILE:-}" ]]; then
@@ -50,20 +41,11 @@ for env_file in "${env_files[@]}"; do
   fi
 done
 
-[[ -z "$caller_asc_app_id_set" ]] || ASC_APP_ID="$caller_asc_app_id"
-[[ -z "$caller_asc_profile_set" ]] || ASC_PROFILE="$caller_asc_profile"
-[[ -z "$caller_build_number_set" ]] || KINIC_IOS_BUILD_NUMBER="$caller_build_number"
-[[ -z "$caller_marketing_version_set" ]] || KINIC_IOS_MARKETING_VERSION="$caller_marketing_version"
-[[ -z "$caller_archive_path_set" ]] || KINIC_IOS_ARCHIVE_PATH="$caller_archive_path"
-[[ -z "$caller_export_path_set" ]] || KINIC_IOS_EXPORT_PATH="$caller_export_path"
-[[ -z "$caller_scheme_set" ]] || KINIC_IOS_SCHEME="$caller_scheme"
-[[ -z "$caller_configuration_set" ]] || KINIC_IOS_CONFIGURATION="$caller_configuration"
-[[ -z "$caller_signing_style_set" ]] || KINIC_IOS_SIGNING_STYLE="$caller_signing_style"
-[[ -z "$caller_signing_identity_set" ]] || KINIC_IOS_SIGNING_IDENTITY="$caller_signing_identity"
-[[ -z "$caller_profile_app_set" ]] || KINIC_IOS_PROFILE_APP="$caller_profile_app"
-[[ -z "$caller_profile_share_set" ]] || KINIC_IOS_PROFILE_SHARE="$caller_profile_share"
-[[ -z "$caller_profile_widget_set" ]] || KINIC_IOS_PROFILE_WIDGET="$caller_profile_widget"
-[[ -z "$caller_profile_autofill_set" ]] || KINIC_IOS_PROFILE_AUTOFILL="$caller_profile_autofill"
+for _i in "${!caller_env_vars[@]}"; do
+  if [[ "${caller_env_set[$_i]}" == "1" ]]; then
+    printf -v "${caller_env_vars[$_i]}" '%s' "${caller_env_val[$_i]}"
+  fi
+done
 
 project="$repo_root/mobile/ios/Kinic.xcodeproj"
 project_spec="$repo_root/mobile/ios/project.yml"
@@ -218,45 +200,27 @@ fi
 
 [[ -n "$asc_profile" ]] || fail "ASC_PROFILE is required"
 
+parse_json_stdin() {
+  node -e '
+    const fs = require("fs");
+    const v = JSON.parse(fs.readFileSync(0, "utf8"));
+    const out = eval(process.argv[1]);
+    if (out === null || out === undefined) process.exit(2);
+    process.stdout.write(String(out));
+  ' "$1"
+}
+
 resolve_next_build_number() {
   local build_json upload_json latest_build latest_upload
-  if ! build_json="$(asc --profile "$asc_profile" builds info \
-      --app "$asc_app_id" --latest --platform IOS --output json)"; then
-    fail "Could not read the latest App Store Connect build with profile $asc_profile"
-  fi
-  latest_build="$(printf '%s' "$build_json" | node -e '
-    let input = "";
-    process.stdin.on("data", (chunk) => { input += chunk; });
-    process.stdin.on("end", () => {
-      const value = JSON.parse(input);
-      const candidate = value?.data?.attributes?.version
-        ?? value?.data?.attributes?.buildNumber
-        ?? value?.attributes?.version
-        ?? value?.version
-        ?? value?.buildNumber;
-      if (!/^\d+$/.test(String(candidate ?? ""))) process.exit(2);
-      process.stdout.write(String(candidate));
-    });
-  ')" || fail "Could not parse the latest App Store Connect build number"
-  if ! upload_json="$(asc --profile "$asc_profile" builds uploads list \
-      --app "$asc_app_id" --platform IOS --sort=-cfBundleVersion --limit 1 --output json)"; then
-    fail "Could not read the latest App Store Connect upload with profile $asc_profile"
-  fi
-  latest_upload="$(printf '%s' "$upload_json" | node -e '
-    let input = "";
-    process.stdin.on("data", (chunk) => { input += chunk; });
-    process.stdin.on("end", () => {
-      const value = JSON.parse(input);
-      const candidate = value?.data?.[0]?.attributes?.cfBundleVersion ?? "0";
-      if (!/^\d+$/.test(String(candidate))) process.exit(2);
-      process.stdout.write(String(candidate));
-    });
-  ')" || fail "Could not parse the latest App Store Connect upload number"
-  if (( latest_upload > latest_build )); then
-    printf '%s\n' "$((latest_upload + 1))"
-  else
-    printf '%s\n' "$((latest_build + 1))"
-  fi
+  build_json="$(asc --profile "$asc_profile" builds info --app "$asc_app_id" --latest --platform IOS --output json)" \
+    || fail "Could not read the latest App Store Connect build with profile $asc_profile"
+  latest_build="$(printf '%s' "$build_json" | parse_json_stdin '(() => { const c = v?.data?.attributes?.version ?? v?.data?.attributes?.buildNumber ?? v?.attributes?.version ?? v?.version ?? v?.buildNumber; return /^\d+$/.test(String(c ?? "")) ? c : null; })()')" \
+    || fail "Could not parse the latest App Store Connect build number"
+  upload_json="$(asc --profile "$asc_profile" builds uploads list --app "$asc_app_id" --platform IOS --sort=-cfBundleVersion --limit 1 --output json)" \
+    || fail "Could not read the latest App Store Connect upload with profile $asc_profile"
+  latest_upload="$(printf '%s' "$upload_json" | parse_json_stdin '(() => { const c = v?.data?.[0]?.attributes?.cfBundleVersion ?? "0"; return /^\d+$/.test(String(c)) ? c : null; })()')" \
+    || fail "Could not parse the latest App Store Connect upload number"
+  printf '%s\n' "$(( (latest_upload > latest_build ? latest_upload : latest_build) + 1 ))"
 }
 
 if [[ "$sandbox_mode" == "1" || -z "$build_number" ]]; then
@@ -292,89 +256,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if [[ "$signing_style" == "manual" ]]; then
-  manual_project="$(python3 - "$project" "$configuration" "$signing_identity" "$profile_app" "$profile_share" "$profile_widget" "$profile_autofill" <<'PY'
-import json
-import plistlib
-import shutil
-import subprocess
-import sys
-import tempfile
-from pathlib import Path
-
-src_project, config_name, signing_identity, p_app, p_share, p_widget, p_autofill = sys.argv[1:8]
-src = Path(src_project)
-dst = Path(tempfile.mkdtemp(prefix="Kinic-manual-", suffix=".xcodeproj", dir=src.parent))
-try:
-    shutil.copytree(src, dst, dirs_exist_ok=True)
-    pbx_path = dst / "project.pbxproj"
-    raw_json = subprocess.check_output(["plutil", "-convert", "json", "-o", "-", str(pbx_path)])
-    pbx = json.loads(raw_json)
-    objects = pbx.get("objects", {})
-
-    profiles = {
-        "$(KINIC_APP_BUNDLE_ID)": p_app,
-        "$(KINIC_SHARE_EXTENSION_BUNDLE_ID)": p_share,
-        "$(KINIC_WIDGET_BUNDLE_ID)": p_widget,
-        "$(KINIC_AUTOFILL_EXTENSION_BUNDLE_ID)": p_autofill,
-    }
-
-    updated = set()
-    for obj in objects.values():
-        if not isinstance(obj, dict) or obj.get("isa") != "XCBuildConfiguration":
-            continue
-        if obj.get("name") != config_name:
-            continue
-        settings = obj.get("buildSettings")
-        if not isinstance(settings, dict):
-            continue
-        bundle_var = settings.get("PRODUCT_BUNDLE_IDENTIFIER")
-        if bundle_var in profiles:
-            settings["CODE_SIGN_STYLE"] = "Manual"
-            settings["CODE_SIGN_IDENTITY"] = signing_identity
-            settings["PROVISIONING_PROFILE_SPECIFIER"] = profiles[bundle_var]
-            updated.add(bundle_var)
-
-    missing = sorted(set(profiles.keys()) - updated)
-    if missing:
-        raise SystemExit(f"Failed to patch manual signing for {config_name} targets: {', '.join(missing)}")
-
-    with open(pbx_path, "wb") as f:
-        plistlib.dump(pbx, f, fmt=plistlib.FMT_XML)
-
-    schemes_dir = dst / "xcshareddata" / "xcschemes"
-    if schemes_dir.is_dir():
-        for scheme_file in schemes_dir.glob("*.xcscheme"):
-            scheme_file.write_text(
-                scheme_file.read_text().replace(f"container:{src.name}", f"container:{dst.name}")
-            )
-except Exception:
-    shutil.rmtree(dst, ignore_errors=True)
-    raise
-
-print(dst)
-PY
-)"
-  archive_project="$manual_project"
-fi
-
 mkdir -p "$(dirname "$archive_path")" "$export_path"
 
-python3 - "$export_options" "$signing_style" "$team_id" "$distribution" "$signing_identity" "$profile_app" "$profile_share" "$profile_widget" "$profile_autofill" <<'PY'
-import plistlib
-import sys
+# Single Python invocation writes ExportOptions.plist and (in manual mode) creates the isolated signed xcodeproj.
+manual_project="$(python3 - "$project" "$export_options" "$signing_style" "$team_id" "$distribution" "$configuration" "$signing_identity" "$profile_app" "$profile_share" "$profile_widget" "$profile_autofill" <<'PY'
+import json, plistlib, shutil, subprocess, sys, tempfile
+from pathlib import Path
 
-(
-    out_path,
-    signing_style,
-    team_id,
-    distribution,
-    signing_identity,
-    p_app,
-    p_share,
-    p_widget,
-    p_autofill,
-) = sys.argv[1:10]
+src_project, out_path, signing_style, team_id, distribution, config_name, signing_identity, p_app, p_share, p_widget, p_autofill = sys.argv[1:12]
 
 options = {
     "destination": "export",
@@ -394,10 +283,48 @@ if signing_style == "manual":
     }
 if distribution == "internal-only":
     options["testFlightInternalTestingOnly"] = True
-
 with open(out_path, "wb") as f:
     plistlib.dump(options, f, fmt=plistlib.FMT_XML)
+
+if signing_style == "manual":
+    src = Path(src_project)
+    dst = Path(tempfile.mkdtemp(prefix="Kinic-manual-", suffix=".xcodeproj", dir=src.parent))
+    try:
+        shutil.copytree(src, dst, dirs_exist_ok=True)
+        pbx_path = dst / "project.pbxproj"
+        pbx = json.loads(subprocess.check_output(["plutil", "-convert", "json", "-o", "-", str(pbx_path)]))
+        profiles = {
+            "$(KINIC_APP_BUNDLE_ID)": p_app,
+            "$(KINIC_SHARE_EXTENSION_BUNDLE_ID)": p_share,
+            "$(KINIC_WIDGET_BUNDLE_ID)": p_widget,
+            "$(KINIC_AUTOFILL_EXTENSION_BUNDLE_ID)": p_autofill,
+        }
+        updated = set()
+        for obj in pbx.get("objects", {}).values():
+            if isinstance(obj, dict) and obj.get("isa") == "XCBuildConfiguration" and obj.get("name") == config_name:
+                settings = obj.get("buildSettings")
+                bundle_var = settings.get("PRODUCT_BUNDLE_IDENTIFIER") if isinstance(settings, dict) else None
+                if bundle_var in profiles:
+                    settings.update(CODE_SIGN_STYLE="Manual", CODE_SIGN_IDENTITY=signing_identity, PROVISIONING_PROFILE_SPECIFIER=profiles[bundle_var])
+                    updated.add(bundle_var)
+        missing = sorted(set(profiles) - updated)
+        if missing:
+            raise SystemExit(f"Failed to patch manual signing for {config_name} targets: {', '.join(missing)}")
+        with open(pbx_path, "wb") as f:
+            plistlib.dump(pbx, f, fmt=plistlib.FMT_XML)
+        schemes_dir = dst / "xcshareddata" / "xcschemes"
+        if schemes_dir.is_dir():
+            for sf in schemes_dir.glob("*.xcscheme"):
+                sf.write_text(sf.read_text().replace(f"container:{src.name}", f"container:{dst.name}"))
+    except Exception:
+        shutil.rmtree(dst, ignore_errors=True)
+        raise
+    print(dst)
 PY
+)"
+if [[ -n "$manual_project" ]]; then
+  archive_project="$manual_project"
+fi
 
 archive_cmd=(
   xcodebuild archive
@@ -427,14 +354,14 @@ archive_build="$(plutil -extract ApplicationProperties.CFBundleVersion raw -o - 
 [[ "$archive_version" == "$marketing_version" ]] || fail "Archive version mismatch: $archive_version"
 [[ "$archive_build" == "$build_number" ]] || fail "Archive build mismatch: $archive_build"
 
-app_privacy="$archive_path/Products/Applications/KinicWiki.app/PrivacyInfo.xcprivacy"
-extension_privacy="$archive_path/Products/Applications/KinicWiki.app/PlugIns/KinicShareExtension.appex/PrivacyInfo.xcprivacy"
-widget_privacy="$archive_path/Products/Applications/KinicWiki.app/PlugIns/KinicWorkItemsWidget.appex/PrivacyInfo.xcprivacy"
-autofill_privacy="$archive_path/Products/Applications/KinicWiki.app/PlugIns/KinicVaultAutoFill.appex/PrivacyInfo.xcprivacy"
-[[ -f "$app_privacy" ]] || fail "PrivacyInfo.xcprivacy missing from app archive"
-[[ -f "$extension_privacy" ]] || fail "PrivacyInfo.xcprivacy missing from Share Extension archive"
-[[ -f "$widget_privacy" ]] || fail "PrivacyInfo.xcprivacy missing from work items widget archive"
-[[ -f "$autofill_privacy" ]] || fail "PrivacyInfo.xcprivacy missing from Vault AutoFill Extension archive"
+for _rel in \
+  "PrivacyInfo.xcprivacy" \
+  "PlugIns/KinicShareExtension.appex/PrivacyInfo.xcprivacy" \
+  "PlugIns/KinicWorkItemsWidget.appex/PrivacyInfo.xcprivacy" \
+  "PlugIns/KinicVaultAutoFill.appex/PrivacyInfo.xcprivacy"; do
+  [[ -f "$archive_path/Products/Applications/KinicWiki.app/$_rel" ]] \
+    || fail "PrivacyInfo.xcprivacy missing from archive ($_rel)"
+done
 
 export_cmd=(
   xcodebuild -exportArchive
@@ -467,18 +394,8 @@ upload_json="$(asc --profile "$asc_profile" builds uploads list \
   --cf-bundle-version "$build_number" \
   --platform IOS \
   --output json)" || fail "Could not verify the App Store Connect upload"
-upload_state="$(printf '%s' "$upload_json" | node -e '
-  let input = "";
-  process.stdin.on("data", (chunk) => { input += chunk; });
-  process.stdin.on("end", () => {
-    const value = JSON.parse(input);
-    const records = value?.data ?? [];
-    if (records.length !== 1) process.exit(2);
-    const state = records[0]?.attributes?.state?.state;
-    if (typeof state !== "string") process.exit(2);
-    process.stdout.write(state);
-  });
-')" || fail "Could not resolve the App Store Connect upload state"
+upload_state="$(printf '%s' "$upload_json" | parse_json_stdin '(() => { const r = v?.data ?? []; return r.length === 1 && typeof r[0]?.attributes?.state?.state === "string" ? r[0].attributes.state.state : null; })()')" \
+  || fail "Could not resolve the App Store Connect upload state"
 [[ "$upload_state" == "COMPLETE" ]] \
   || fail "App Store Connect rejected or has not completed the upload (state: $upload_state)"
 
