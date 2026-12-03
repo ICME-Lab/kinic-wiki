@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches:
       - main
@@ -11,8 +12,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}', github.event_name, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   cli-release-guards:
@@ -32,10 +33,10 @@ jobs:
         run: npm --prefix npm/kinic-vfs-cli test
 
   changes:
+    if: github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'run-e2e'
     runs-on: ubuntu-latest
     outputs:
       vault: ${{ steps.paths.outputs.vault }}
-      vault_acceptance: ${{ steps.paths.outputs.vault_acceptance }}
       canister: ${{ steps.paths.outputs.canister }}
       rust_all: ${{ steps.paths.outputs.rust_all }}
       cli_docs: ${{ steps.paths.outputs.cli_docs }}
@@ -67,13 +68,14 @@ jobs:
       - id: paths
         name: Detect changed areas
         shell: bash
+        env:
+          FORCE_VAULT_E2E: ${{ contains(github.event.pull_request.labels.*.name, 'run-e2e') }}
         run: |
           set -euo pipefail
 
           emit_all_true() {
             {
               echo "vault=true"
-              echo "vault_acceptance=true"
               echo "canister=true"
               echo "rust_all=true"
               echo "cli_docs=true"
@@ -93,7 +95,7 @@ jobs:
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
             base_ref="${{ github.event.pull_request.base.sha }}"
             head_ref="${{ github.event.pull_request.head.sha }}"
-            changed="$(git diff --name-only "$base_ref" "$head_ref")"
+            changed="$(GIT_CONFIG_PARAMETERS="'core.quotepath=false' 'diff.renames=false'" git diff --name-only "$base_ref" "$head_ref")"
           elif [[ "${{ github.event_name }}" == "push" ]]; then
             base_ref="${{ github.event.before }}"
             head_ref="${{ github.sha }}"
@@ -101,7 +103,7 @@ jobs:
               emit_all_true
               exit 0
             fi
-            changed="$(git diff --name-only "$base_ref" "$head_ref")"
+            changed="$(GIT_CONFIG_PARAMETERS="'core.quotepath=false' 'diff.renames=false'" git diff --name-only "$base_ref" "$head_ref")"
           else
             emit_all_true
             exit 0
@@ -124,10 +126,13 @@ jobs:
 
           js_workspace='(^package\.json$|^pnpm-lock\.yaml$|^pnpm-workspace\.yaml$|^\.npmrc$|^tools/candid/|^patches/|^scripts/cloudflare/|^crates/vfs_canister/vfs\.did$)'
 
-          printf '%s\n' "$changed" | node scripts/vault-ci-paths.mjs
-          set_output vault_acceptance '^(package\.json$|pnpm-(lock|workspace)\.yaml$|\.npmrc$|tools/candid/|patches/|crates/(vault_|vfs_canister/|vfs_runtime/|kinic_cycle_grants/|credit_bridge_types/)|packages/(vault-client/|vault-candid/|credit-bridge-candid/|payments/|ii-server/)|(vaultbrowser|wikibrowser)/|scripts/.*vault.*|pocketic-tests/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|\.github/workflows/ci\.yml$)'
-          set_output canister '^(packages/vfs-client-core/api-guidance\.json$|Cargo\.lock|crates/(vfs_canister|vfs_runtime|vfs_types|vfs_store|wiki_domain|kinic_sqlite_compat|kinic_cycle_grants|credit_bridge_types)/|docs/DB_LIFECYCLE\.md|scripts/(build-vfs-canister|check-build-vfs-canister-guard)\.(sh|mjs)|scripts/build-icp-cli-login\.mjs|extensions/wiki-clipper/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)'
-          set_output rust_all '^(Cargo\.(toml|lock)$|vendor/ic-agent/|examples/learning/|crates/(vfs_canister|vfs_runtime|vfs_types|vfs_cli_app|vfs_cli_core|vfs_client|vfs_store|wiki_domain|ic_sqlite_vfs_probe|kinic_sqlite_compat|kinic_cycle_grants|credit_bridge_types|vault_canister|vault_store|vault_service|vault_types)/|scripts/(kinic_vfs_cli_release_version|package_kinic_vfs_cli)\.sh)'
+          if [[ "${FORCE_VAULT_E2E:-false}" == "true" ]]; then
+            echo "vault=true" >> "$GITHUB_OUTPUT"
+          else
+            printf '%s\n' "$changed" | node scripts/vault-ci-paths.mjs
+          fi
+          set_output canister '^(packages/vfs-client-core/api-guidance\.json$|Cargo\.lock|rust-toolchain\.toml$|crates/(vfs_canister|vfs_runtime|vfs_types|vfs_store|wiki_domain|kinic_sqlite_compat|kinic_cycle_grants|credit_bridge_types)/|docs/DB_LIFECYCLE\.md|scripts/(build-vfs-canister|check-build-vfs-canister-guard)\.(sh|mjs)|scripts/build-icp-cli-login\.mjs|extensions/wiki-clipper/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)'
+          set_output rust_all '^(Cargo\.(toml|lock)$|rust-toolchain\.toml$|vendor/ic-agent/|examples/learning/|crates/(vfs_canister|vfs_runtime|vfs_types|vfs_cli_app|vfs_cli_core|vfs_client|vfs_store|wiki_domain|ic_sqlite_vfs_probe|kinic_sqlite_compat|kinic_cycle_grants|credit_bridge_types|vault_canister|vault_store|vault_service|vault_types)/|scripts/(kinic_vfs_cli_release_version|package_kinic_vfs_cli)\.sh)'
           set_output cli_docs '^(docs/CLI\.md|\.github/workflows/ci\.yml)$'
           set_output probe '^(Cargo\.lock|crates/ic_sqlite_vfs_probe/|pocketic-tests/|scripts/setup_canbench_ci\.sh|\.github/workflows/ci\.yml)'
           set_output cli '^(Cargo\.lock$|vendor/ic-agent/|crates/(vfs_cli_app|vfs_cli_core|vfs_client)/|docs/(CLI|PUBLIC_SMOKE)\.md|scripts/(local|smoke|mainnet|kinic_vfs_cli_release_version|package_kinic_vfs_cli))'
@@ -151,10 +156,14 @@ jobs:
                 in_ios { print }
               '
             }
-            base_ios_configuration="$(git show "${base_ref}:.github/workflows/ci.yml" | ios_configuration)"
-            head_ios_configuration="$(git show "${head_ref}:.github/workflows/ci.yml" | ios_configuration)"
-            if [[ "$base_ios_configuration" != "$head_ios_configuration" ]]; then
+            if ! base_ios_raw="$(git show "${base_ref}:.github/workflows/ci.yml" 2>/dev/null)"; then
               ios_changed=true
+            else
+              base_ios_configuration="$(printf '%s\n' "$base_ios_raw" | ios_configuration)"
+              head_ios_configuration="$(git show "${head_ref}:.github/workflows/ci.yml" | ios_configuration)"
+              if [[ "$base_ios_configuration" != "$head_ios_configuration" ]]; then
+                ios_changed=true
+              fi
             fi
           fi
           echo "ios=$ios_changed" >> "$GITHUB_OUTPUT"
@@ -773,7 +782,7 @@ jobs:
 
   vault-wasm-acceptance:
     needs: [changes, vault-fast-check]
-    if: needs.changes.outputs.vault_acceptance == 'true' || contains(github.event.pull_request.labels.*.name, 'run-e2e')
+    if: needs.changes.outputs.vault == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -802,11 +811,10 @@ jobs:
             ~/.cargo/git
           key: ${{ runner.os }}-vault-cargo-${{ hashFiles('Cargo.lock') }}
       - name: Cache pinned Wasm acceptance tools
-        id: cache-wasm-tools
         uses: actions/cache@v5
         with:
           path: target/tools
-          key: ${{ runner.os }}-vault-wasm-tools-didc-0.6.2-pocketic-16.1.0
+          key: ${{ runner.os }}-${{ runner.arch }}-vault-wasm-tools-didc-0.6.2-9990d264-pocketic-16.1.0
       - name: Install pinned Candid compiler
         run: |
           mkdir -p target/tools
@@ -822,7 +830,6 @@ jobs:
         run: pnpm --dir pocketic-tests run build:vault-acceptance
       - name: Provision PocketIC 16.1
         run: |
-          mkdir -p target/tools
           if [[ ! -x target/tools/pocket-ic ]]; then
             curl -fsSL --retry 3 https://github.com/dfinity/pocketic/releases/download/16.1.0/pocket-ic-x86_64-linux.gz -o target/tools/pocket-ic.gz
             gzip -dc target/tools/pocket-ic.gz > target/tools/pocket-ic
@@ -907,7 +914,7 @@ jobs:
 
   vault-browser-acceptance:
     needs: [changes, vault-wasm-acceptance]
-    if: needs.changes.outputs.vault_acceptance == 'true' || contains(github.event.pull_request.labels.*.name, 'run-e2e')
+    if: needs.changes.outputs.vault == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -945,17 +952,15 @@ jobs:
           sha256sum --strict -c target/vault-artifacts.sha256
           test "$(cat target/vault-ii-acceptance/source-commit.txt)" = "$(git rev-parse HEAD)"
       - name: Cache pinned local-network tools
-        id: cache-browser-tools
         uses: actions/cache@v5
         with:
           path: target/tools
-          key: ${{ runner.os }}-vault-browser-tools-icp-1.0.2-launcher-16.1.0-2026-11-06-03-19
+          key: ${{ runner.os }}-${{ runner.arch }}-vault-browser-tools-icp-7684bcce-launcher-c843d039
       - name: Cache Playwright Chromium browser
-        id: cache-playwright
         uses: actions/cache@v5
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
       - run: mkdir -p target/tools
       - name: Install pinned local-network CLI and Chromium
         timeout-minutes: 10
@@ -969,11 +974,7 @@ jobs:
             rm -f target/tools/icp.tar.xz
           fi
           find "$GITHUB_WORKSPACE/target/tools" -type f -name icp -exec dirname {} \; >> "$GITHUB_PATH"
-          if [[ "${{ steps.cache-playwright.outputs.cache-hit }}" == "true" ]]; then
-            pnpm --dir wikibrowser exec playwright install-deps chromium
-          else
-            pnpm --dir wikibrowser exec playwright install --with-deps chromium
-          fi
+          pnpm --dir wikibrowser exec playwright install --with-deps chromium
       - name: Install pinned network launcher without latest API discovery
         timeout-minutes: 10
         run: |

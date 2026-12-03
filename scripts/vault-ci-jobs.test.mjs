@@ -51,8 +51,10 @@ assert.ok(job.includes("ICP_CLI_NETWORK_LAUNCHER_PATH"),"fresh icp home otherwis
 assert.ok(job.includes("c843d039fbcada6d4ef5fa5dbfcff772c938a8b5e5d0e034fce52dc44f2bd001"));
 });
 
-test("CI cancels superseded PR runs and scopes heavy Vault acceptance and push runs to affected paths", () => {
-  assert.match(yaml, /^concurrency:\n  group: ci-\$\{\{ github\.workflow \}\}-\$\{\{ github\.event\.pull_request\.number \|\| github\.ref \}\}\n  cancel-in-progress: \$\{\{ github\.ref != 'refs\/heads\/main' \}\}/m);
+test("CI cancels only superseded PR runs, supports run-e2e label, and scopes main push diffs safely", () => {
+  assert.match(yaml, /types: \[opened, synchronize, reopened, labeled\]/);
+  assert.match(yaml, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
+  assert.match(yaml, /format\('\{0\}-\{1\}', github\.event_name, github\.run_id\)/);
   assert.match(yaml, /^\s*schedule:\n(?:\s*#.*\n)*\s*- cron:/m);
 
   const run = yaml.match(/^      - id: paths\n(?:        [^\n]*\n)*?        run: \|\n((?:^          .*\n|^\n)+)/m)?.[1];
@@ -60,45 +62,42 @@ test("CI cancels superseded PR runs and scopes heavy Vault acceptance and push r
   const baseSelector = run.replace(/^ {10}/gm, "");
   const temp = mkdtempSync(join(tmpdir(), "ci-opt-paths-"));
   try {
-    // 1. pull_request: vfs_store & vault-crypto skip heavy vault_acceptance while vaultbrowser triggers it
-    const prScript = baseSelector
+    // 1. pull_request with run-e2e label forces vault=true even on docs-only PRs
+    const labelScript = baseSelector
       .replaceAll("${{ github.event_name }}", "pull_request")
       .replaceAll("${{ github.event.pull_request.base.sha }}", "base")
       .replaceAll("${{ github.event.pull_request.head.sha }}", "head");
-    for (const [changedPath, expectVault, expectAcceptance] of [
-      ["crates/vfs_store/src/fs_search.rs", "true", "false"],
-      ["packages/vault-crypto/src/credential.ts", "true", "false"],
-      ["vaultbrowser/src/auth.ts", "true", "true"],
-      ["crates/vault_canister/src/lib.rs", "true", "true"],
-    ]) {
-      const output = join(temp, changedPath.replaceAll("/", "_"));
-      const res = spawnSync("bash", ["-c", 'git() { [[ "$*" == "diff --name-only base head" ]] && printf "%s\\n" "$CHANGED_PATH"; }\n' + prScript], {
-        cwd: new URL("../", import.meta.url),
-        env: { ...process.env, GITHUB_OUTPUT: output, CHANGED_PATH: changedPath },
-        encoding: "utf8",
-      });
-      assert.equal(res.status, 0, res.stderr);
-      const lines = new Map(readFileSync(output, "utf8").trim().split("\n").map((l) => l.split("=")));
-      assert.equal(lines.get("vault"), expectVault, `vault for ${changedPath}`);
-      assert.equal(lines.get("vault_acceptance"), expectAcceptance, `vault_acceptance for ${changedPath}`);
-    }
+    const labelOut = join(temp, "label");
+    const labelRes = spawnSync("bash", ["-c", 'git() { [[ "$*" == "diff --name-only base head" ]] && printf "docs/README.md\\n"; }\n' + labelScript], {
+      cwd: new URL("../", import.meta.url),
+      env: { ...process.env, GITHUB_OUTPUT: labelOut, FORCE_VAULT_E2E: "true" },
+      encoding: "utf8",
+    });
+    assert.equal(labelRes.status, 0, labelRes.stderr);
+    const labelLines = new Map(readFileSync(labelOut, "utf8").trim().split("\n").map((l) => l.split("=")));
+    assert.equal(labelLines.get("vault"), "true");
 
-    // 2. push to main: diff-scoped (e.g. docs/wiki-mcp-only push must not trigger macOS ios-check)
+    // 2. push to main: diff-scoped (wiki-mcp-only push skips macOS ios-check; rust-toolchain.toml triggers rust_all & canister)
     const pushScript = baseSelector
       .replaceAll("${{ github.event_name }}", "push")
       .replaceAll("${{ github.event.before }}", "before_sha")
       .replaceAll("${{ github.sha }}", "after_sha");
-    const pushOut = join(temp, "push");
-    const pushRes = spawnSync("bash", ["-c", 'git() { if [[ "$1" == "cat-file" ]]; then return 0; fi; [[ "$*" == "diff --name-only before_sha after_sha" ]] && printf "workers/wiki-mcp/src/hub-router.ts\\n"; }\n' + pushScript], {
-      cwd: new URL("../", import.meta.url),
-      env: { ...process.env, GITHUB_OUTPUT: pushOut },
-      encoding: "utf8",
-    });
-    assert.equal(pushRes.status, 0, pushRes.stderr);
-    const pushLines = new Map(readFileSync(pushOut, "utf8").trim().split("\n").map((l) => l.split("=")));
-    assert.equal(pushLines.get("wiki_mcp"), "true");
-    assert.equal(pushLines.get("ios"), "false");
-    assert.equal(pushLines.get("vault_acceptance"), "false");
+    for (const [changedPath, checks] of [
+      ["workers/wiki-mcp/src/hub-router.ts", { wiki_mcp: "true", ios: "false", vault: "false" }],
+      ["rust-toolchain.toml", { rust_all: "true", canister: "true", vault: "true", ios: "false" }],
+    ]) {
+      const pushOut = join(temp, `push_${changedPath.replaceAll("/", "_")}`);
+      const pushRes = spawnSync("bash", ["-c", 'git() { if [[ "$1" == "cat-file" ]]; then return 0; fi; [[ "$*" == "diff --name-only before_sha after_sha" ]] && printf "%s\\n" "$CHANGED_PATH"; }\n' + pushScript], {
+        cwd: new URL("../", import.meta.url),
+        env: { ...process.env, GITHUB_OUTPUT: pushOut, CHANGED_PATH: changedPath },
+        encoding: "utf8",
+      });
+      assert.equal(pushRes.status, 0, pushRes.stderr);
+      const pushLines = new Map(readFileSync(pushOut, "utf8").trim().split("\n").map((l) => l.split("=")));
+      for (const [k, v] of Object.entries(checks)) {
+        assert.equal(pushLines.get(k), v, `${k} for ${changedPath}`);
+      }
+    }
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
