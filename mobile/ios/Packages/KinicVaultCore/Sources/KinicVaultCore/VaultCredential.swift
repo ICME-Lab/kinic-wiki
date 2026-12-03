@@ -1,3 +1,8 @@
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import Foundation
 
 public struct VaultCustomField: Codable, Equatable, Sendable {
@@ -138,6 +143,9 @@ public enum VaultCredentialCodec {
             return nil
         }
 
+        if host.hasPrefix("[") && host.hasSuffix("]") {
+            return normalizeIPv6Host(host)
+        }
         if host.hasSuffix(".") {
             host.removeLast()
         }
@@ -148,17 +156,89 @@ public enum VaultCredentialCodec {
         else {
             return nil
         }
-        if host != "localhost" && !host.contains(".") && !host.allSatisfy(\.isNumber) {
+        if endsInNumber(host) {
+            return normalizeIPv4Host(host)
+        }
+        if host != "localhost" && !host.contains(".") {
             return nil
         }
-        if let scheme = components.scheme?.lowercased(), scheme != "http", scheme != "https" {
-            guard let roundTrip = URLComponents(string: "https://\(host)")?.host?.lowercased(),
-                  roundTrip == host
-            else {
-                return nil
-            }
-        }
         return host
+    }
+
+    private static func normalizeIPv6Host(_ bracketedHost: String) -> String? {
+        let inner = String(bracketedHost.dropFirst().dropLast())
+        guard !inner.isEmpty else { return nil }
+        var addr = in6_addr()
+        guard inet_pton(AF_INET6, inner, &addr) == 1 else { return nil }
+        var buffer = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+        guard inet_ntop(AF_INET6, &addr, &buffer, socklen_t(buffer.count)) != nil else {
+            return nil
+        }
+        let bytes = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+        let canonical = String(decoding: bytes, as: UTF8.self).lowercased()
+        return "[\(canonical)]"
+    }
+
+    /// WHATWG URL "ends in a number checker".
+    private static func endsInNumber(_ host: String) -> Bool {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard let last = parts.last, !last.isEmpty else { return false }
+        if last.allSatisfy({ $0.isASCII && $0.isNumber }) {
+            return true
+        }
+        if last.count >= 2, (last.hasPrefix("0x") || last.hasPrefix("0X")) {
+            return last.dropFirst(2).allSatisfy { $0.isASCII && $0.isHexDigit }
+        }
+        return false
+    }
+
+    /// WHATWG URL IPv4 parser and serializer.
+    private static func normalizeIPv4Host(_ host: String) -> String? {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard !parts.isEmpty, parts.count <= 4 else { return nil }
+        var numbers: [UInt64] = []
+        numbers.reserveCapacity(parts.count)
+        for part in parts {
+            guard let parsed = parseIPv4Number(part) else { return nil }
+            numbers.append(parsed)
+        }
+        for value in numbers.dropLast() where value > 255 {
+            return nil
+        }
+        let maxLast: UInt64 = 1 << UInt64(8 * (5 - numbers.count))
+        guard let last = numbers.last, last < maxLast else { return nil }
+
+        var ipv4 = last
+        for (index, value) in numbers.dropLast().enumerated() {
+            ipv4 += value << UInt64(8 * (3 - index))
+        }
+        return "\((ipv4 >> 24) & 0xFF).\((ipv4 >> 16) & 0xFF).\((ipv4 >> 8) & 0xFF).\(ipv4 & 0xFF)"
+    }
+
+    private static func parseIPv4Number(_ input: Substring) -> UInt64? {
+        guard !input.isEmpty else { return nil }
+        let radix: Int
+        let digits: Substring
+        if input.count >= 2, (input.hasPrefix("0x") || input.hasPrefix("0X")) {
+            radix = 16
+            digits = input.dropFirst(2)
+            if digits.isEmpty { return 0 }
+        } else if input.count >= 2, input.hasPrefix("0") {
+            radix = 8
+            digits = input.dropFirst(1)
+        } else {
+            radix = 10
+            digits = input
+        }
+        var value: UInt64 = 0
+        for ch in digits {
+            guard ch.isASCII, let digit = ch.hexDigitValue, digit < radix else { return nil }
+            let (mul, overflow1) = value.multipliedReportingOverflow(by: UInt64(radix))
+            let (sum, overflow2) = mul.addingReportingOverflow(UInt64(digit))
+            if overflow1 || overflow2 { return nil }
+            value = sum
+        }
+        return value
     }
 
     public static func extractDomains(_ urls: [String]) -> [String] {

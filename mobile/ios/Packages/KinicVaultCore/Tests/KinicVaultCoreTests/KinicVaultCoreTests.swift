@@ -534,7 +534,23 @@ struct KinicVaultCoreTests {
         )
     }
 
-    @Test("listCandidates prefilters manifests and avoids decrypting unrelated credential chunks")
+    @Test("normalizeDomain matches WHATWG URL behavior for IPv4, IPv6, and non-HTTP schemes")
+    func normalizeDomainMatchesWHATWG() {
+        #expect(VaultCredentialCodec.normalizeDomain("https://[::1]") == "[::1]")
+        #expect(VaultCredentialCodec.normalizeDomain("https://[2001:db8:0:0::1]:8080/a") == "[2001:db8::1]")
+        #expect(VaultCredentialCodec.normalizeDomain("https://127.1") == "127.0.0.1")
+        #expect(VaultCredentialCodec.normalizeDomain("https://0x7f.1") == "127.0.0.1")
+        #expect(VaultCredentialCodec.normalizeDomain("https://2130706433") == "127.0.0.1")
+        #expect(VaultCredentialCodec.normalizeDomain("https://0177.0.0.1") == "127.0.0.1")
+        #expect(VaultCredentialCodec.normalizeDomain("https://example.com.") == "example.com")
+        #expect(VaultCredentialCodec.normalizeDomain("android://jp.1") == nil)
+        #expect(VaultCredentialCodec.normalizeDomain("https://jp.1") == nil)
+        #expect(VaultCredentialCodec.normalizeDomain("https://1.2.3.4.5") == nil)
+        #expect(VaultCredentialCodec.normalizeDomain("https://256.0.0.1") == nil)
+        #expect(VaultCredentialCodec.normalizeDomain("https://..example.com") == nil)
+    }
+
+    @Test("listCandidates prefilters with verified encrypted index and never drops incomplete manifests")
     func listCandidatesSkipsUnrelatedChunkDecryption() throws {
         let context = try makeTestContext()
         let key = SymmetricKey(data: Data(repeating: 0x33, count: 32))
@@ -543,15 +559,29 @@ struct KinicVaultCoreTests {
             label: "GitHub",
             username: "octocat",
             password: "gh-password",
-            url: "https://github.com/login"
+            url: "https://github.com/login",
+            additionalLogins: [
+                VaultAdditionalLogin(
+                    username: "octocat-secondary",
+                    password: "gh-secondary-password",
+                    url: "https://secondary.example/login"
+                )
+            ]
         )
         let githubObject = Data(repeating: 0x01, count: 16)
+        // Intentionally omit secondary.example from manifest domains to simulate partial legacy metadata.
+        let partialGithubMeta = VaultMetadata(
+            kind: .credential,
+            title: "GitHub",
+            username: "octocat",
+            domains: ["github.com"]
+        )
         let githubEncrypted = try VaultDocumentV3.encrypt(
             rootKey: key,
             context: context,
             object: githubObject,
             revision: 1,
-            metadata: VaultCredentialCodec.buildMetadata(title: "GitHub", record: githubRecord),
+            metadata: partialGithubMeta,
             plaintext: try VaultCredentialCodec.serialize(githubRecord)
         )
 
@@ -571,37 +601,60 @@ struct KinicVaultCoreTests {
             plaintext: try VaultCredentialCodec.serialize(bankRecord)
         )
 
-        // Corrupt the unrelated Bank record's chunk payload while keeping its manifest intact.
-        // If listCandidates(matchingHosts:) tried to decrypt unrelated records, it would throw.
+        let githubSnapRecord = VaultAutoFillRecordSnapshot(
+            objectIdBase64URL: Base64URL.encode(githubObject),
+            revision: 1,
+            manifestBase64URL: Base64URL.encode(githubEncrypted.manifest),
+            chunksBase64URL: githubEncrypted.chunks.map(Base64URL.encode),
+            hashesBase64URL: githubEncrypted.hashes.map(Base64URL.encode)
+        )
+        let bankSnapRecord = VaultAutoFillRecordSnapshot(
+            objectIdBase64URL: Base64URL.encode(bankObject),
+            revision: 1,
+            manifestBase64URL: Base64URL.encode(bankEncrypted.manifest),
+            chunksBase64URL: bankEncrypted.chunks.map(Base64URL.encode),
+            hashesBase64URL: bankEncrypted.hashes.map(Base64URL.encode)
+        )
+
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("vault-prefilter-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: url) }
         let store = VaultAutoFillSnapshotStore(fileURL: url)
+
+        // 1. Unindexed snapshot with partial manifest still finds secondary.example via body fallback.
+        let unindexedSnapshot = VaultAutoFillSnapshot(context: context, records: [githubSnapRecord, bankSnapRecord])
+        try store.save(unindexedSnapshot)
+        let secondaryUnindexed = try store.listCandidates(rootKey: key, matchingHosts: ["secondary.example"])
+        #expect(secondaryUnindexed.map(\.username) == ["octocat-secondary"])
+
+        // 2. Indexed snapshot keeps plaintext domains off disk, finds secondary.example despite partial manifest,
+        //    and skips decrypting unrelated Bank chunks.
+        let indexedSnapshot = try unindexedSnapshot.withEncryptedDomainIndex(rootKey: key)
+        let corruptedBankRecord = VaultAutoFillRecordSnapshot(
+            objectIdBase64URL: bankSnapRecord.objectIdBase64URL,
+            revision: bankSnapRecord.revision,
+            manifestBase64URL: bankSnapRecord.manifestBase64URL,
+            chunksBase64URL: [Base64URL.encode(Data([0xFF, 0xFE, 0xFD]))],
+            hashesBase64URL: bankSnapRecord.hashesBase64URL
+        )
         try store.save(
             VaultAutoFillSnapshot(
                 context: context,
-                records: [
-                    VaultAutoFillRecordSnapshot(
-                        objectIdBase64URL: Base64URL.encode(githubObject),
-                        revision: 1,
-                        manifestBase64URL: Base64URL.encode(githubEncrypted.manifest),
-                        chunksBase64URL: githubEncrypted.chunks.map(Base64URL.encode),
-                        hashesBase64URL: githubEncrypted.hashes.map(Base64URL.encode)
-                    ),
-                    VaultAutoFillRecordSnapshot(
-                        objectIdBase64URL: Base64URL.encode(bankObject),
-                        revision: 1,
-                        manifestBase64URL: Base64URL.encode(bankEncrypted.manifest),
-                        chunksBase64URL: [Base64URL.encode(Data([0xFF, 0xFE, 0xFD]))],
-                        hashesBase64URL: bankEncrypted.hashes.map(Base64URL.encode)
-                    ),
-                ]
+                updatedAtEpochSeconds: indexedSnapshot.updatedAtEpochSeconds,
+                records: [githubSnapRecord, corruptedBankRecord],
+                encryptedDomainIndexBase64URL: indexedSnapshot.encryptedDomainIndexBase64URL
             )
         )
 
-        let matched = try store.listCandidates(rootKey: key, matchingHosts: ["api.github.com"])
-        #expect(matched.count == 1)
-        #expect(matched[0].title == "GitHub")
-        #expect(matched[0].username == "octocat")
+        let diskText = try String(contentsOf: url, encoding: .utf8)
+        #expect(!diskText.contains("github.com"))
+        #expect(!diskText.contains("secondary.example"))
+        #expect(!diskText.contains("bank.example.org"))
+
+        let matchedGithub = try store.listCandidates(rootKey: key, matchingHosts: ["api.github.com"])
+        #expect(matchedGithub.map(\.username) == ["octocat"])
+
+        let matchedSecondary = try store.listCandidates(rootKey: key, matchingHosts: ["secondary.example"])
+        #expect(matchedSecondary.map(\.username) == ["octocat-secondary"])
 
         #expect(try store.listCandidates(rootKey: key, matchingHosts: ["unrelated.example.net"]).isEmpty)
         #expect(throws: (any Error).self) {

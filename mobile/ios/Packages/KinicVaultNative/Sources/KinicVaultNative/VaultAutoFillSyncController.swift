@@ -120,8 +120,9 @@ public struct VaultAutoFillSyncPayload: Sendable {
         for record in payload.snapshot.records {
             _ = try VaultDocumentV3.readManifest(rootKey: payload.rootKey, context: context, object: Base64URL.decode(record.objectIdBase64URL), revision: record.revision, manifestBytes: Base64URL.decode(record.manifestBase64URL))
         }
+        let indexedSnapshot = try payload.snapshot.withEncryptedDomainIndex(rootKey: payload.rootKey)
         try keys.save(payload.rootKey, context: context)
-        try snapshotStore.save(payload.snapshot)
+        try snapshotStore.save(indexedSnapshot)
         let candidates = try snapshotStore.listCandidates(rootKey: payload.rootKey)
         try await publish(candidates, ticket: ticket)
     }
