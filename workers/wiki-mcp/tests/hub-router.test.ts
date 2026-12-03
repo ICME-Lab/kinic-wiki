@@ -17,6 +17,12 @@ import type { DatabaseSummary, QueryContext } from "../src/vfs.js";
 
 const CJK_RE = /^(?:\p{Script=Han}{2,}|\p{Script=Katakana}[\p{Script=Katakana}\u30FC]+|\p{Script=Hiragana}{2,}|\p{Script=Hangul}{2,})$/u;
 
+function referenceIdfWeight(docFreq: number, totalDocs: number): number {
+  if (totalDocs < 3 || docFreq <= 1) return 1;
+  const clampedDf = Math.min(docFreq, totalDocs);
+  return 0.2 + 0.8 * Math.sqrt(Math.max(0, 1 - (clampedDf - 1) / (totalDocs - 1)));
+}
+
 function naiveReferenceSelect(databases: DatabaseSummary[], question: string, preferredIds: string[] = [], max = 5) {
   const qTokens = tokenizeMultilingual(question);
   if (!qTokens.length) return [];
@@ -46,7 +52,7 @@ function naiveReferenceSelect(databases: DatabaseSummary[], question: string, pr
     });
     const df = perDb.filter((w) => w > 0).length;
     if (df === 0) continue;
-    const idf = catalogIdfWeight(df, active.length);
+    const idf = referenceIdfWeight(df, active.length);
     for (let i = 0; i < active.length; i++) scores[i] = scores[i]! + perDb[i]! * idf;
   }
   return active
@@ -536,10 +542,37 @@ describe("hub-router", () => {
       }
     ];
 
+    // Direct IDF boundary checks
+    expect(catalogIdfWeight(1, 100)).toBe(1);
+    expect(catalogIdfWeight(2, 2)).toBe(1);
+    expect(catalogIdfWeight(100, 100)).toBeCloseTo(0.2, 6);
+    expect(catalogIdfWeight(120, 100)).toBeCloseTo(0.2, 6);
+
     // Universal boilerplate term ("日本" in 4/4 DBs) alone is damped below MIN_RELEVANCE_SCORE (3.5)
     expect(selectHubCandidates(dbs, "日本")).toEqual([]);
 
-    // Colloquial query with canonical search_terms routes to db_labor, puts search_terms first in entities, and recovers on fallback
+    // Specific shared domain matches stay above MIN_RELEVANCE_SCORE when search_terms is omitted:
+    // (a) 2 of 3 DBs sharing a name token
+    const threeDbs: DatabaseSummary[] = [
+      { databaseId: "db_a", name: "Cloudflare Workers", description: "", llmSummary: "", tagsJson: "[]", status: "active" },
+      { databaseId: "db_b", name: "Cloudflare Pages", description: "", llmSummary: "", tagsJson: "[]", status: "active" },
+      { databaseId: "db_c", name: "Postgres Guide", description: "", llmSummary: "", tagsJson: "[]", status: "active" }
+    ];
+    expect(selectHubCandidates(threeDbs, "Cloudflare").map((c) => c.database.databaseId)).toEqual(["db_a", "db_b"]);
+
+    // (b) 20 of 1,000 DBs sharing a specific single tag
+    const largeCatalog: DatabaseSummary[] = Array.from({ length: 1_000 }, (_, i) => ({
+      databaseId: `db_${String(i).padStart(4, "0")}`,
+      name: `Dataset ${i}`,
+      description: "",
+      llmSummary: "",
+      tagsJson: i < 20 ? '["kubernetes"]' : '["other"]',
+      status: "active"
+    }));
+    expect(selectHubCandidates(largeCatalog, "kubernetes")).toHaveLength(5);
+
+    // Colloquial query with canonical search_terms routes to db_labor, puts search_terms first in entities,
+    // and succeeds ONLY when the retry sends both canonical terms verbatim.
     const calls: Array<{ db: string; task: string; entities: string[] }> = [];
     const res = await routeAndQueryHub(
       {},
@@ -552,16 +585,49 @@ describe("hub-router", () => {
         listDatabases: async () => dbs,
         queryContext: async (_env, input) => {
           calls.push({ db: input.databaseId, task: input.task, entities: input.entities });
-          return calls.length === 1
-            ? mockContext(input.task, "/Knowledge/index.md", "# index", false)
-            : mockContext(input.task, "/Knowledge/jp/customer-harassment/rules.md", "2026年カスハラ対策義務化", true);
+          return input.task === "カスタマーハラスメント 労働施策総合推進法" &&
+            input.entities.join("|") === "カスタマーハラスメント|労働施策総合推進法"
+            ? mockContext(input.task, "/Knowledge/jp/customer-harassment/rules.md", "2026年カスハラ対策義務化", true)
+            : mockContext(input.task, "/Knowledge/index.md", "# index", false);
         }
       }
     );
     expect(res.matched).toBe(true);
     expect(res.selected_databases[0]?.database_id).toBe("db_labor");
+    expect(calls).toHaveLength(2);
     expect(calls[0]?.entities.slice(0, 2)).toEqual(["カスタマーハラスメント", "労働施策総合推進法"]);
-    expect(calls[1]?.task).toContain("カスタマーハラスメント");
+    expect(calls[1]).toEqual({
+      db: "db_labor",
+      task: "カスタマーハラスメント 労働施策総合推進法",
+      entities: ["カスタマーハラスメント", "労働施策総合推進法"]
+    });
+
+    // Equivalent whitespace/NFKC and duplicate search_terms do not consume both fallback slots
+    clearHubCatalogCache();
+    const dedupeDb: DatabaseSummary = {
+      databaseId: "db_dedupe",
+      name: "alpha beta guide",
+      description: "alpha beta gamma reference",
+      llmSummary: "",
+      tagsJson: JSON.stringify(["alpha", "beta", "gamma"]),
+      status: "active"
+    };
+    const dedupeCalls: string[] = [];
+    await routeAndQueryHub(
+      {},
+      {
+        question: "alpha beta 教えて",
+        search_terms: ["alpha  beta", "ALPHA beta", "gamma"]
+      },
+      {
+        listDatabases: async () => [dedupeDb],
+        queryContext: async (_env, input) => {
+          dedupeCalls.push(input.task);
+          return mockContext(input.task, "/Knowledge/index.md", "# index", false);
+        }
+      }
+    );
+    expect(dedupeCalls).toEqual(["alpha beta 教えて", "alpha beta gamma", "alpha beta"]);
   });
 
   it("hides /hub/mcp under private_required and exposes hubMode instructions + ask_hub (with search_terms) only in hubMode", async () => {

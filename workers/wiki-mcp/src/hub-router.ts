@@ -202,7 +202,28 @@ export function clipText(text: string, maxChars: number): string {
 export function catalogIdfWeight(docFreq: number, totalDocs: number): number {
   if (totalDocs < 3 || docFreq <= 1) return 1;
   const clampedDf = Math.min(docFreq, totalDocs);
-  return 0.2 + 0.8 * (Math.log(totalDocs / clampedDf) / Math.log(totalDocs));
+  const ratio = (clampedDf - 1) / (totalDocs - 1);
+  return 0.2 + 0.8 * Math.sqrt(Math.max(0, 1 - ratio));
+}
+
+function normalizePhrase(text: string): string {
+  return text.normalize("NFKC").trim().replace(/\s+/gu, " ");
+}
+
+function dedupeNormalizedTerms(terms: string[] | undefined, limit: number): string[] {
+  if (!terms?.length) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of terms) {
+    const clean = normalizePhrase(raw);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= limit) break;
+  }
+  return out;
 }
 
 function mergeQueryTokens(question: string, searchTerms?: string[]): string[] {
@@ -386,10 +407,6 @@ function extractFallbackKeywords(database: DatabaseSummary, tags: string[], quer
   return distinct;
 }
 
-function normalizeAttemptKey(text: string): string {
-  return text.normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").trim();
-}
-
 function buildFallbackAttempts(
   question: string,
   database: DatabaseSummary,
@@ -399,12 +416,12 @@ function buildFallbackAttempts(
   searchTerms: string[]
 ): Array<{ task: string; entities: string[] }> {
   const attempts: Array<{ task: string; entities: string[] }> = [];
-  const seen = new Set<string>([normalizeAttemptKey(question)]);
+  const seen = new Set<string>([normalizePhrase(question).toLowerCase()]);
   const add = (words: string[]) => {
-    const clean = words.filter(Boolean);
+    const clean = dedupeNormalizedTerms(words, 8);
     if (!clean.length) return;
     const task = clean.join(" ");
-    const key = normalizeAttemptKey(task);
+    const key = normalizePhrase(task).toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
     attempts.push({ task, entities: clean });
@@ -412,7 +429,7 @@ function buildFallbackAttempts(
 
   const matched = extractFallbackKeywords(database, tags, tokens);
   const matchedSet = new Set(matched);
-  const cleanSearchTerms = searchTerms.map((t) => t.trim()).filter(Boolean).slice(0, 2);
+  const cleanSearchTerms = dedupeNormalizedTerms(searchTerms, 2);
   if (asciiTokens.length >= 2 && asciiTokens.every((t) => matchedSet.has(t))) add(asciiTokens);
   if (cleanSearchTerms.length > 0) add(cleanSearchTerms);
   if (matched.length >= 2) add(matched.slice(0, 2));
@@ -437,7 +454,7 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
     return { matched: false, reason: "no_visible_databases", question, selected_databases: [], results: [] };
   }
 
-  const searchTerms = (input.search_terms ?? []).map((t) => t.trim()).filter(Boolean).slice(0, 12);
+  const searchTerms = dedupeNormalizedTerms(input.search_terms, 12);
   const maxDatabases = clamp(input.max_databases, 2, 1, 3);
   const candidates = selectHubCandidatesFromIndex(index, question, {
     preferredDatabaseIds: input.preferred_database_ids,
