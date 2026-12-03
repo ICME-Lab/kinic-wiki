@@ -550,6 +550,47 @@ struct KinicVaultCoreTests {
         #expect(VaultCredentialCodec.normalizeDomain("https://..example.com") == nil)
     }
 
+    @Test("Matches shared Swift/TypeScript domain normalization and matching vectors")
+    func matchesSharedDomainVectors() throws {
+        struct SharedDomainVectors: Decodable {
+            struct NormalizeCase: Decodable {
+                let input: String
+                let expected: String?
+            }
+            struct MatchCase: Decodable {
+                let domains: [String]
+                let queryHost: String
+                let expected: Bool
+            }
+            let normalizeDomain: [NormalizeCase]
+            let matchesDomain: [MatchCase]
+        }
+
+        // File sits at mobile/ios/Packages/KinicVaultCore/Tests/KinicVaultCoreTests/KinicVaultCoreTests.swift
+        var repoRoot = URL(fileURLWithPath: #filePath)
+        for _ in 0..<7 {
+            repoRoot.deleteLastPathComponent()
+        }
+        let vectorsURL = repoRoot.appendingPathComponent("shared/vault-domain-vectors.json")
+        let data = try Data(contentsOf: vectorsURL)
+        let vectors = try JSONDecoder().decode(SharedDomainVectors.self, from: data)
+
+        for tc in vectors.normalizeDomain {
+            #expect(
+                VaultCredentialCodec.normalizeDomain(tc.input) == tc.expected,
+                "normalizeDomain(\(tc.input))"
+            )
+        }
+        for tc in vectors.matchesDomain {
+            #expect(
+                VaultCredentialCodec.matchesDomain(domains: tc.domains, queryHost: tc.queryHost) == tc.expected,
+                "matchesDomain(\(tc.domains), \(tc.queryHost))"
+            )
+            let index = VaultDomainIndex(items: [tc.domains], domains: { $0 })
+            #expect(!index.match(queryHost: tc.queryHost).isEmpty == tc.expected)
+        }
+    }
+
     @Test("listCandidates prefilters with verified encrypted index and never drops incomplete manifests")
     func listCandidatesSkipsUnrelatedChunkDecryption() throws {
         let context = try makeTestContext()

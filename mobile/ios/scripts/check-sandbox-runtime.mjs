@@ -40,7 +40,16 @@ const testFlight = spawnSync(
   { cwd: repoRoot, encoding: "utf8", env: testFlightEnv }
 );
 assert.match(testFlight.stdout, /distribution=internal-only/);
+assert.match(testFlight.stdout, /signing_style=automatic/);
 assert.match(testFlight.stdout, new RegExp(`marketing_version=${projectMarketingVersion}`));
+
+const manualSigning = spawnSync(
+  "bash",
+  [testFlightScript, "--manual-signing", "--print-runtime-config"],
+  { cwd: repoRoot, encoding: "utf8", env: testFlightEnv }
+);
+assert.equal(manualSigning.status, 0, manualSigning.stderr);
+assert.match(manualSigning.stdout, /signing_style=manual/);
 
 const external = spawnSync(
   "bash",

@@ -24,6 +24,18 @@ caller_scheme_set="${KINIC_IOS_SCHEME+x}"
 caller_scheme="${KINIC_IOS_SCHEME-}"
 caller_configuration_set="${KINIC_IOS_CONFIGURATION+x}"
 caller_configuration="${KINIC_IOS_CONFIGURATION-}"
+caller_signing_style_set="${KINIC_IOS_SIGNING_STYLE+x}"
+caller_signing_style="${KINIC_IOS_SIGNING_STYLE-}"
+caller_signing_identity_set="${KINIC_IOS_SIGNING_IDENTITY+x}"
+caller_signing_identity="${KINIC_IOS_SIGNING_IDENTITY-}"
+caller_profile_app_set="${KINIC_IOS_PROFILE_APP+x}"
+caller_profile_app="${KINIC_IOS_PROFILE_APP-}"
+caller_profile_share_set="${KINIC_IOS_PROFILE_SHARE+x}"
+caller_profile_share="${KINIC_IOS_PROFILE_SHARE-}"
+caller_profile_widget_set="${KINIC_IOS_PROFILE_WIDGET+x}"
+caller_profile_widget="${KINIC_IOS_PROFILE_WIDGET-}"
+caller_profile_autofill_set="${KINIC_IOS_PROFILE_AUTOFILL+x}"
+caller_profile_autofill="${KINIC_IOS_PROFILE_AUTOFILL-}"
 
 env_files=("$repo_root/mobile/ios/.env.local" "$repo_root/mobile/ios/.env.testflight.local")
 if [[ -n "${KINIC_IOS_ENV_FILE:-}" ]]; then
@@ -46,6 +58,12 @@ done
 [[ -z "$caller_export_path_set" ]] || KINIC_IOS_EXPORT_PATH="$caller_export_path"
 [[ -z "$caller_scheme_set" ]] || KINIC_IOS_SCHEME="$caller_scheme"
 [[ -z "$caller_configuration_set" ]] || KINIC_IOS_CONFIGURATION="$caller_configuration"
+[[ -z "$caller_signing_style_set" ]] || KINIC_IOS_SIGNING_STYLE="$caller_signing_style"
+[[ -z "$caller_signing_identity_set" ]] || KINIC_IOS_SIGNING_IDENTITY="$caller_signing_identity"
+[[ -z "$caller_profile_app_set" ]] || KINIC_IOS_PROFILE_APP="$caller_profile_app"
+[[ -z "$caller_profile_share_set" ]] || KINIC_IOS_PROFILE_SHARE="$caller_profile_share"
+[[ -z "$caller_profile_widget_set" ]] || KINIC_IOS_PROFILE_WIDGET="$caller_profile_widget"
+[[ -z "$caller_profile_autofill_set" ]] || KINIC_IOS_PROFILE_AUTOFILL="$caller_profile_autofill"
 
 project="$repo_root/mobile/ios/Kinic.xcodeproj"
 project_spec="$repo_root/mobile/ios/project.yml"
@@ -59,6 +77,12 @@ marketing_version="${KINIC_IOS_MARKETING_VERSION:-}"
 archive_path_override="${KINIC_IOS_ARCHIVE_PATH:-}"
 export_path_override="${KINIC_IOS_EXPORT_PATH:-}"
 asc_profile="${ASC_PROFILE:-}"
+signing_style="${KINIC_IOS_SIGNING_STYLE:-automatic}"
+signing_identity="${KINIC_IOS_SIGNING_IDENTITY:-iPhone Distribution}"
+profile_app="${KINIC_IOS_PROFILE_APP:-KinicWiki App Store 20261130}"
+profile_share="${KINIC_IOS_PROFILE_SHARE:-KinicWiki Share App Store 20260930}"
+profile_widget="${KINIC_IOS_PROFILE_WIDGET:-KinicWiki Widget App Store 20260930}"
+profile_autofill="${KINIC_IOS_PROFILE_AUTOFILL:-KinicWiki Vault AutoFill App Store 20261130}"
 mode="upload"
 distribution="external"
 sandbox_mode=0
@@ -105,6 +129,7 @@ Options:
     --external                  Upload a build that can be assigned to external TestFlight groups. This is the default.
     --internal-only             Upload an internal-only TestFlight build.
     --sandbox                   Use staging services and force an internal-only build.
+    --manual-signing            Sign archive and export with local App Store provisioning profiles instead of Xcode automatic signing.
     --print-runtime-config      Print the selected runtime settings without building.
 EOF
 }
@@ -127,6 +152,10 @@ while [[ $# -gt 0 ]]; do
     --sandbox)
       sandbox_mode=1
       distribution="internal-only"
+      shift
+      ;;
+    --manual-signing)
+      signing_style="manual"
       shift
       ;;
     --print-runtime-config)
@@ -174,8 +203,13 @@ if [[ "$sandbox_mode" == "1" ]]; then
   )
 fi
 
+if [[ "$signing_style" != "automatic" && "$signing_style" != "manual" ]]; then
+  fail "KINIC_IOS_SIGNING_STYLE must be 'automatic' or 'manual' (got: $signing_style)"
+fi
+
 if [[ "$print_runtime_config" == "1" ]]; then
   printf 'distribution=%s\n' "$distribution"
+  printf 'signing_style=%s\n' "$signing_style"
   printf 'marketing_version=%s\n' "$marketing_version"
   printf 'build_number=%s\n' "${build_number:-auto}"
   printf '%s\n' "${runtime_build_settings[@]}"
@@ -247,7 +281,48 @@ fi
 "$repo_root/mobile/ios/scripts/ensure-xcodegen-project.sh"
 
 export_options="$(mktemp "${TMPDIR:-/tmp}/kinic-testflight-export.XXXXXX.plist")"
-trap 'rm -f "$export_options"' EXIT
+xcodeproj_patched=0
+cleanup() {
+  rm -f "$export_options"
+  if [[ "$xcodeproj_patched" == "1" ]]; then
+    "$repo_root/mobile/ios/scripts/ensure-xcodegen-project.sh" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+
+if [[ "$signing_style" == "manual" ]]; then
+  python3 - "$project/project.pbxproj" "$signing_identity" "$profile_app" "$profile_share" "$profile_widget" "$profile_autofill" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+pbx_path, signing_identity, p_app, p_share, p_widget, p_autofill = sys.argv[1:7]
+pbx = Path(pbx_path)
+text = pbx.read_text()
+
+profiles = {
+    "$(KINIC_APP_BUNDLE_ID)": p_app,
+    "$(KINIC_SHARE_EXTENSION_BUNDLE_ID)": p_share,
+    "$(KINIC_WIDGET_BUNDLE_ID)": p_widget,
+    "$(KINIC_AUTOFILL_EXTENSION_BUNDLE_ID)": p_autofill,
+}
+
+def patch_block(m):
+    block = m.group(0)
+    for bundle_var, profile in profiles.items():
+        if f'PRODUCT_BUNDLE_IDENTIFIER = "{bundle_var}";' in block or f'PRODUCT_BUNDLE_IDENTIFIER = {bundle_var};' in block:
+            block = block.replace(
+                'PRODUCT_BUNDLE_IDENTIFIER =',
+                f'CODE_SIGN_IDENTITY = "{signing_identity}";\n\t\t\t\tCODE_SIGN_STYLE = Manual;\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{profile}";\n\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER =',
+                1,
+            )
+            break
+    return block
+
+pbx.write_text(re.sub(r'buildSettings = \{[^}]*\};', patch_block, text))
+PY
+  xcodeproj_patched=1
+fi
 
 mkdir -p "$(dirname "$archive_path")" "$export_path"
 
@@ -263,10 +338,28 @@ cat >"$export_options" <<EOF
   <key>method</key>
   <string>app-store-connect</string>
   <key>signingStyle</key>
-  <string>automatic</string>
+  <string>$signing_style</string>
   <key>teamID</key>
   <string>$team_id</string>
 EOF
+
+if [[ "$signing_style" == "manual" ]]; then
+  cat >>"$export_options" <<EOF
+  <key>signingCertificate</key>
+  <string>$signing_identity</string>
+  <key>provisioningProfiles</key>
+  <dict>
+    <key>xyz.kinic.ios.KinicWiki</key>
+    <string>$profile_app</string>
+    <key>xyz.kinic.ios.KinicWiki.ShareExtension</key>
+    <string>$profile_share</string>
+    <key>xyz.kinic.ios.KinicWiki.WorkItemsWidget</key>
+    <string>$profile_widget</string>
+    <key>xyz.kinic.ios.KinicWiki.VaultAutoFill</key>
+    <string>$profile_autofill</string>
+  </dict>
+EOF
+fi
 
 if [[ "$distribution" == "internal-only" ]]; then
   cat >>"$export_options" <<EOF
@@ -282,7 +375,14 @@ cat >>"$export_options" <<EOF
 </plist>
 EOF
 
-printf 'Archiving %s %s (%s) for App Store Connect (%s)...\n' "$bundle_id" "$marketing_version" "$build_number" "$distribution"
+archive_signing_flags=()
+export_signing_flags=()
+if [[ "$signing_style" == "automatic" ]]; then
+  archive_signing_flags+=(-allowProvisioningUpdates)
+  export_signing_flags+=(-allowProvisioningUpdates)
+fi
+
+printf 'Archiving %s %s (%s) for App Store Connect (%s, %s signing)...\n' "$bundle_id" "$marketing_version" "$build_number" "$distribution" "$signing_style"
 xcodebuild archive \
   -quiet \
   -project "$project" \
@@ -290,10 +390,15 @@ xcodebuild archive \
   -configuration "$configuration" \
   -destination "generic/platform=iOS" \
   -archivePath "$archive_path" \
-  -allowProvisioningUpdates \
+  "${archive_signing_flags[@]}" \
   CURRENT_PROJECT_VERSION="$build_number" \
   MARKETING_VERSION="$marketing_version" \
   "${runtime_build_settings[@]}"
+
+if [[ "$xcodeproj_patched" == "1" ]]; then
+  "$repo_root/mobile/ios/scripts/ensure-xcodegen-project.sh"
+  xcodeproj_patched=0
+fi
 
 archive_bundle_id="$(plutil -extract ApplicationProperties.CFBundleIdentifier raw -o - "$archive_path/Info.plist")"
 archive_version="$(plutil -extract ApplicationProperties.CFBundleShortVersionString raw -o - "$archive_path/Info.plist")"
@@ -317,7 +422,7 @@ xcodebuild -exportArchive \
   -archivePath "$archive_path" \
   -exportPath "$export_path" \
   -exportOptionsPlist "$export_options" \
-  -allowProvisioningUpdates
+  "${export_signing_flags[@]}"
 
 ipa_path="$export_path/KinicWiki.ipa"
 [[ -f "$ipa_path" ]] || fail "Exported IPA not found: $ipa_path"

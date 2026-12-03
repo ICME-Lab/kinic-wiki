@@ -9,6 +9,7 @@ final class VaultUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    @MainActor
     private func launchVault(screen: String = "list", darkMode: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["KINIC_SCREENSHOT_MODE"] = "vault"
