@@ -107,18 +107,18 @@ pub(crate) fn build_search_query_plan(query_text: &str) -> Option<SearchQueryPla
         let segments = if contains_cjk(term) {
             segment_cjk_query_token(term)
         } else {
-            vec![term.clone()]
+            vec![term.as_str()]
         };
         for seg in segments {
             let lowered_seg = seg.to_lowercase();
             if seen_content.insert(lowered_seg) {
-                content_terms.push(seg.clone());
+                content_terms.push(seg.to_string());
             }
             if seg.contains('\0') || seg.chars().count() < 3 || fts_terms.len() >= MAX_FTS_TERMS {
                 continue;
             }
             let trimmed: String = seg.chars().take(FTS_TERM_MAX_CHARS).collect();
-            if seen_fts.insert(trimmed.clone()) {
+            if seen_fts.insert(trimmed.to_lowercase()) {
                 fts_terms.push(trimmed);
             }
         }
@@ -191,88 +191,63 @@ fn char_script_class(ch: char) -> ScriptClass {
     }
 }
 
-// Splits a CJK or mixed-script token along Unicode script boundaries so
-// unspaced natural-language queries (e.g. "HonoでJSONを整形したい" or
-// "フリーランスが請求書未払いの時どうする？") produce searchable FTS/content
-// subterms instead of a single unmatchable phrase.
-fn segment_cjk_query_token(token: &str) -> Vec<String> {
-    let mut runs: Vec<(ScriptClass, String)> = Vec::new();
-    let mut current_class: Option<ScriptClass> = None;
-    let mut current = String::new();
-    for ch in token.chars() {
+// Zero-copy Unicode script-boundary segmentation for CJK/mixed-script tokens.
+fn segment_cjk_query_token(token: &str) -> Vec<&str> {
+    fn push_cleaned<'a>(out: &mut Vec<(ScriptClass, &'a str)>, class: ScriptClass, slice: &'a str) {
+        let trimmed = match class {
+            ScriptClass::Katakana => slice.trim_start_matches(['\u{30FC}', '\u{FF70}']),
+            ScriptClass::AsciiWord => slice.trim_matches(['.', '_', '-']),
+            _ => slice,
+        };
+        if !trimmed.is_empty() {
+            out.push((class, trimmed));
+        }
+    }
+
+    let mut cleaned: Vec<(ScriptClass, &str)> = Vec::new();
+    let mut run_class: Option<ScriptClass> = None;
+    let mut run_start = 0usize;
+
+    for (idx, ch) in token.char_indices() {
         let class = char_script_class(ch);
         if class == ScriptClass::Other {
-            if let Some(prev) = current_class.take()
-                && !current.is_empty()
-            {
-                runs.push((prev, std::mem::take(&mut current)));
+            if let Some(prev) = run_class.take() {
+                push_cleaned(&mut cleaned, prev, &token[run_start..idx]);
             }
             continue;
         }
-        if current_class == Some(class) {
-            current.push(ch);
-        } else {
-            if let Some(prev) = current_class
-                && !current.is_empty()
-            {
-                runs.push((prev, std::mem::take(&mut current)));
+        if run_class != Some(class) {
+            if let Some(prev) = run_class {
+                push_cleaned(&mut cleaned, prev, &token[run_start..idx]);
             }
-            current_class = Some(class);
-            current.push(ch);
+            run_class = Some(class);
+            run_start = idx;
         }
     }
-    if let Some(prev) = current_class
-        && !current.is_empty()
-    {
-        runs.push((prev, current));
+    if let Some(prev) = run_class {
+        push_cleaned(&mut cleaned, prev, &token[run_start..]);
     }
-
-    let cleaned: Vec<(ScriptClass, String)> = runs
-        .into_iter()
-        .filter_map(|(class, text)| {
-            let trimmed = match class {
-                ScriptClass::Katakana => text.trim_start_matches(['\u{30FC}', '\u{FF70}']),
-                ScriptClass::AsciiWord => text.trim_matches(['.', '_', '-']),
-                _ => text.as_str(),
-            };
-            (!trimmed.is_empty()).then(|| (class, trimmed.to_string()))
-        })
-        .collect();
-
     if cleaned.is_empty() {
-        return vec![token.to_string()];
+        return vec![token];
     }
 
-    let has_non_hiragana = cleaned
-        .iter()
-        .any(|(class, _)| *class != ScriptClass::Hiragana);
+    let has_non_hiragana = cleaned.iter().any(|(c, _)| *c != ScriptClass::Hiragana);
     let has_fts_non_hiragana = cleaned
         .iter()
-        .any(|(class, text)| *class != ScriptClass::Hiragana && text.chars().count() >= 3);
+        .any(|(c, s)| *c != ScriptClass::Hiragana && s.chars().count() >= 3);
 
-    let mut out = Vec::new();
-    for (class, text) in cleaned {
-        if class == ScriptClass::Hiragana {
-            // Drop hiragana particles/conjugations when the token already
-            // contains a >=3-char content term; preserve standalone hiragana
-            // queries or >=3-char hiragana roots when other runs are short
-            // (e.g. "ふるさと納税").
-            if has_fts_non_hiragana || (has_non_hiragana && text.chars().count() < 3) {
-                continue;
+    let out: Vec<&str> = cleaned
+        .into_iter()
+        .filter(|(c, s)| match c {
+            ScriptClass::Hiragana => {
+                !(has_fts_non_hiragana || (has_non_hiragana && s.chars().count() < 3))
             }
-        } else if has_fts_non_hiragana && text.chars().count() < 2 {
-            // Drop single-character Han/ASCII glue inside a natural-language
-            // clause that already has >=3-char content terms (e.g. "名", "時").
-            continue;
-        }
-        out.push(text);
-    }
+            _ => !(has_fts_non_hiragana && s.chars().count() < 2),
+        })
+        .map(|(_, s)| s)
+        .collect();
 
-    if out.is_empty() {
-        vec![token.to_string()]
-    } else {
-        out
-    }
+    if out.is_empty() { vec![token] } else { out }
 }
 
 pub(crate) fn load_ranked_fts_candidates(
@@ -476,6 +451,9 @@ fn run_content_substring_query(
     top_k: i64,
     score: f32,
 ) -> Result<Vec<SearchCandidate>, String> {
+    if terms.is_empty() {
+        return Ok(Vec::new());
+    }
     let fts_prefilter = (joiner == " AND ")
         .then(|| build_content_fts_prefilter(terms))
         .flatten();
@@ -588,43 +566,30 @@ pub(crate) fn load_content_substring_candidates(
         "fs_nodes"
     };
     let mut merged: BTreeMap<i64, SearchCandidate> = BTreeMap::new();
-    let mut used_cjk_or_fallback = false;
-    if plan.has_cjk {
-        // Prioritize exact literal matches before segmented recall so
-        // full-width/mixed-script literals (e.g. "ＡＩ導入") are never
-        // displaced by segmented-only matches under the SQL candidate cap.
-        let needs_literal_pass =
-            plan.content_terms.len() != 1 || plan.content_terms[0] != plan.raw_query;
-        if needs_literal_pass {
-            let literal_terms = [plan.raw_query.clone()];
-            for candidate in run_content_substring_query(
-                conn,
-                source,
-                &literal_terms,
-                " AND ",
-                prefix,
-                top_k,
-                CONTENT_LITERAL_SUBSTRING_SCORE,
-            )? {
-                merged.entry(candidate.row_id).or_insert(candidate);
-            }
-        }
-        let capped: &[String] =
-            &plan.content_terms[..plan.content_terms.len().min(MAX_SUBSTRING_TERMS)];
-        for candidate in run_content_substring_query(
-            conn,
-            source,
-            capped,
-            " AND ",
-            prefix,
-            top_k,
-            CONTENT_SUBSTRING_SCORE,
-        )? {
+    let collect = |merged: &mut BTreeMap<i64, SearchCandidate>,
+                   terms: &[String],
+                   joiner: &str,
+                   score: f32|
+     -> Result<(), String> {
+        for candidate in
+            run_content_substring_query(conn, source, terms, joiner, prefix, top_k, score)?
+        {
             merged.entry(candidate.row_id).or_insert(candidate);
         }
-        // When a CJK query has no >=3-char FTS terms at all (e.g. "家賃 退去"
-        // or "家賃の値上げ") and the strict AND scan found nothing, fall back
-        // to OR across >=2-char content terms so recall matches FTS OR.
+        Ok(())
+    };
+    let mut used_cjk_or_fallback = false;
+    if plan.has_cjk {
+        if plan.content_terms.len() != 1 || plan.content_terms[0] != plan.raw_query {
+            collect(
+                &mut merged,
+                std::slice::from_ref(&plan.raw_query),
+                " AND ",
+                CONTENT_LITERAL_SUBSTRING_SCORE,
+            )?;
+        }
+        let capped = &plan.content_terms[..plan.content_terms.len().min(MAX_SUBSTRING_TERMS)];
+        collect(&mut merged, capped, " AND ", CONTENT_SUBSTRING_SCORE)?;
         if merged.is_empty() && plan.exact_fts.is_none() {
             let recall_terms: Vec<String> = plan
                 .content_terms
@@ -634,44 +599,13 @@ pub(crate) fn load_content_substring_candidates(
                 .cloned()
                 .collect();
             if recall_terms.len() > 1 {
-                for candidate in run_content_substring_query(
-                    conn,
-                    source,
-                    &recall_terms,
-                    " OR ",
-                    prefix,
-                    top_k,
-                    CONTENT_SUBSTRING_SCORE,
-                )? {
-                    merged.entry(candidate.row_id).or_insert(candidate);
-                }
-                if !merged.is_empty() {
-                    used_cjk_or_fallback = true;
-                }
+                collect(&mut merged, &recall_terms, " OR ", CONTENT_SUBSTRING_SCORE)?;
+                used_cjk_or_fallback = !merged.is_empty();
             }
         }
     } else {
-        // ASCII-only short-term queries must AND each term individually so an
-        // all-short query (e.g. "AI ML") still matches docs where the terms are
-        // not adjacent (e.g. "AI and ML"), and the longer terms stay required
-        // alongside the short ones.
-        let capped: Vec<String> = plan
-            .path_terms
-            .iter()
-            .take(MAX_SUBSTRING_TERMS)
-            .cloned()
-            .collect();
-        for candidate in run_content_substring_query(
-            conn,
-            source,
-            &capped,
-            " AND ",
-            prefix,
-            top_k,
-            CONTENT_SUBSTRING_SCORE,
-        )? {
-            merged.entry(candidate.row_id).or_insert(candidate);
-        }
+        let capped = &plan.path_terms[..plan.path_terms.len().min(MAX_SUBSTRING_TERMS)];
+        collect(&mut merged, capped, " AND ", CONTENT_SUBSTRING_SCORE)?;
     }
     Ok((merged.into_values().collect(), used_cjk_or_fallback))
 }
@@ -687,6 +621,58 @@ fn non_root_prefix(prefix: Option<&str>) -> Option<&str> {
 // fallback) and strict filtering would drop every candidate, relax non-ASCII
 // and numeric short terms while still requiring explicit ASCII alphabetic
 // short terms (e.g. "AI").
+fn is_caseless_cjk_term(term: &str) -> bool {
+    !term.is_empty()
+        && term.chars().all(|ch| {
+            matches!(
+                char_script_class(ch),
+                ScriptClass::Han
+                    | ScriptClass::Katakana
+                    | ScriptClass::Hiragana
+                    | ScriptClass::Hangul
+            )
+        })
+}
+
+fn contains_ascii_case_insensitive(haystack: &str, needle_lower: &str) -> bool {
+    let h = haystack.as_bytes();
+    let n = needle_lower.as_bytes();
+    if n.is_empty() {
+        return true;
+    }
+    if n.len() > h.len() {
+        return false;
+    }
+    let first = n[0];
+    let limit = h.len() - n.len();
+    for i in 0..=limit {
+        if h[i].to_ascii_lowercase() == first
+            && h[i + 1..i + n.len()]
+                .iter()
+                .zip(&n[1..])
+                .all(|(a, b)| a.to_ascii_lowercase() == *b)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn contains_lowered_term(
+    haystack: &str,
+    term_lower: &str,
+    lowered_cache: &mut Option<String>,
+) -> bool {
+    if is_caseless_cjk_term(term_lower) {
+        return haystack.contains(term_lower);
+    }
+    if haystack.is_ascii() && term_lower.is_ascii() {
+        return contains_ascii_case_insensitive(haystack, term_lower);
+    }
+    let lowered = lowered_cache.get_or_insert_with(|| haystack.to_lowercase());
+    lowered.contains(term_lower)
+}
+
 pub(crate) fn filter_candidates_on_short_terms(
     conn: &Connection,
     candidates: &mut BTreeMap<i64, SearchCandidate>,
@@ -715,18 +701,23 @@ pub(crate) fn filter_candidates_on_short_terms(
     let mut strict = BTreeMap::new();
     let mut relaxed = BTreeMap::new();
     for (row_id, candidate) in taken {
-        let path_lower = candidate.path.to_lowercase();
-        let title_lower = file_search_title(&candidate.path).to_lowercase();
-        let content_lower = contents.get(&row_id).map(|content| content.to_lowercase());
-        let matches_term = |term: &str| {
-            path_lower.contains(term)
-                || title_lower.contains(term)
-                || content_lower
-                    .as_deref()
-                    .map(|content| content.contains(term))
+        let title = file_search_title(&candidate.path);
+        let raw_content = contents.get(&row_id).map(String::as_str);
+        let mut path_lower = None;
+        let mut title_lower = None;
+        let mut content_lower = None;
+        let mut matches_term = |term: &str| {
+            contains_lowered_term(&candidate.path, term, &mut path_lower)
+                || contains_lowered_term(&title, term, &mut title_lower)
+                || raw_content
+                    .map(|content| contains_lowered_term(content, term, &mut content_lower))
                     .unwrap_or(false)
         };
-        if plan.short_terms.iter().all(|term| matches_term(term)) {
+        if plan
+            .short_terms
+            .iter()
+            .all(|term| matches_term(term.as_str()))
+        {
             strict.insert(row_id, candidate);
         } else if can_relax_cjk
             && required_ascii_short
@@ -1585,6 +1576,85 @@ mod tests {
                     prop_assert_eq!(&a.kind, &e.kind);
                     prop_assert_eq!(a.score.to_bits(), e.score.to_bits());
                 }
+            }
+
+            #[test]
+            fn segment_and_query_plan_satisfy_all_invariants(
+                parts in prop::collection::vec(
+                    prop_oneof![
+                        Just("Hono".to_string()),
+                        Just("hono".to_string()),
+                        Just("HONO".to_string()),
+                        Just("Zod".to_string()),
+                        Just("AI".to_string()),
+                        Just("日本語".to_string()),
+                        Just("フリーランス".to_string()),
+                        Just("ーーー".to_string()),
+                        Just("ふるさと納税".to_string()),
+                        Just("유출".to_string()),
+                        Just("の".to_string()),
+                        Just("を".to_string()),
+                        Just("で".to_string()),
+                        Just("ＡＩ導入".to_string()),
+                        Just("ab\0cd".to_string()),
+                        Just("...".to_string()),
+                        Just(" ".to_string()),
+                        Just("？".to_string()),
+                    ],
+                    1..=10,
+                ),
+            ) {
+                let query = parts.concat();
+                if let Some(plan) = build_search_query_plan(&query) {
+                    prop_assert!(!plan.content_terms.is_empty());
+                    prop_assert!(plan.content_terms.iter().all(|t| !t.is_empty()));
+                    prop_assert!(plan.fts_terms.len() <= MAX_FTS_TERMS);
+                    prop_assert_eq!(plan.exact_fts.is_some(), !plan.fts_terms.is_empty());
+                    prop_assert_eq!(plan.recall_fts.is_some(), plan.fts_terms.len() > 1);
+                    let mut seen_lower = std::collections::HashSet::new();
+                    for term in &plan.fts_terms {
+                        prop_assert!(!term.contains('\0'));
+                        let char_len = term.chars().count();
+                        prop_assert!((3..=FTS_TERM_MAX_CHARS).contains(&char_len));
+                        prop_assert!(
+                            seen_lower.insert(term.to_lowercase()),
+                            "duplicate case-insensitive FTS term: {term}"
+                        );
+                    }
+                }
+            }
+
+            #[test]
+            fn zero_copy_lowered_term_search_matches_to_lowercase_reference(
+                haystack_parts in prop::collection::vec(
+                    prop_oneof![
+                        Just("Alpha".to_string()),
+                        Just("BETA".to_string()),
+                        Just("ai".to_string()),
+                        Just("日本語".to_string()),
+                        Just("カタカナ".to_string()),
+                        Just("유출".to_string()),
+                        Just("İ".to_string()),
+                        Just(" ".to_string()),
+                    ],
+                    0..=12,
+                ),
+                needle in prop_oneof![
+                    Just("ai".to_string()),
+                    Just("alpha".to_string()),
+                    Just("beta".to_string()),
+                    Just("日本語".to_string()),
+                    Just("カタカナ".to_string()),
+                    Just("유출".to_string()),
+                    Just("i".to_string()),
+                    Just("missing".to_string()),
+                ],
+            ) {
+                let haystack = haystack_parts.concat();
+                let expected = haystack.to_lowercase().contains(&needle);
+                let mut cache = None;
+                let actual = contains_lowered_term(&haystack, &needle, &mut cache);
+                prop_assert_eq!(actual, expected, "haystack={:?}, needle={:?}", haystack, needle);
             }
         }
     }
