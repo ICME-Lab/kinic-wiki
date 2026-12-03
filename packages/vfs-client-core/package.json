@@ -11,6 +11,7 @@
     "./api-guidance": "./api-guidance.json",
     "./candid-codecs": "./candid-codecs.ts",
     "./markdown-frontmatter": "./markdown-frontmatter.ts",
+    "./pkcs8-secp256k1": "./pkcs8-secp256k1.ts",
     "./search-normalizer": "./search-normalizer.ts",
     "./skill-manifest": "./skill-manifest.ts",
     "./skill-registry-operations": "./skill-registry-operations.ts",

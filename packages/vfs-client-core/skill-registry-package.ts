@@ -263,8 +263,11 @@ function frontmatterField(content: string, key: string): { value: string } | nul
     if (!line.startsWith(" ") && !line.startsWith("\t")) {
       inParent = line.startsWith(`${parent}:`);
     }
-    const match = child && inParent ? line.trim().match(new RegExp(`^${child}:\\s*(.*)$`)) : line.match(new RegExp(`^${key}:\\s*(.*)$`));
-    if (match) return { value: cleanYaml(match[1]) };
+    const target = child && inParent ? line.trim() : line;
+    const prefix = `${child && inParent ? child : key}:`;
+    if (target.startsWith(prefix)) {
+      return { value: cleanYaml(target.slice(prefix.length)) };
+    }
   }
   return null;
 }
@@ -317,7 +320,7 @@ function setNestedFrontmatterField(content: string, parent: string, child: strin
       if (inParent) parentIndex = index;
       continue;
     }
-    if (inParent && line.trim().match(new RegExp(`^${child}:`))) {
+    if (inParent && line.trim().startsWith(`${child}:`)) {
       childIndex = index;
       break;
     }
@@ -344,7 +347,7 @@ function cleanGitHubPath(value: string): string | null {
 
 function cleanYaml(value: string): string {
   const trimmed = value.trim();
-  if (trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
+  if (trimmed.length >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
     try {
       const parsed: unknown = JSON.parse(trimmed);
       if (typeof parsed === "string") return parsed;
@@ -353,7 +356,9 @@ function cleanYaml(value: string): string {
       throw new Error("Invalid quoted YAML scalar.");
     }
   }
-  if (trimmed.startsWith("'") && trimmed.endsWith("'")) return trimmed.slice(1, -1).replace(/''/g, "'");
+  if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
+    return trimmed.slice(1, -1).replace(/''/g, "'");
+  }
   return trimmed;
 }
 
@@ -442,7 +447,12 @@ function stripParenthesizedMarkdownTitle(value: string): string | null {
 }
 
 function isMarkdownTitleSuffix(value: string): boolean {
-  return (value.startsWith("\"") && value.endsWith("\"")) || (value.startsWith("'") && value.endsWith("'")) || (value.startsWith("(") && value.endsWith(")"));
+  return (
+    value.length >= 2 &&
+    ((value.startsWith("\"") && value.endsWith("\"")) ||
+      (value.startsWith("'") && value.endsWith("'")) ||
+      (value.startsWith("(") && value.endsWith(")")))
+  );
 }
 
 function isMarkdownDestinationCandidate(value: string): boolean {

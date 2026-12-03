@@ -9,8 +9,9 @@ export type MarkdownFrontmatter = {
 };
 
 export function splitMarkdownFrontmatter(content: string): MarkdownFrontmatter | null {
-  if (!content.startsWith("---\n")) return null;
-  const rest = content.slice(4);
+  const normalized = content.includes("\r") ? content.replace(/\r\n/g, "\n") : content;
+  if (!normalized.startsWith("---\n")) return null;
+  const rest = normalized.slice(4);
   const match = rest.match(/\n---(?:\n|$)/);
   const end = match?.index ?? -1;
   if (end < 0) return null;
@@ -51,7 +52,7 @@ function flattenFrontmatter(frontmatter: string): FrontmatterField[] {
 
 function cleanValue(value: string): string {
   const trimmed = value.trim();
-  if (trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
+  if (trimmed.length >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
     try {
       const parsed: unknown = JSON.parse(trimmed);
       return typeof parsed === "string" ? parsed : "";
@@ -59,6 +60,8 @@ function cleanValue(value: string): string {
       return "";
     }
   }
-  if (trimmed.startsWith("'") && trimmed.endsWith("'")) return trimmed.slice(1, -1).replace(/''/g, "'");
+  if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
+    return trimmed.slice(1, -1).replace(/''/g, "'");
+  }
   return trimmed;
 }

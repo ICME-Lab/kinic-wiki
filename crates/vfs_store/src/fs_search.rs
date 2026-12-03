@@ -1145,51 +1145,75 @@ fn find_ascii_case_insensitive_anchor(content: &str, needle: &str) -> Option<(us
     if needle.is_empty() || !needle.is_ascii() {
         return None;
     }
-    let needle_chars = needle.chars().collect::<Vec<_>>();
-    for (char_offset, (byte_offset, _)) in content.char_indices().enumerate() {
-        let mut content_chars = content[byte_offset..].chars();
-        let mut matched = true;
-        for needle_char in &needle_chars {
-            match content_chars.next() {
-                Some(content_char) if content_char.eq_ignore_ascii_case(needle_char) => {}
-                _ => {
-                    matched = false;
-                    break;
-                }
-            }
+    let hay = content.as_bytes();
+    let pat = needle.as_bytes();
+    let nlen = pat.len();
+    if nlen > hay.len() {
+        return None;
+    }
+    let first_lo = pat[0].to_ascii_lowercase();
+    let first_hi = pat[0].to_ascii_uppercase();
+    let end = hay.len() - nlen;
+    let mut pos = 0usize;
+    while pos <= end {
+        let b = hay[pos];
+        if (b == first_lo || b == first_hi) && hay[pos..pos + nlen].eq_ignore_ascii_case(pat) {
+            // UTF-8 self-synchronization guarantees an ASCII byte match starts on a char boundary.
+            let char_offset = if content.is_ascii() {
+                pos
+            } else {
+                content[..pos].chars().count()
+            };
+            return Some((char_offset, nlen));
         }
-        if matched {
-            return Some((char_offset, needle_chars.len()));
-        }
+        pos += 1;
     }
     None
 }
 
 fn build_excerpt(content: &str, start_char: usize, matched_len: usize) -> Option<String> {
-    let total_chars = content.chars().count();
-    if total_chars == 0 {
+    if content.is_empty() {
         return None;
     }
     let window_start = start_char.saturating_sub(LIGHT_PREVIEW_CONTEXT_CHARS);
-    let window_end = (start_char + matched_len + LIGHT_PREVIEW_CONTEXT_CHARS).min(total_chars);
+    let max_take = start_char
+        .saturating_add(matched_len)
+        .saturating_add(LIGHT_PREVIEW_CONTEXT_CHARS)
+        .saturating_sub(window_start)
+        .min(LIGHT_PREVIEW_MAX_CHARS);
     let excerpt = content
         .chars()
         .skip(window_start)
-        .take(window_end.saturating_sub(window_start))
-        .take(LIGHT_PREVIEW_MAX_CHARS)
+        .take(max_take)
         .collect::<String>();
     (!excerpt.is_empty()).then_some(excerpt)
 }
 
 fn content_start_excerpt(content: &str) -> Option<String> {
-    let excerpt = content
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(CONTENT_START_PREVIEW_MAX_CHARS)
-        .collect::<String>();
-    (!excerpt.is_empty()).then_some(excerpt)
+    let mut out = String::with_capacity(CONTENT_START_PREVIEW_MAX_CHARS.min(content.len()));
+    let mut count = 0usize;
+    let mut first = true;
+    for word in content.split_whitespace() {
+        if !first {
+            if count >= CONTENT_START_PREVIEW_MAX_CHARS {
+                break;
+            }
+            out.push(' ');
+            count += 1;
+        }
+        first = false;
+        for ch in word.chars() {
+            if count >= CONTENT_START_PREVIEW_MAX_CHARS {
+                return Some(out);
+            }
+            out.push(ch);
+            count += 1;
+        }
+        if count >= CONTENT_START_PREVIEW_MAX_CHARS {
+            break;
+        }
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 fn join_fts_terms(terms: &[String], separator: &str) -> String {
@@ -1656,6 +1680,100 @@ mod tests {
                 let actual = contains_lowered_term(&haystack, &needle, &mut cache);
                 prop_assert_eq!(actual, expected, "haystack={:?}, needle={:?}", haystack, needle);
             }
+
+            #[test]
+            fn fast_ascii_anchor_and_start_excerpt_match_reference(
+                content in "[a-zA-Z0-9 \t\n日本語😀_.-]{0,400}",
+                needle in "[a-zA-Z0-9_.-]{0,16}",
+            ) {
+                let ref_anchor = if needle.is_empty() || !needle.is_ascii() {
+                    None
+                } else {
+                    let nc: Vec<char> = needle.chars().collect();
+                    content.char_indices().enumerate().find_map(|(co, (bo, _))| {
+                        let mut cc = content[bo..].chars();
+                        nc.iter()
+                            .all(|n| cc.next().is_some_and(|c| c.eq_ignore_ascii_case(n)))
+                            .then_some((co, nc.len()))
+                    })
+                };
+                prop_assert_eq!(find_ascii_case_insensitive_anchor(&content, &needle), ref_anchor);
+
+                let ref_start = {
+                    let s = content
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        .chars()
+                        .take(CONTENT_START_PREVIEW_MAX_CHARS)
+                        .collect::<String>();
+                    (!s.is_empty()).then_some(s)
+                };
+                let actual_start = content_start_excerpt(&content);
+                prop_assert_eq!(&actual_start, &ref_start);
+                if let Some(s) = &actual_start {
+                    prop_assert!(s.chars().count() <= CONTENT_START_PREVIEW_MAX_CHARS);
+                }
+            }
+        }
+
+        #[test]
+        fn benchmark_content_start_excerpt_and_ascii_anchor() {
+            let doc = "The quick brown fox jumps over the lazy dog. 日本語テキスト\n".repeat(4_000);
+            let iters = 200;
+
+            let t0 = std::time::Instant::now();
+            for _ in 0..iters {
+                let s = doc
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(CONTENT_START_PREVIEW_MAX_CHARS)
+                    .collect::<String>();
+                std::hint::black_box(s);
+            }
+            let ref_start_ns = t0.elapsed().as_nanos();
+
+            let t1 = std::time::Instant::now();
+            for _ in 0..iters {
+                std::hint::black_box(content_start_excerpt(&doc));
+            }
+            let fast_start_ns = t1.elapsed().as_nanos().max(1);
+            eprintln!(
+                "content_start_excerpt ({iters} iters, {} bytes): ref={:.2}ms fast={:.4}ms speedup={:.1}x",
+                doc.len(),
+                ref_start_ns as f64 / 1e6,
+                fast_start_ns as f64 / 1e6,
+                ref_start_ns as f64 / fast_start_ns as f64
+            );
+
+            let needle = "NONEXISTENT_NEEDLE";
+            let nc: Vec<char> = needle.chars().collect();
+            let t2 = std::time::Instant::now();
+            for _ in 0..iters {
+                let res = doc.char_indices().enumerate().find_map(|(co, (bo, _))| {
+                    let mut cc = doc[bo..].chars();
+                    nc.iter()
+                        .all(|n| cc.next().is_some_and(|c| c.eq_ignore_ascii_case(n)))
+                        .then_some((co, nc.len()))
+                });
+                std::hint::black_box(res);
+            }
+            let ref_anchor_ns = t2.elapsed().as_nanos();
+
+            let t3 = std::time::Instant::now();
+            for _ in 0..iters {
+                std::hint::black_box(find_ascii_case_insensitive_anchor(&doc, needle));
+            }
+            let fast_anchor_ns = t3.elapsed().as_nanos().max(1);
+            eprintln!(
+                "find_ascii_case_insensitive_anchor ({iters} iters, {} bytes): ref={:.2}ms fast={:.2}ms speedup={:.1}x",
+                doc.len(),
+                ref_anchor_ns as f64 / 1e6,
+                fast_anchor_ns as f64 / 1e6,
+                ref_anchor_ns as f64 / fast_anchor_ns as f64
+            );
         }
     }
 }

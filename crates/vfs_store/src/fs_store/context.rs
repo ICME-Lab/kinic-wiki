@@ -97,8 +97,13 @@ impl FsStore {
 
             let evidence = if request.include_evidence {
                 let mut items = Vec::new();
+                let mut evidence_cache = SourceEvidenceCache::default();
                 for context in &nodes {
-                    let evidence = source_evidence_for_path(conn, &context.node.path)?;
+                    let evidence = source_evidence_for_path_cached(
+                        conn,
+                        &context.node.path,
+                        &mut evidence_cache,
+                    )?;
                     let evidence_chars = estimate_source_evidence_chars(&evidence);
                     if !items.is_empty() && used_chars.saturating_add(evidence_chars) > budget_chars
                     {
@@ -107,6 +112,10 @@ impl FsStore {
                     }
                     used_chars = used_chars.saturating_add(evidence_chars);
                     items.push(evidence);
+                    if used_chars > budget_chars {
+                        truncated = true;
+                        break;
+                    }
                 }
                 items
             } else {
@@ -272,18 +281,44 @@ pub(crate) fn load_node_context_for_memory(
     }))
 }
 
+#[derive(Clone)]
+struct CachedSourceMeta {
+    etag: String,
+    updated_at: i64,
+    content_hash: String,
+}
+
+#[derive(Default)]
+struct SourceEvidenceCache {
+    outgoing_links: std::collections::HashMap<String, Option<Vec<LinkEdge>>>,
+    source_meta: std::collections::HashMap<String, Option<CachedSourceMeta>>,
+}
+
 pub(crate) fn source_evidence_for_path(
     conn: &Connection,
     node_path: &str,
 ) -> Result<SourceEvidence, String> {
+    let mut cache = SourceEvidenceCache::default();
+    source_evidence_for_path_cached(conn, node_path, &mut cache)
+}
+
+fn source_evidence_for_path_cached(
+    conn: &Connection,
+    node_path: &str,
+    cache: &mut SourceEvidenceCache,
+) -> Result<SourceEvidence, String> {
     let mut refs = Vec::new();
     let mut seen = BTreeSet::new();
-    collect_source_refs_from_path(conn, node_path, &mut refs, &mut seen)?;
-    if let Some(provenance_path) = provenance_path_for(node_path) {
-        collect_source_refs_from_path(conn, &provenance_path, &mut refs, &mut seen)?;
-    }
-    if let Some(provenance_path) = scope_root_provenance_path_for(node_path) {
-        collect_source_refs_from_path(conn, &provenance_path, &mut refs, &mut seen)?;
+    let mut visited_paths = BTreeSet::new();
+    let candidates = [
+        Some(node_path.to_string()),
+        provenance_path_for(node_path),
+        scope_root_provenance_path_for(node_path),
+    ];
+    for candidate in candidates.into_iter().flatten() {
+        if visited_paths.insert(candidate.clone()) {
+            collect_source_refs_from_path_cached(conn, &candidate, &mut refs, &mut seen, cache)?;
+        }
     }
     Ok(SourceEvidence {
         node_path: node_path.to_string(),
@@ -291,16 +326,30 @@ pub(crate) fn source_evidence_for_path(
     })
 }
 
-pub(crate) fn collect_source_refs_from_path(
+fn collect_source_refs_from_path_cached(
     conn: &Connection,
     path: &str,
     refs: &mut Vec<SourceEvidenceRef>,
     seen: &mut BTreeSet<(String, String, String)>,
+    cache: &mut SourceEvidenceCache,
 ) -> Result<(), String> {
-    let Some(_) = load_node(conn, path)? else {
+    if !cache.outgoing_links.contains_key(path) {
+        let edges = if load_node(conn, path)?.is_some() {
+            Some(load_outgoing_links(
+                conn,
+                path,
+                capped_query_limit(QUERY_RESULT_LIMIT_MAX),
+            )?)
+        } else {
+            None
+        };
+        cache.outgoing_links.insert(path.to_string(), edges);
+    }
+    let Some(edges) = cache.outgoing_links.get(path).and_then(Option::as_ref) else {
         return Ok(());
     };
-    for edge in load_outgoing_links(conn, path, capped_query_limit(QUERY_RESULT_LIMIT_MAX))? {
+    let edges = edges.clone();
+    for edge in edges {
         if !edge.target_path.starts_with("/Sources/") {
             continue;
         }
@@ -310,15 +359,26 @@ pub(crate) fn collect_source_refs_from_path(
             edge.raw_href.clone(),
         );
         if seen.insert(key) {
-            let source_node = load_node(conn, &edge.target_path)?;
+            if !cache.source_meta.contains_key(&edge.target_path) {
+                let meta = load_node(conn, &edge.target_path)?.map(|node| CachedSourceMeta {
+                    etag: node.etag,
+                    updated_at: node.updated_at,
+                    content_hash: sha256_hex(&node.content),
+                });
+                cache.source_meta.insert(edge.target_path.clone(), meta);
+            }
+            let meta = cache
+                .source_meta
+                .get(&edge.target_path)
+                .and_then(Option::as_ref);
             refs.push(SourceEvidenceRef {
                 source_path: edge.target_path,
                 via_path: edge.source_path,
                 raw_href: edge.raw_href,
                 link_text: edge.link_text,
-                source_etag: source_node.as_ref().map(|node| node.etag.clone()),
-                source_updated_at: source_node.as_ref().map(|node| node.updated_at),
-                source_content_hash: source_node.as_ref().map(|node| sha256_hex(&node.content)),
+                source_etag: meta.map(|m| m.etag.clone()),
+                source_updated_at: meta.map(|m| m.updated_at),
+                source_content_hash: meta.map(|m| m.content_hash.clone()),
             });
         }
     }
@@ -327,14 +387,22 @@ pub(crate) fn collect_source_refs_from_path(
 
 pub(crate) fn estimate_search_hit_chars(hit: &SearchNodeHit) -> usize {
     hit.path.chars().count()
-        + hit.snippet.as_deref().map(str::len).unwrap_or_default()
+        + hit
+            .snippet
+            .as_deref()
+            .map(|s| s.chars().count())
+            .unwrap_or_default()
         + hit
             .preview
             .as_ref()
             .and_then(|preview| preview.excerpt.as_deref())
-            .map(str::len)
+            .map(|s| s.chars().count())
             .unwrap_or_default()
-        + hit.match_reasons.iter().map(String::len).sum::<usize>()
+        + hit
+            .match_reasons
+            .iter()
+            .map(|s| s.chars().count())
+            .sum::<usize>()
 }
 
 pub(crate) fn estimate_node_context_chars(context: &NodeContext) -> usize {
@@ -369,4 +437,54 @@ pub(crate) fn estimate_source_evidence_chars(evidence: &SourceEvidence) -> usize
                     + item.link_text.chars().count()
             })
             .sum::<usize>()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn trim_search_hits_respects_char_budget_and_truncation_flag(
+            snippets in prop::collection::vec("[a-z日本語😀]{0,40}", 0..12),
+            used_chars in 0usize..200,
+            budget_chars in 0usize..400,
+        ) {
+            let hits: Vec<SearchNodeHit> = snippets
+                .iter()
+                .enumerate()
+                .map(|(i, s)| SearchNodeHit {
+                    path: format!("/Knowledge/n{i}.md"),
+                    kind: NodeKind::File,
+                    snippet: Some(s.clone()),
+                    preview: None,
+                    score: 1.0,
+                    match_reasons: vec!["content".to_string()],
+                })
+                .collect();
+            let total = hits.len();
+            let (kept, used_search, truncated) =
+                trim_search_hits_to_remaining_budget(hits.clone(), used_chars, budget_chars);
+
+            // Invariant 1: kept hits never exceed budget (unless already empty)
+            let recomputed: usize = kept.iter().map(estimate_search_hit_chars).sum();
+            prop_assert_eq!(used_search, recomputed);
+            if !kept.is_empty() {
+                prop_assert!(used_chars.saturating_add(used_search) <= budget_chars);
+            }
+            // Invariant 2: truncated iff fewer hits were kept than input
+            prop_assert_eq!(truncated, kept.len() < total);
+            // Invariant 3: kept is a prefix of input
+            prop_assert_eq!(&kept[..], &hits[..kept.len()]);
+            // Invariant 4: estimate_search_hit_chars counts Unicode scalars, not UTF-8 bytes
+            for hit in &hits {
+                let s = hit.snippet.as_deref().unwrap_or("");
+                let expected = hit.path.chars().count()
+                    + s.chars().count()
+                    + hit.match_reasons.iter().map(|r| r.chars().count()).sum::<usize>();
+                prop_assert_eq!(estimate_search_hit_chars(hit), expected);
+            }
+        }
+    }
 }

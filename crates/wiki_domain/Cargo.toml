@@ -13,3 +13,6 @@ categories = ["data-structures"]
 name = "wiki_domain"
 
 [dependencies]
+
+[dev-dependencies]
+proptest = "1.11.0"

@@ -59,6 +59,9 @@ pub fn wiki_relative_path(path: &str) -> Result<&str, String> {
 }
 
 pub fn normalize_wiki_remote_path(path: &str) -> Result<String, String> {
+    if path.contains('\0') {
+        return Err(format!("wiki path contains NUL byte: {path}"));
+    }
     let segments = path
         .split('/')
         .filter(|segment| !segment.is_empty())
@@ -68,6 +71,12 @@ pub fn normalize_wiki_remote_path(path: &str) -> Result<String, String> {
             "unsupported remote path outside {WIKI_ROOT_PATH}: {path}"
         ));
     }
+    if segments
+        .iter()
+        .any(|segment| *segment == "." || *segment == "..")
+    {
+        return Err(format!("wiki path contains unsafe segment: {path}"));
+    }
     Ok(format!("/{}", segments.join("/")))
 }
 
@@ -76,6 +85,9 @@ pub fn wiki_child_path(segment: &str) -> String {
 }
 
 pub fn validate_knowledge_source_path(path: &str) -> Result<(), String> {
+    if path.contains('\0') {
+        return Err(format!("source path contains NUL byte: {path}"));
+    }
     let relative = path
         .strip_prefix(&format!("{KNOWLEDGE_SOURCES_PREFIX}/"))
         .ok_or_else(|| format!("source path must stay under {KNOWLEDGE_SOURCES_PREFIX}: {path}"))?;
@@ -263,5 +275,65 @@ mod tests {
         let error = normalize_wiki_remote_path("/Sources/chatgpt/file.md")
             .expect_err("non-wiki path should fail");
         assert!(error.contains(WIKI_ROOT_PATH));
+    }
+
+    #[test]
+    fn normalize_wiki_remote_path_rejects_traversal_and_nul() {
+        for bad in [
+            "/Knowledge/../Sources/secret.md",
+            "/Knowledge/./file.md",
+            "/Knowledge/a/../b.md",
+            "/Knowledge/file\0.md",
+        ] {
+            assert!(
+                normalize_wiki_remote_path(bad).is_err(),
+                "expected rejection for {bad:?}"
+            );
+        }
+    }
+
+    mod pbt {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn normalize_wiki_remote_path_enforces_containment_and_idempotence(
+                raw in "[/a-zA-Z0-9._\0-]{0,80}",
+            ) {
+                if let Ok(norm) = normalize_wiki_remote_path(&raw) {
+                    let wiki_prefix = format!("{WIKI_ROOT_PATH}/");
+                    prop_assert!(norm == WIKI_ROOT_PATH || norm.starts_with(&wiki_prefix));
+                    prop_assert!(!norm.contains('\0'));
+                    prop_assert!(!norm.contains("//"));
+                    prop_assert!(norm.split('/').skip(1).all(|s| !s.is_empty() && s != "." && s != ".."));
+                    // Idempotence
+                    prop_assert_eq!(normalize_wiki_remote_path(&norm), Ok(norm.clone()));
+                    // Compatibility with wiki_relative_path
+                    prop_assert!(wiki_relative_path(&norm).is_ok());
+                }
+            }
+
+            #[test]
+            fn validate_knowledge_source_path_rejects_traversal_and_nul(
+                raw in "[/a-zA-Z0-9._\0-]{0,80}",
+            ) {
+                if validate_knowledge_source_path(&raw).is_ok() {
+                    prop_assert!(raw.starts_with("/Sources/"));
+                    prop_assert!(!raw.contains('\0'));
+                    prop_assert!(raw["/Sources/".len()..]
+                        .split('/')
+                        .all(|s| !s.is_empty() && s != "." && s != ".."));
+                }
+            }
+
+            #[test]
+            fn decode_frontmatter_scalar_roundtrips_single_quoted_strings(
+                s in "[^\\r\\n]{0,60}",
+            ) {
+                let encoded = format!("'{}'", s.replace('\'', "''"));
+                prop_assert_eq!(decode_frontmatter_scalar(&encoded), Ok(Some(s)));
+            }
+        }
     }
 }

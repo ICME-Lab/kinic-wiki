@@ -86,4 +86,70 @@ mod tests {
         );
         assert!(record_once(&db, Scope::Vault, "2vxsx-fae", "vault", 1, 1).is_err());
     }
+
+    mod pbt {
+        use super::*;
+        use proptest::prelude::*;
+        use std::collections::HashMap;
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(128))]
+
+            #[test]
+            fn grants_are_strictly_once_per_scope_principal_and_atomic_with_tx(
+                ops in prop::collection::vec(
+                    (
+                        prop_oneof![Just(true), Just(false)], // is_wiki
+                        prop_oneof![
+                            Just("alice".to_string()),
+                            Just("bob".to_string()),
+                            Just("2vxsx-fae".to_string()),
+                            Just("".to_string()),
+                        ],
+                        prop_oneof![
+                            0u64..1_000_000u64,
+                            Just(u64::MAX),
+                        ],
+                        any::<bool>(), // commit vs rollback
+                    ),
+                    1..25,
+                )
+            ) {
+                let mut db = Connection::open_in_memory().unwrap();
+                for table in ["database_free_cycle_grants", "initial_cycle_grants"] {
+                    db.execute_batch(&format!(
+                        "CREATE TABLE {table}(principal TEXT PRIMARY KEY,database_id TEXT,grant_cycles INTEGER,created_at_ms INTEGER);"
+                    )).unwrap();
+                }
+
+                let mut model: HashMap<(bool, String), u64> = HashMap::new();
+                for (step, (is_wiki, principal, cycles, commit)) in ops.into_iter().enumerate() {
+                    let scope = if is_wiki { Scope::Wiki } else { Scope::Vault };
+                    let tx = db.transaction().unwrap();
+                    let res = record_once(&tx, scope, &principal, "res", cycles, step as i64);
+
+                    if principal.is_empty() || principal == "2vxsx-fae" || i64::try_from(cycles).is_err() {
+                        prop_assert!(res.is_err());
+                        drop(tx);
+                        continue;
+                    }
+                    let inserted = res.unwrap();
+                    let already = model.contains_key(&(is_wiki, principal.clone()));
+                    prop_assert_eq!(inserted, !already);
+                    if commit {
+                        tx.commit().unwrap();
+                        if inserted {
+                            model.insert((is_wiki, principal.clone()), cycles);
+                        }
+                    } else {
+                        drop(tx);
+                    }
+                    prop_assert_eq!(
+                        recorded(&db, scope, &principal).unwrap(),
+                        model.get(&(is_wiki, principal)).copied()
+                    );
+                }
+            }
+        }
+    }
 }

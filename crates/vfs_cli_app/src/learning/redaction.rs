@@ -17,12 +17,14 @@ pub fn redact(value: &mut Value) {
 
 const REDACTED: &str = "[REDACTED]";
 
-fn sensitive_key(key: &str) -> bool {
-    let normalized = key
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .flat_map(char::to_lowercase)
-        .collect::<String>();
+fn normalize_key(key: &str) -> String {
+    key.bytes()
+        .filter(u8::is_ascii_alphanumeric)
+        .map(|b| b.to_ascii_lowercase() as char)
+        .collect()
+}
+
+fn sensitive_key_normalized(normalized: &str) -> bool {
     [
         "token",
         "secret",
@@ -38,12 +40,11 @@ fn sensitive_key(key: &str) -> bool {
     .any(|part| normalized.contains(part))
 }
 
-fn token_metric(key: &str, value: &Value) -> bool {
-    let normalized = key
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .flat_map(char::to_lowercase)
-        .collect::<String>();
+fn sensitive_key(key: &str) -> bool {
+    sensitive_key_normalized(&normalize_key(key))
+}
+
+fn token_metric_normalized(normalized: &str, value: &Value) -> bool {
     value.is_number() && (normalized.ends_with("tokens") || normalized.ends_with("tokencount"))
 }
 
@@ -70,7 +71,10 @@ fn redact_with_secrets(value: &mut Value, secrets: &[String]) {
     match value {
         Value::Object(map) => {
             for (key, value) in map {
-                if sensitive_key(key) && !token_metric(key, value) {
+                let normalized = normalize_key(key);
+                if sensitive_key_normalized(&normalized)
+                    && !token_metric_normalized(&normalized, value)
+                {
                     *value = Value::String(REDACTED.into());
                 } else {
                     redact_with_secrets(value, secrets);
@@ -84,10 +88,14 @@ fn redact_with_secrets(value: &mut Value, secrets: &[String]) {
         }
         Value::String(text) => {
             for secret in secrets {
-                *text = text.replace(secret, REDACTED);
+                if !secret.is_empty() && text.contains(secret.as_str()) {
+                    *text = text.replace(secret, REDACTED);
+                }
             }
             for (regex, replacement) in RULES.iter() {
-                *text = regex.replace_all(text, *replacement).into_owned();
+                if let std::borrow::Cow::Owned(replaced) = regex.replace_all(text, *replacement) {
+                    *text = replaced;
+                }
             }
         }
         _ => {}
@@ -197,5 +205,41 @@ mod tests {
         let first = value.clone();
         redact(&mut value);
         assert_eq!(first, value);
+    }
+
+    mod pbt {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn redaction_is_idempotent_and_never_leaks_registered_secrets(
+                secret in "[a-zA-Z0-9]{12,24}",
+                prefix in "[a-z ]{0,20}",
+                suffix in "[a-z ]{0,20}",
+                tokens in 0u64..100_000,
+                gh_suffix in "[a-zA-Z0-9]{20,28}",
+            ) {
+                let mut value = json!({
+                    "note": format!("{prefix}{secret}{suffix}"),
+                    "nested": {
+                        "api_key": secret.clone(),
+                        "input_tokens": tokens,
+                        "line": format!("token=ghp_{gh_suffix}"),
+                    },
+                });
+                redact_with_secrets(&mut value, std::slice::from_ref(&secret));
+                let rendered = value.to_string();
+                prop_assert!(!rendered.contains(&secret));
+                prop_assert!(!rendered.contains(&gh_suffix));
+                prop_assert_eq!(&value["nested"]["api_key"], REDACTED);
+                prop_assert_eq!(&value["nested"]["input_tokens"], tokens);
+
+                // Idempotence
+                let once = value.clone();
+                redact_with_secrets(&mut value, std::slice::from_ref(&secret));
+                prop_assert_eq!(value, once);
+            }
+        }
     }
 }

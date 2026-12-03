@@ -78,14 +78,14 @@ function readDerNode(bytes: Uint8Array, offset: number): DerNode {
   }
   let length = 0;
   for (let index = 0; index < lengthBytes; index += 1) {
-    length = (length << 8) | bytes[lengthStart + 1 + index];
+    length = length * 256 + bytes[lengthStart + 1 + index];
   }
   return derNode(bytes, tag, lengthStart + 1 + lengthBytes, length);
 }
 
 function derNode(bytes: Uint8Array, tag: number, valueStart: number, length: number): DerNode {
+  if (length < 0 || length > bytes.length - valueStart) throw new Error("DER node length exceeds input");
   const valueEnd = valueStart + length;
-  if (valueEnd > bytes.length) throw new Error("DER node length exceeds input");
   return { tag, valueStart, valueEnd, nextOffset: valueEnd };
 }
 
