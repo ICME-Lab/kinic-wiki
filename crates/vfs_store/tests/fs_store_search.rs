@@ -825,7 +825,7 @@ fn search_nodes_handles_unspaced_natural_language_cjk_and_mixed_queries() {
             .expect("write should succeed");
     }
 
-    // Unspaced colloquial Japanese query hits directly on first search with light preview anchor.
+    // Unspaced colloquial Japanese query hits directly on first search with verified Light preview.
     let jp_hits = store
         .search_nodes(SearchNodesRequest {
             database_id: "default".to_string(),
@@ -836,7 +836,16 @@ fn search_nodes_handles_unspaced_natural_language_cjk_and_mixed_queries() {
         })
         .expect("jp natural search should succeed");
     assert_eq!(jp_hits[0].path, "/Knowledge/tax/side-job.md");
-    assert!(jp_hits[0].preview.is_some());
+    let jp_preview = jp_hits[0].preview.as_ref().expect("preview should exist");
+    assert_eq!(jp_preview.field, SearchPreviewField::Content);
+    assert_eq!(jp_preview.char_offset, 13);
+    assert!(
+        jp_preview
+            .excerpt
+            .as_deref()
+            .expect("excerpt should exist")
+            .contains("確定申告")
+    );
 
     // All-2-char CJK query where terms are non-adjacent in body matches via per-term substring AND/OR.
     let short_cjk_hits = store
@@ -898,6 +907,155 @@ fn search_nodes_handles_unspaced_natural_language_cjk_and_mixed_queries() {
         "query_context should find side-job.md on first call: {:?}",
         ctx.search_hits
     );
+}
+
+#[test]
+fn search_nodes_preserves_literal_cjk_disjoint_or_merge_order_english_precision_and_nul_safety() {
+    let (_dir, store) = new_store();
+    ensure_parent_folders(&store, "/Knowledge/edge/z-exact.md", 1_750);
+    ensure_parent_folders(&store, "/Sources/edge/distractor.md", 1_751);
+    let put = |path: &str, content: &str, ts: i64| {
+        store
+            .write_node(
+                WriteNodeRequest {
+                    database_id: "default".to_string(),
+                    path: path.to_string(),
+                    kind: NodeKind::File,
+                    content: content.to_string(),
+                    metadata_json: "{}".to_string(),
+                    expected_etag: None,
+                },
+                ts,
+            )
+            .expect("write should succeed");
+    };
+
+    // 1. High finding: 4 earlier docs with only "導入" must not crowd out exact "ＡＩ導入" at top_k = 1.
+    for i in 0..4 {
+        put(
+            &format!("/Knowledge/edge/a-distractor-{i}.md"),
+            "導入のみの説明です",
+            1_752 + i as i64,
+        );
+    }
+    put(
+        "/Knowledge/edge/z-exact.md",
+        "社内でのＡＩ導入ガイドライン",
+        1_756,
+    );
+    let literal_hits = store
+        .search_nodes(SearchNodesRequest {
+            database_id: "default".to_string(),
+            query_text: "ＡＩ導入".to_string(),
+            prefix: Some("/Knowledge/edge".to_string()),
+            top_k: 1,
+            preview_mode: Some(SearchPreviewMode::None),
+        })
+        .expect("fullwidth literal search should succeed");
+    assert_eq!(literal_hits.len(), 1);
+    assert_eq!(literal_hits[0].path, "/Knowledge/edge/z-exact.md");
+
+    // 2. Medium finding: disjoint 2-char CJK OR fallback survives short-term filter and respects prefix.
+    put("/Knowledge/edge/rent-only.md", "家賃の改定ルール", 1_757);
+    put("/Knowledge/edge/moveout-only.md", "退去時の原状回復", 1_758);
+    put(
+        "/Sources/edge/distractor.md",
+        "家賃と退去の別スコープ",
+        1_759,
+    );
+    let disjoint_hits = store
+        .search_nodes(SearchNodesRequest {
+            database_id: "default".to_string(),
+            query_text: "家賃 退去".to_string(),
+            prefix: Some("/Knowledge/edge".to_string()),
+            top_k: 10,
+            preview_mode: Some(SearchPreviewMode::None),
+        })
+        .expect("disjoint 2-char CJK search should succeed");
+    let disjoint_paths: Vec<&str> = disjoint_hits.iter().map(|h| h.path.as_str()).collect();
+    assert!(disjoint_paths.contains(&"/Knowledge/edge/rent-only.md"));
+    assert!(disjoint_paths.contains(&"/Knowledge/edge/moveout-only.md"));
+    assert!(!disjoint_paths.contains(&"/Sources/edge/distractor.md"));
+
+    // 3. Medium finding: pure-English multi-term query with short ASCII term keeps strict precision.
+    put(
+        "/Knowledge/edge/agents-only.md",
+        "autonomous agents workflow guide without the short acronym",
+        1_760,
+    );
+    let en_strict_hits = store
+        .search_nodes(SearchNodesRequest {
+            database_id: "default".to_string(),
+            query_text: "AI agents workflow".to_string(),
+            prefix: Some("/Knowledge/edge".to_string()),
+            top_k: 10,
+            preview_mode: Some(SearchPreviewMode::None),
+        })
+        .expect("strict English search should succeed");
+    assert!(
+        en_strict_hits.is_empty(),
+        "pure-English query must not drop required short ASCII term AI: {:?}",
+        en_strict_hits
+    );
+
+    // 4. Medium finding: strict substring evidence survives merge over repeated FTS-only mentions.
+    put(
+        "/Knowledge/edge/repeat-only.md",
+        "契約更新方法 契約更新方法 契約更新方法 契約更新方法",
+        1_761,
+    );
+    put(
+        "/Knowledge/edge/both-segments.md",
+        "家賃の契約更新方法について",
+        1_762,
+    );
+    let merged_hits = store
+        .search_nodes(SearchNodesRequest {
+            database_id: "default".to_string(),
+            query_text: "家賃の契約更新方法".to_string(),
+            prefix: Some("/Knowledge/edge".to_string()),
+            top_k: 5,
+            preview_mode: Some(SearchPreviewMode::None),
+        })
+        .expect("merged evidence search should succeed");
+    assert_eq!(merged_hits[0].path, "/Knowledge/edge/both-segments.md");
+    assert!(
+        merged_hits[0]
+            .match_reasons
+            .contains(&"content_substring".to_string())
+    );
+
+    // 5. Low finding: >64-char query matches indexed 64-char prefix AND still produces a Light preview.
+    let prefix64 = "a".repeat(64);
+    put(
+        "/Knowledge/edge/long-prefix.md",
+        &format!("intro {prefix64} outro"),
+        1_763,
+    );
+    let long_hits = store
+        .search_nodes(SearchNodesRequest {
+            database_id: "default".to_string(),
+            query_text: format!("{prefix64}tail"),
+            prefix: Some("/Knowledge/edge".to_string()),
+            top_k: 5,
+            preview_mode: Some(SearchPreviewMode::Light),
+        })
+        .expect("long-prefix search should succeed");
+    assert_eq!(long_hits[0].path, "/Knowledge/edge/long-prefix.md");
+    let long_preview = long_hits[0].preview.as_ref().expect("preview should exist");
+    assert_eq!(long_preview.char_offset, 6);
+
+    // 6. Low finding: embedded NUL, control chars, and pure-symbol queries must not error in FTS5.
+    for query in ["ab\0cd", "alpha\x07beta", "???", "ーーー", "！？。"] {
+        let res = store.search_nodes(SearchNodesRequest {
+            database_id: "default".to_string(),
+            query_text: query.to_string(),
+            prefix: Some("/Knowledge/edge".to_string()),
+            top_k: 5,
+            preview_mode: Some(SearchPreviewMode::Light),
+        });
+        assert!(res.is_ok(), "query {query:?} must not fail: {:?}", res);
+    }
 }
 
 #[test]

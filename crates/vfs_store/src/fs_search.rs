@@ -18,6 +18,7 @@ const BASENAME_EXACT_SCORE: f32 = -500_000_000.0;
 const BASENAME_PREFIX_SCORE: f32 = -400_000_000.0;
 const TITLE_SCORE: f32 = -300_000_000.0;
 const PATH_SCORE: f32 = -200_000_000.0;
+const CONTENT_LITERAL_SUBSTRING_SCORE: f32 = -100_010_000.0;
 const CONTENT_SUBSTRING_SCORE: f32 = -100_000_000.0;
 const CONTENT_START_PREVIEW_MAX_CHARS: usize = 200;
 const LIGHT_PREVIEW_CONTEXT_CHARS: usize = 24;
@@ -38,6 +39,9 @@ pub(crate) struct SearchQueryPlan {
     // segmentation for CJK/mixed-script tokens), used for CJK substring
     // fallback and light-preview anchoring.
     content_terms: Vec<String>,
+    // Exact FTS terms (truncated to FTS_TERM_MAX_CHARS) used for MATCH queries,
+    // also reused by find_fts_anchor so long-run previews stay aligned with FTS.
+    fts_terms: Vec<String>,
     exact_fts: Option<String>,
     recall_fts: Option<String>,
     has_cjk: bool,
@@ -110,7 +114,7 @@ pub(crate) fn build_search_query_plan(query_text: &str) -> Option<SearchQueryPla
             if seen_content.insert(lowered_seg) {
                 content_terms.push(seg.clone());
             }
-            if seg.chars().count() < 3 || fts_terms.len() >= MAX_FTS_TERMS {
+            if seg.contains('\0') || seg.chars().count() < 3 || fts_terms.len() >= MAX_FTS_TERMS {
                 continue;
             }
             let trimmed: String = seg.chars().take(FTS_TERM_MAX_CHARS).collect();
@@ -118,6 +122,17 @@ pub(crate) fn build_search_query_plan(query_text: &str) -> Option<SearchQueryPla
                 fts_terms.push(trimmed);
             }
         }
+    }
+    // Preserve FTS trigram lookup for a single-token CJK literal (e.g. "ＡＩ導入")
+    // when script segmentation splits it into <3-char subterms.
+    if fts_terms.is_empty()
+        && whitespace_terms.len() == 1
+        && has_cjk
+        && !raw_query.contains('\0')
+        && raw_query.chars().count() >= 3
+    {
+        let trimmed: String = raw_query.chars().take(FTS_TERM_MAX_CHARS).collect();
+        fts_terms.push(trimmed);
     }
     let exact_fts = (!fts_terms.is_empty()).then(|| join_fts_terms(&fts_terms, " "));
     let recall_fts = (fts_terms.len() > 1).then(|| join_fts_terms(&fts_terms, " OR "));
@@ -127,6 +142,7 @@ pub(crate) fn build_search_query_plan(query_text: &str) -> Option<SearchQueryPla
         path_terms,
         short_terms,
         content_terms,
+        fts_terms,
         exact_fts,
         recall_fts,
         has_cjk,
@@ -137,6 +153,7 @@ pub(crate) fn build_search_query_plan(query_text: &str) -> Option<SearchQueryPla
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ScriptClass {
     AsciiWord,
+    FullwidthAlnum,
     Han,
     Katakana,
     Hiragana,
@@ -149,10 +166,18 @@ fn char_script_class(ch: char) -> ScriptClass {
         ScriptClass::AsciiWord
     } else if matches!(
         ch as u32,
+        0xFF10..=0xFF19 | 0xFF21..=0xFF3A | 0xFF41..=0xFF5A
+    ) {
+        ScriptClass::FullwidthAlnum
+    } else if matches!(
+        ch as u32,
         0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF
     ) {
         ScriptClass::Han
-    } else if matches!(ch as u32, 0x30A1..=0x30FA | 0x30FC..=0x30FF) {
+    } else if matches!(
+        ch as u32,
+        0x30A1..=0x30FA | 0x30FC..=0x30FF | 0xFF66..=0xFF9F
+    ) {
         ScriptClass::Katakana
     } else if matches!(ch as u32, 0x3040..=0x309F) {
         ScriptClass::Hiragana
@@ -206,8 +231,8 @@ fn segment_cjk_query_token(token: &str) -> Vec<String> {
         .into_iter()
         .filter_map(|(class, text)| {
             let trimmed = match class {
-                ScriptClass::Katakana => text.trim_start_matches('\u{30FC}'),
-                ScriptClass::AsciiWord => text.trim_matches(|c| matches!(c, '.' | '_' | '-')),
+                ScriptClass::Katakana => text.trim_start_matches(['\u{30FC}', '\u{FF70}']),
+                ScriptClass::AsciiWord => text.trim_matches(['.', '_', '-']),
                 _ => text.as_str(),
             };
             (!trimmed.is_empty()).then(|| (class, trimmed.to_string()))
@@ -427,27 +452,79 @@ pub(crate) fn load_path_candidates(
     .map_err(|error| error.to_string())
 }
 
+fn build_content_fts_prefilter(terms: &[String]) -> Option<String> {
+    let mut fts_terms = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for term in terms {
+        if term.contains('\0') || term.chars().count() < 3 {
+            continue;
+        }
+        let snippet: String = term.chars().take(FTS_TERM_MAX_CHARS).collect();
+        if seen.insert(snippet.clone()) {
+            fts_terms.push(format!("content : \"{}\"", snippet.replace('"', "\"\"")));
+        }
+    }
+    (!fts_terms.is_empty()).then(|| fts_terms.join(" "))
+}
+
 fn run_content_substring_query(
     conn: &Connection,
     source: &str,
-    predicates: &str,
-    mut values: Vec<crate::sqlite::types::Value>,
+    terms: &[String],
+    joiner: &str,
     prefix: Option<&str>,
     top_k: i64,
+    score: f32,
 ) -> Result<Vec<SearchCandidate>, String> {
+    let fts_prefilter = (joiner == " AND ")
+        .then(|| build_content_fts_prefilter(terms))
+        .flatten();
+    let content_col = if fts_prefilter.is_some() {
+        format!("{source}.content")
+    } else {
+        "content".to_string()
+    };
+    let (mut values, predicates) = build_content_substring_predicates(terms, joiner, &content_col);
+    let fts_sql = if let Some(query) = fts_prefilter {
+        let index = values.len() + 1;
+        values.push(crate::sqlite::types::Value::from(query));
+        Some(format!("fs_nodes_fts MATCH ?{index}"))
+    } else {
+        None
+    };
     let (scope_sql, scope_values) = non_root_prefix(prefix)
-        .map(|prefix| prefix_filter_sql_for_column("path", prefix, values.len() + 1))
+        .map(|prefix| {
+            let column = if fts_sql.is_some() {
+                format!("{source}.path")
+            } else {
+                "path".to_string()
+            };
+            prefix_filter_sql_for_column(&column, prefix, values.len() + 1)
+        })
         .unwrap_or_else(|| (String::new(), Vec::new()));
     values.extend(scope_values);
-    let sql = format!(
-        "SELECT id, path, kind
-         FROM {source}
-         WHERE ({predicates}){}
-         ORDER BY path ASC
-         LIMIT {}",
-        scope_sql,
-        candidate_limit(top_k)
-    );
+    let sql = if let Some(fts_match) = fts_sql {
+        format!(
+            "SELECT {source}.id, {source}.path, {source}.kind
+             FROM fs_nodes_fts
+             JOIN {source} ON {source}.id = fs_nodes_fts.rowid
+             WHERE {fts_match} AND ({predicates}){}
+             ORDER BY {source}.path ASC
+             LIMIT {}",
+            scope_sql,
+            candidate_limit(top_k)
+        )
+    } else {
+        format!(
+            "SELECT id, path, kind
+             FROM {source}
+             WHERE ({predicates}){}
+             ORDER BY path ASC
+             LIMIT {}",
+            scope_sql,
+            candidate_limit(top_k)
+        )
+    };
     let mut candidates = Vec::new();
     let mut stmt = conn.prepare(&sql).map_err(|error| error.to_string())?;
     let rows = crate::sqlite::query_map(
@@ -467,7 +544,7 @@ fn run_content_substring_query(
             row_id,
             path,
             kind: node_kind_from_db(&kind).map_err(|error| error.to_string())?,
-            score: CONTENT_SUBSTRING_SCORE,
+            score,
             snippet: None,
             preview: None,
             match_reasons: BTreeSet::from(["content_substring".to_string()]),
@@ -480,15 +557,16 @@ fn run_content_substring_query(
 fn build_content_substring_predicates(
     terms: &[String],
     joiner: &str,
+    content_col: &str,
 ) -> (Vec<crate::sqlite::types::Value>, String) {
     let mut predicates = Vec::with_capacity(terms.len());
     let mut values = Vec::with_capacity(terms.len());
     for (index, term) in terms.iter().enumerate() {
         if term.is_ascii() {
-            predicates.push(format!("instr(lower(content), ?{}) > 0", index + 1));
+            predicates.push(format!("instr(lower({content_col}), ?{}) > 0", index + 1));
             values.push(crate::sqlite::types::Value::from(term.to_lowercase()));
         } else {
-            predicates.push(format!("instr(content, ?{}) > 0", index + 1));
+            predicates.push(format!("instr({content_col}, ?{}) > 0", index + 1));
             values.push(crate::sqlite::types::Value::from(term.clone()));
         }
     }
@@ -500,59 +578,102 @@ pub(crate) fn load_content_substring_candidates(
     plan: &SearchQueryPlan,
     prefix: Option<&str>,
     top_k: i64,
-) -> Result<Vec<SearchCandidate>, String> {
+) -> Result<(Vec<SearchCandidate>, bool), String> {
     if !plan.has_cjk && !plan.has_short_term {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), false));
     }
     let source = if crate::fs_store::evidence::search_storage_enabled(conn)? {
         "fs_search_content"
     } else {
         "fs_nodes"
     };
-    let (values, predicates) = if plan.has_cjk {
+    let mut merged: BTreeMap<i64, SearchCandidate> = BTreeMap::new();
+    let mut used_cjk_or_fallback = false;
+    if plan.has_cjk {
+        // Prioritize exact literal matches before segmented recall so
+        // full-width/mixed-script literals (e.g. "ＡＩ導入") are never
+        // displaced by segmented-only matches under the SQL candidate cap.
+        let needs_literal_pass =
+            plan.content_terms.len() != 1 || plan.content_terms[0] != plan.raw_query;
+        if needs_literal_pass {
+            let literal_terms = [plan.raw_query.clone()];
+            for candidate in run_content_substring_query(
+                conn,
+                source,
+                &literal_terms,
+                " AND ",
+                prefix,
+                top_k,
+                CONTENT_LITERAL_SUBSTRING_SCORE,
+            )? {
+                merged.entry(candidate.row_id).or_insert(candidate);
+            }
+        }
         let capped: &[String] =
             &plan.content_terms[..plan.content_terms.len().min(MAX_SUBSTRING_TERMS)];
-        build_content_substring_predicates(capped, " AND ")
+        for candidate in run_content_substring_query(
+            conn,
+            source,
+            capped,
+            " AND ",
+            prefix,
+            top_k,
+            CONTENT_SUBSTRING_SCORE,
+        )? {
+            merged.entry(candidate.row_id).or_insert(candidate);
+        }
+        // When a CJK query has no >=3-char FTS terms at all (e.g. "家賃 退去"
+        // or "家賃の値上げ") and the strict AND scan found nothing, fall back
+        // to OR across >=2-char content terms so recall matches FTS OR.
+        if merged.is_empty() && plan.exact_fts.is_none() {
+            let recall_terms: Vec<String> = plan
+                .content_terms
+                .iter()
+                .filter(|term| term.chars().count() >= 2)
+                .take(MAX_SUBSTRING_TERMS)
+                .cloned()
+                .collect();
+            if recall_terms.len() > 1 {
+                for candidate in run_content_substring_query(
+                    conn,
+                    source,
+                    &recall_terms,
+                    " OR ",
+                    prefix,
+                    top_k,
+                    CONTENT_SUBSTRING_SCORE,
+                )? {
+                    merged.entry(candidate.row_id).or_insert(candidate);
+                }
+                if !merged.is_empty() {
+                    used_cjk_or_fallback = true;
+                }
+            }
+        }
     } else {
         // ASCII-only short-term queries must AND each term individually so an
         // all-short query (e.g. "AI ML") still matches docs where the terms are
         // not adjacent (e.g. "AI and ML"), and the longer terms stay required
         // alongside the short ones.
-        let mut predicates = Vec::new();
-        let mut values = Vec::new();
-        for (index, term) in plan.path_terms.iter().take(MAX_SUBSTRING_TERMS).enumerate() {
-            predicates.push(format!("instr(lower(content), ?{}) > 0", index + 1));
-            values.push(crate::sqlite::types::Value::from(term.clone()));
-        }
-        (values, predicates.join(" AND "))
-    };
-    let mut candidates =
-        run_content_substring_query(conn, source, &predicates, values, prefix, top_k)?;
-    // When a CJK query has no >=3-char FTS terms at all (e.g. "家賃 退去" or
-    // "家賃の値上げ") and the strict AND scan found nothing, fall back to OR
-    // across >=2-char content terms so recall matches the FTS OR stage.
-    if candidates.is_empty() && plan.has_cjk && plan.exact_fts.is_none() {
-        let recall_terms: Vec<String> = plan
-            .content_terms
+        let capped: Vec<String> = plan
+            .path_terms
             .iter()
-            .filter(|term| term.chars().count() >= 2)
             .take(MAX_SUBSTRING_TERMS)
             .cloned()
             .collect();
-        if recall_terms.len() > 1 {
-            let (or_values, or_predicates) =
-                build_content_substring_predicates(&recall_terms, " OR ");
-            candidates = run_content_substring_query(
-                conn,
-                source,
-                &or_predicates,
-                or_values,
-                prefix,
-                top_k,
-            )?;
+        for candidate in run_content_substring_query(
+            conn,
+            source,
+            &capped,
+            " AND ",
+            prefix,
+            top_k,
+            CONTENT_SUBSTRING_SCORE,
+        )? {
+            merged.entry(candidate.row_id).or_insert(candidate);
         }
     }
-    Ok(candidates)
+    Ok((merged.into_values().collect(), used_cjk_or_fallback))
 }
 
 fn non_root_prefix(prefix: Option<&str>) -> Option<&str> {
@@ -560,15 +681,17 @@ fn non_root_prefix(prefix: Option<&str>) -> Option<&str> {
 }
 
 // Retains content-based candidates that contain every short term (terms below
-// the FTS trigram minimum) in their path, title, or content. When multi-term
-// FTS recall is active (recall_fts is present) and strict filtering would drop
-// every candidate (e.g. a mixed-language query containing an untranslated
-// 2-char CJK term or natural-language noise word), fall back to retaining the
-// FTS recall candidates instead of returning zero hits.
+// the FTS trigram minimum) in their path, title, or content. Pure-ASCII
+// queries always enforce strict short-term matching. For CJK/mixed queries
+// where recall mode is active (multi-term FTS recall or CJK short-term OR
+// fallback) and strict filtering would drop every candidate, relax non-ASCII
+// and numeric short terms while still requiring explicit ASCII alphabetic
+// short terms (e.g. "AI").
 pub(crate) fn filter_candidates_on_short_terms(
     conn: &Connection,
     candidates: &mut BTreeMap<i64, SearchCandidate>,
     plan: &SearchQueryPlan,
+    used_cjk_or_fallback: bool,
 ) -> Result<(), String> {
     if plan.short_terms.is_empty() {
         return Ok(());
@@ -583,30 +706,40 @@ pub(crate) fn filter_candidates_on_short_terms(
     }
     let contents = load_contents_by_id(conn, &content_ids)?;
     let taken = std::mem::take(candidates);
+    let can_relax_cjk = plan.has_cjk && (plan.recall_fts.is_some() || used_cjk_or_fallback);
+    let required_ascii_short: Vec<&String> = plan
+        .short_terms
+        .iter()
+        .filter(|term| term.is_ascii() && term.chars().any(|ch| ch.is_ascii_alphabetic()))
+        .collect();
     let mut strict = BTreeMap::new();
-    let mut fallback = BTreeMap::new();
+    let mut relaxed = BTreeMap::new();
     for (row_id, candidate) in taken {
         let path_lower = candidate.path.to_lowercase();
         let title_lower = file_search_title(&candidate.path).to_lowercase();
         let content_lower = contents.get(&row_id).map(|content| content.to_lowercase());
-        let all_short_terms_present = plan.short_terms.iter().all(|term| {
+        let matches_term = |term: &str| {
             path_lower.contains(term)
                 || title_lower.contains(term)
                 || content_lower
                     .as_deref()
                     .map(|content| content.contains(term))
                     .unwrap_or(false)
-        });
-        if all_short_terms_present {
+        };
+        if plan.short_terms.iter().all(|term| matches_term(term)) {
             strict.insert(row_id, candidate);
-        } else {
-            fallback.insert(row_id, candidate);
+        } else if can_relax_cjk
+            && required_ascii_short
+                .iter()
+                .all(|term| matches_term(term.as_str()))
+        {
+            relaxed.insert(row_id, candidate);
         }
     }
-    if !strict.is_empty() || plan.recall_fts.is_none() {
+    if !strict.is_empty() || !can_relax_cjk {
         *candidates = strict;
     } else {
-        *candidates = fallback;
+        *candidates = relaxed;
     }
     Ok(())
 }
@@ -989,6 +1122,7 @@ fn find_fts_anchor(content: &str, plan: &SearchQueryPlan) -> Option<(usize, usiz
     find_query_anchor(content, &plan.raw_query)
         .or_else(|| find_terms_anchor(content, &plan.path_terms))
         .or_else(|| find_terms_anchor(content, &plan.content_terms))
+        .or_else(|| find_terms_anchor(content, &plan.fts_terms))
 }
 
 fn find_query_anchor(content: &str, query: &str) -> Option<(usize, usize)> {
@@ -1086,6 +1220,7 @@ fn contains_cjk(value: &str) -> bool {
                 | 0xac00..=0xd7af
                 | 0x1100..=0x11ff
                 | 0x3130..=0x318f
+                | 0xff66..=0xff9f
         )
     })
 }

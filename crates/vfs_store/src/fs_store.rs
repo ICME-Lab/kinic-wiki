@@ -583,14 +583,25 @@ impl FsStore {
             } else {
                 std::collections::BTreeMap::new()
             };
+            let mut used_cjk_or_fallback = false;
             if fs_search_bench::stage_enabled(SearchBenchStage::ContentSubstringCandidates) {
-                for candidate in
-                    load_content_substring_candidates(conn, &plan, prefix.as_deref(), top_k)?
-                {
-                    candidates.entry(candidate.row_id).or_insert(candidate);
+                let (substring_candidates, or_fallback) =
+                    load_content_substring_candidates(conn, &plan, prefix.as_deref(), top_k)?;
+                used_cjk_or_fallback = or_fallback;
+                for candidate in substring_candidates {
+                    candidates
+                        .entry(candidate.row_id)
+                        .and_modify(|existing| {
+                            existing.score = existing.score.min(candidate.score);
+                            existing
+                                .match_reasons
+                                .extend(candidate.match_reasons.iter().cloned());
+                            existing.has_content_match = true;
+                        })
+                        .or_insert(candidate);
                 }
             }
-            filter_candidates_on_short_terms(conn, &mut candidates, &plan)?;
+            filter_candidates_on_short_terms(conn, &mut candidates, &plan, used_cjk_or_fallback)?;
             let path_hits = if fs_search_bench::stage_enabled(SearchBenchStage::PathCandidates) {
                 load_path_candidates(conn, &plan.path_terms, prefix.as_deref(), top_k)?
             } else {
