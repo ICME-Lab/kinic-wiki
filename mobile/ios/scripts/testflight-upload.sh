@@ -281,24 +281,33 @@ fi
 "$repo_root/mobile/ios/scripts/ensure-xcodegen-project.sh"
 
 export_options="$(mktemp "${TMPDIR:-/tmp}/kinic-testflight-export.XXXXXX.plist")"
-xcodeproj_patched=0
+archive_project="$project"
+manual_project=""
 cleanup() {
   rm -f "$export_options"
-  if [[ "$xcodeproj_patched" == "1" ]]; then
-    "$repo_root/mobile/ios/scripts/ensure-xcodegen-project.sh" >/dev/null 2>&1 || true
+  if [[ -n "$manual_project" ]]; then
+    rm -rf "$manual_project"
   fi
 }
 trap cleanup EXIT
 
 if [[ "$signing_style" == "manual" ]]; then
-  python3 - "$project/project.pbxproj" "$signing_identity" "$profile_app" "$profile_share" "$profile_widget" "$profile_autofill" <<'PY'
-from pathlib import Path
-import re
+  manual_project_base="$(mktemp -d "$repo_root/mobile/ios/.Kinic-manual.XXXXXX")"
+  manual_project="${manual_project_base}.xcodeproj"
+  rmdir "$manual_project_base"
+  cp -R "$project" "$manual_project"
+  archive_project="$manual_project"
+
+  python3 - "$manual_project/project.pbxproj" "$configuration" "$signing_identity" "$profile_app" "$profile_share" "$profile_widget" "$profile_autofill" <<'PY'
+import json
+import plistlib
+import subprocess
 import sys
 
-pbx_path, signing_identity, p_app, p_share, p_widget, p_autofill = sys.argv[1:7]
-pbx = Path(pbx_path)
-text = pbx.read_text()
+pbx_path, config_name, signing_identity, p_app, p_share, p_widget, p_autofill = sys.argv[1:8]
+raw_json = subprocess.check_output(["plutil", "-convert", "json", "-o", "-", pbx_path])
+pbx = json.loads(raw_json)
+objects = pbx.get("objects", {})
 
 profiles = {
     "$(KINIC_APP_BUNDLE_ID)": p_app,
@@ -307,98 +316,92 @@ profiles = {
     "$(KINIC_AUTOFILL_EXTENSION_BUNDLE_ID)": p_autofill,
 }
 
-def patch_block(m):
-    block = m.group(0)
-    for bundle_var, profile in profiles.items():
-        if f'PRODUCT_BUNDLE_IDENTIFIER = "{bundle_var}";' in block or f'PRODUCT_BUNDLE_IDENTIFIER = {bundle_var};' in block:
-            block = block.replace(
-                'PRODUCT_BUNDLE_IDENTIFIER =',
-                f'CODE_SIGN_IDENTITY = "{signing_identity}";\n\t\t\t\tCODE_SIGN_STYLE = Manual;\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{profile}";\n\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER =',
-                1,
-            )
-            break
-    return block
+updated = set()
+for obj in objects.values():
+    if not isinstance(obj, dict) or obj.get("isa") != "XCBuildConfiguration":
+        continue
+    if obj.get("name") != config_name:
+        continue
+    settings = obj.get("buildSettings")
+    if not isinstance(settings, dict):
+        continue
+    bundle_var = settings.get("PRODUCT_BUNDLE_IDENTIFIER")
+    if bundle_var in profiles:
+        settings["CODE_SIGN_STYLE"] = "Manual"
+        settings["CODE_SIGN_IDENTITY"] = signing_identity
+        settings["PROVISIONING_PROFILE_SPECIFIER"] = profiles[bundle_var]
+        updated.add(bundle_var)
 
-pbx.write_text(re.sub(r'buildSettings = \{[^}]*\};', patch_block, text))
+missing = sorted(set(profiles.keys()) - updated)
+if missing:
+    raise SystemExit(f"Failed to patch manual signing for {config_name} targets: {', '.join(missing)}")
+
+with open(pbx_path, "wb") as f:
+    plistlib.dump(pbx, f, fmt=plistlib.FMT_XML)
 PY
-  xcodeproj_patched=1
 fi
 
 mkdir -p "$(dirname "$archive_path")" "$export_path"
 
-cat >"$export_options" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>destination</key>
-  <string>export</string>
-  <key>manageAppVersionAndBuildNumber</key>
-  <false/>
-  <key>method</key>
-  <string>app-store-connect</string>
-  <key>signingStyle</key>
-  <string>$signing_style</string>
-  <key>teamID</key>
-  <string>$team_id</string>
-EOF
+python3 - "$export_options" "$signing_style" "$team_id" "$distribution" "$signing_identity" "$profile_app" "$profile_share" "$profile_widget" "$profile_autofill" <<'PY'
+import plistlib
+import sys
 
-if [[ "$signing_style" == "manual" ]]; then
-  cat >>"$export_options" <<EOF
-  <key>signingCertificate</key>
-  <string>$signing_identity</string>
-  <key>provisioningProfiles</key>
-  <dict>
-    <key>xyz.kinic.ios.KinicWiki</key>
-    <string>$profile_app</string>
-    <key>xyz.kinic.ios.KinicWiki.ShareExtension</key>
-    <string>$profile_share</string>
-    <key>xyz.kinic.ios.KinicWiki.WorkItemsWidget</key>
-    <string>$profile_widget</string>
-    <key>xyz.kinic.ios.KinicWiki.VaultAutoFill</key>
-    <string>$profile_autofill</string>
-  </dict>
-EOF
-fi
+(
+    out_path,
+    signing_style,
+    team_id,
+    distribution,
+    signing_identity,
+    p_app,
+    p_share,
+    p_widget,
+    p_autofill,
+) = sys.argv[1:10]
 
-if [[ "$distribution" == "internal-only" ]]; then
-  cat >>"$export_options" <<EOF
-  <key>testFlightInternalTestingOnly</key>
-  <true/>
-EOF
-fi
+options = {
+    "destination": "export",
+    "manageAppVersionAndBuildNumber": False,
+    "method": "app-store-connect",
+    "signingStyle": signing_style,
+    "teamID": team_id,
+    "uploadSymbols": True,
+}
+if signing_style == "manual":
+    options["signingCertificate"] = signing_identity
+    options["provisioningProfiles"] = {
+        "xyz.kinic.ios.KinicWiki": p_app,
+        "xyz.kinic.ios.KinicWiki.ShareExtension": p_share,
+        "xyz.kinic.ios.KinicWiki.WorkItemsWidget": p_widget,
+        "xyz.kinic.ios.KinicWiki.VaultAutoFill": p_autofill,
+    }
+if distribution == "internal-only":
+    options["testFlightInternalTestingOnly"] = True
 
-cat >>"$export_options" <<EOF
-  <key>uploadSymbols</key>
-  <true/>
-</dict>
-</plist>
-EOF
+with open(out_path, "wb") as f:
+    plistlib.dump(options, f, fmt=plistlib.FMT_XML)
+PY
 
-archive_signing_flags=()
-export_signing_flags=()
+archive_cmd=(
+  xcodebuild archive
+  -quiet
+  -project "$archive_project"
+  -scheme "$scheme"
+  -configuration "$configuration"
+  -destination "generic/platform=iOS"
+  -archivePath "$archive_path"
+)
 if [[ "$signing_style" == "automatic" ]]; then
-  archive_signing_flags+=(-allowProvisioningUpdates)
-  export_signing_flags+=(-allowProvisioningUpdates)
+  archive_cmd+=(-allowProvisioningUpdates)
 fi
+archive_cmd+=(
+  "CURRENT_PROJECT_VERSION=$build_number"
+  "MARKETING_VERSION=$marketing_version"
+  "${runtime_build_settings[@]}"
+)
 
 printf 'Archiving %s %s (%s) for App Store Connect (%s, %s signing)...\n' "$bundle_id" "$marketing_version" "$build_number" "$distribution" "$signing_style"
-xcodebuild archive \
-  -quiet \
-  -project "$project" \
-  -scheme "$scheme" \
-  -configuration "$configuration" \
-  -destination "generic/platform=iOS" \
-  -archivePath "$archive_path" \
-  "${archive_signing_flags[@]}" \
-  CURRENT_PROJECT_VERSION="$build_number" \
-  MARKETING_VERSION="$marketing_version" \
-  "${runtime_build_settings[@]}"
-
-if [[ "$xcodeproj_patched" == "1" ]]; then
-  "$repo_root/mobile/ios/scripts/ensure-xcodegen-project.sh"
-  xcodeproj_patched=0
-fi
+"${archive_cmd[@]}"
 
 archive_bundle_id="$(plutil -extract ApplicationProperties.CFBundleIdentifier raw -o - "$archive_path/Info.plist")"
 archive_version="$(plutil -extract ApplicationProperties.CFBundleShortVersionString raw -o - "$archive_path/Info.plist")"
@@ -416,13 +419,19 @@ autofill_privacy="$archive_path/Products/Applications/KinicWiki.app/PlugIns/Kini
 [[ -f "$widget_privacy" ]] || fail "PrivacyInfo.xcprivacy missing from work items widget archive"
 [[ -f "$autofill_privacy" ]] || fail "PrivacyInfo.xcprivacy missing from Vault AutoFill Extension archive"
 
+export_cmd=(
+  xcodebuild -exportArchive
+  -quiet
+  -archivePath "$archive_path"
+  -exportPath "$export_path"
+  -exportOptionsPlist "$export_options"
+)
+if [[ "$signing_style" == "automatic" ]]; then
+  export_cmd+=(-allowProvisioningUpdates)
+fi
+
 printf 'Exporting signed IPA...\n'
-xcodebuild -exportArchive \
-  -quiet \
-  -archivePath "$archive_path" \
-  -exportPath "$export_path" \
-  -exportOptionsPlist "$export_options" \
-  "${export_signing_flags[@]}"
+"${export_cmd[@]}"
 
 ipa_path="$export_path/KinicWiki.ipa"
 [[ -f "$ipa_path" ]] || fail "Exported IPA not found: $ipa_path"

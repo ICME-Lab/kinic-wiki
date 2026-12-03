@@ -39,6 +39,8 @@
     { "domains": ["localhost"], "queryHost": "sub.localhost", "expected": false },
     { "domains": ["localhost"], "queryHost": "localhost", "expected": true },
     { "domains": ["127.0.0.1"], "queryHost": "127.1", "expected": true },
-    { "domains": ["[::1]"], "queryHost": "https://[::1]:3000", "expected": true }
+    { "domains": ["[::1]"], "queryHost": "https://[::1]:3000", "expected": true },
+    { "domains": ["other.example", "github.com"], "queryHost": "api.github.com", "expected": true },
+    { "domains": ["other.example", "sub.example.com"], "queryHost": "example.com", "expected": false }
   ]
 }

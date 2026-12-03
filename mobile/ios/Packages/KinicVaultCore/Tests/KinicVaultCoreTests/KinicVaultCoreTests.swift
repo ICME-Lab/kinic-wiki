@@ -574,6 +574,8 @@ struct KinicVaultCoreTests {
         let vectorsURL = repoRoot.appendingPathComponent("shared/vault-domain-vectors.json")
         let data = try Data(contentsOf: vectorsURL)
         let vectors = try JSONDecoder().decode(SharedDomainVectors.self, from: data)
+        #expect(!vectors.normalizeDomain.isEmpty)
+        #expect(!vectors.matchesDomain.isEmpty)
 
         for tc in vectors.normalizeDomain {
             #expect(

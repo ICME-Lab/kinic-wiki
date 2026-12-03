@@ -131,6 +131,9 @@ describe("credential schema and domain helpers", () => {
       matchesDomain: Array<{ domains: string[]; queryHost: string; expected: boolean }>;
     };
 
+    expect(vectors.normalizeDomain.length).toBeGreaterThan(0);
+    expect(vectors.matchesDomain.length).toBeGreaterThan(0);
+
     for (const tc of vectors.normalizeDomain) {
       expect(normalizeDomain(tc.input), `normalizeDomain(${JSON.stringify(tc.input)})`).toBe(tc.expected);
     }
