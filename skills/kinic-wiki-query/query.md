@@ -10,8 +10,9 @@ Read-only search, inspection, summarization, and answer-only tasks via `kinic-vf
    - Content/path recall: `search-remote` / `search-path-remote`
    - Inventory: `list-nodes` (defaults to `/Knowledge`; pass `--prefix /` when scope is unknown)
    - 2+ known paths or narrow classification: `query-sql` (escape SQL literals; no untrusted free text)
-   - 1 final evidence body / exact-value confirmation: `read-node --json`
-   - Source refs for a known `/Knowledge/...` path: `source-evidence --json`
+   - 1 final evidence body / exact-value confirmation: `read-node --path <path> --json`
+   - Source refs for a known `/Knowledge/...` path: `source-evidence --node-path <path> --json` (flag is `--node-path`, not `--path`)
+   - JSON shapes: `query-context` nests bodies at `nodes[].node.{path,content}` (and `search_hits[].path`); `search-remote` returns a top-level array; `query-sql` returns `rows[]` as JSON strings.
    - Whole-scope reads/sync: snapshot/export commands (check `--help`).
 
 ## Query Formulation
