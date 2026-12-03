@@ -58,8 +58,6 @@ test("publishes all public routes in the sitemap", async ({ request }) => {
     "/docs/skills/mcp",
     "/docs/skills/ingest",
     "/docs/skills/lint",
-    "/docs/skills/context-pack",
-    "/docs/skills/registry",
     "/privacy-policy",
     "/support"
   ]) {

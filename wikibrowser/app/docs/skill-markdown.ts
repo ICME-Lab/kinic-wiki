@@ -1,7 +1,3 @@
-import contextPackMarkdown from "../../../skills/kinic-context-pack/SKILL.md?raw";
-import contextPackReferenceMarkdown from "../../../skills/kinic-context-pack/context-pack.md?raw";
-import skillRegistryReferenceMarkdown from "../../../docs/SKILL_REGISTRY.md?raw";
-import skillRegistryMarkdown from "../../../skills/kinic-skill-registry/SKILL.md?raw";
 import wikiEditMarkdown from "../../../skills/kinic-wiki-edit/SKILL.md?raw";
 import wikiEditReferenceMarkdown from "../../../skills/kinic-wiki-edit/edit.md?raw";
 import wikiIngestMarkdown from "../../../skills/kinic-wiki-ingest/SKILL.md?raw";
@@ -21,25 +17,21 @@ export type SkillMarkdownReference = {
 };
 
 const skillMarkdownBySlug: Record<string, string> = {
-  "context-pack": contextPackMarkdown,
   edit: wikiEditMarkdown,
   ingest: wikiIngestMarkdown,
   lint: wikiLintMarkdown,
   maintain: wikiMaintainMarkdown,
   mcp: wikiMcpMarkdown,
-  query: wikiQueryMarkdown,
-  registry: skillRegistryMarkdown
+  query: wikiQueryMarkdown
 };
 
 const skillMarkdownReferencesBySlug: Record<string, SkillMarkdownReference[]> = {
-  "context-pack": [{ href: "context-pack.md", markdown: contextPackReferenceMarkdown }],
   edit: [{ href: "edit.md", markdown: wikiEditReferenceMarkdown }],
   ingest: [{ href: "ingest.md", markdown: wikiIngestReferenceMarkdown }],
   lint: [{ href: "lint.md", markdown: wikiLintReferenceMarkdown }],
   maintain: [{ href: "maintain.md", markdown: wikiMaintainReferenceMarkdown }],
   mcp: [{ href: "references/tools.md", markdown: wikiMcpReferenceMarkdown }],
-  query: [{ href: "query.md", markdown: wikiQueryReferenceMarkdown }],
-  registry: [{ href: "../../docs/SKILL_REGISTRY.md", markdown: skillRegistryReferenceMarkdown }]
+  query: [{ href: "query.md", markdown: wikiQueryReferenceMarkdown }]
 };
 
 export function findSkillMarkdown(slug: string): string | null {

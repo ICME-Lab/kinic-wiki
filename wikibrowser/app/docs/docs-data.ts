@@ -38,7 +38,7 @@ export const primaryDocs: DocsLink[] = [
   {
     href: "/docs/skills",
     title: "Skills",
-    description: "Use agent workflow skills for wiki query, edit, ingest, lint, repeated maintenance, Context Pack export, and Skill Registry operations."
+    description: "Use agent workflow skills for wiki query, edit, MCP recall, ingest, lint, and repeated maintenance."
   }
 ];
 
@@ -90,22 +90,6 @@ export const skillDocs: SkillDoc[] = [
     eyebrow: "Repeated improvement",
     description: "Inspect, repair, and reinspect Wiki content within an explicit scope and budget.",
     summary: "Use maintenance workflows to improve agent catalogs, reader descriptions, links, and evidence-backed article organization. Inspect mode is read-only; repair mode requires explicit authorization."
-  },
-  {
-    slug: "context-pack",
-    href: "/docs/skills/context-pack",
-    title: "Context Pack",
-    eyebrow: "Portable handoff",
-    description: "Export /Knowledge scopes into OKF Context Pack bundles for another AI client or agent.",
-    summary: "Use Context Pack workflows when a bounded wiki scope needs to become a portable markdown bundle with Kinic references and verification."
-  },
-  {
-    slug: "registry",
-    href: "/docs/skills/registry",
-    title: "Skill Registry",
-    eyebrow: "Skill lifecycle",
-    description: "Manage reusable SKILL.md packages, manifests, snapshots, status, and run evidence.",
-    summary: "Use Skill Registry workflows to find, inspect, import, upsert, promote, deprecate, rollback, and record evidence for reusable agent skills."
   }
 ];
 
