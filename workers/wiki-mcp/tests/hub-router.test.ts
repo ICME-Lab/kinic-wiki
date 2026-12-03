@@ -506,4 +506,89 @@ describe("hub-router", () => {
       await hubServer.close();
     }
   });
+
+  it("Property: tokenizeMultilingual enforces NFKC idempotency, katakana prolonged-mark invariants, and deduplication", () => {
+    let seed = 0x20261203;
+    const rand = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const pieces = [
+      "フリーランス", "ﾙｰﾀｰ", "キー", "ーネ", "ーーー", "確定申告", "ふるさと納税",
+      "개인정보", "Hono", "Ｈｏｎｏ", "api-v2", "a", "the", "　", "  ", "？"
+    ];
+    for (let i = 0; i < 200; i++) {
+      const n = 1 + Math.floor(rand() * 6);
+      const input = Array.from({ length: n }, () => pieces[Math.floor(rand() * pieces.length)]!).join("");
+      const tokens = tokenizeMultilingual(input);
+      // Uniqueness, min length >= 2, no leading prolonged sound mark, NFKC idempotent
+      expect(new Set(tokens).size).toBe(tokens.length);
+      for (const t of tokens) {
+        expect(t.length).toBeGreaterThanOrEqual(2);
+        expect(t.startsWith("ー")).toBe(false);
+        expect(t).toBe(t.normalize("NFKC").toLowerCase());
+      }
+      expect(tokenizeMultilingual(tokens.join(" "))).toEqual(tokens);
+    }
+  });
+
+  it("deduplicates fallback retries across full-width and repeated whitespace", async () => {
+    const db: DatabaseSummary = {
+      databaseId: "db_ws",
+      name: "フリーランス 請求書",
+      description: "フリーランスの請求書管理",
+      llmSummary: "",
+      tagsJson: JSON.stringify(["フリーランス", "請求書"]),
+      status: "active"
+    };
+    const calls: string[] = [];
+    await routeAndQueryHub(
+      {},
+      { question: "フリーランス　　請求書" },
+      {
+        listDatabases: async () => [db],
+        queryContext: async (_env, input) => {
+          calls.push(input.task);
+          return mockContext(input.task, "/Knowledge/index.md", "# index", false);
+        }
+      }
+    );
+    // "フリーランス 請求書" must not be retried because it matches the NFKC+whitespace-normalized initial question.
+    expect(calls).toEqual(["フリーランス　　請求書", "フリーランス"]);
+  });
+
+  it("Benchmark: CJK bigram inverted index achieves high speedup over full CJK linear scan on 1,000 DBs", () => {
+    const cjkTerms = [
+      "確定申告", "医療費控除", "社会保険", "所得税法", "労働基準法",
+      "個人情報保護法", "賃貸借契約", "敷金返還", "原状回復", "フリーランス",
+      "請求書未払い", "著作権侵害", "特許出願", "商標登録", "株主総会",
+      "取締役会", "資金決済法", "金融商品取引法", "不動産登記", "相続税対策"
+    ];
+    const dbs: DatabaseSummary[] = Array.from({ length: 1000 }, (_, i) => ({
+      databaseId: `cjk-db-${i}`,
+      name: `ナレッジ${i} ${cjkTerms[i % cjkTerms.length]!}ガイド`,
+      description: `解説${i} ${cjkTerms[(i * 7) % cjkTerms.length]!}と固有語彙${i}に関する資料`,
+      llmSummary: `実務手引き${i}`,
+      tagsJson: JSON.stringify([cjkTerms[(i * 3) % cjkTerms.length]!, `分類${i}`]),
+      status: "active"
+    }));
+    const index = buildHubCatalogIndex(dbs);
+    const queries = ["確定申告 医療費控除", "フリーランス 請求書未払い", "個人情報保護法 ガイド", "賃貸借契約 敷金返還"];
+
+    const tNaive0 = performance.now();
+    for (let i = 0; i < 40; i++) {
+      selectHubCandidates(dbs, queries[i & 3]!);
+    }
+    const naiveMs = performance.now() - tNaive0;
+
+    const tFast0 = performance.now();
+    for (let i = 0; i < 40; i++) {
+      selectHubCandidatesFromIndex(index, queries[i & 3]!);
+    }
+    const fastMs = performance.now() - tFast0;
+
+    const speedup = naiveMs / Math.max(fastMs, 0.001);
+    console.log(JSON.stringify({ event: "hub_router_cjk_benchmark", dbs: 1000, queries: 40, naiveMs: +naiveMs.toFixed(2), fastMs: +fastMs.toFixed(2), speedup: `${speedup.toFixed(1)}x` }));
+    expect(speedup).toBeGreaterThan(20);
+  });
 });
