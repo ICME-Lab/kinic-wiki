@@ -290,28 +290,24 @@ export function createDomainIndex<T>(
   for (let idx = 0; idx < items.length; idx++) {
     const domains = getDomains(items[idx]!);
     if (!domains?.length) continue;
-    const seenExact = new Set<string>();
-    const seenParent = new Set<string>();
+    const seen = new Set<string>();
     for (let j = 0; j < domains.length; j++) {
       const domain = normalizeDomain(domains[j]!);
-      if (!domain) continue;
-      if (!seenExact.has(domain)) {
-        seenExact.add(domain);
-        let bucket = exactMap.get(domain);
-        if (!bucket) {
-          bucket = [];
-          exactMap.set(domain, bucket);
-        }
-        bucket.push(idx);
+      if (!domain || seen.has(domain)) continue;
+      seen.add(domain);
+      let bucket = exactMap.get(domain);
+      if (!bucket) {
+        bucket = [];
+        exactMap.set(domain, bucket);
       }
-      if (canMatchAsParentDomain(domain) && !seenParent.has(domain)) {
-        seenParent.add(domain);
-        let bucket = parentMap.get(domain);
-        if (!bucket) {
-          bucket = [];
-          parentMap.set(domain, bucket);
+      bucket.push(idx);
+      if (canMatchAsParentDomain(domain)) {
+        let pBucket = parentMap.get(domain);
+        if (!pBucket) {
+          pBucket = [];
+          parentMap.set(domain, pBucket);
         }
-        bucket.push(idx);
+        pBucket.push(idx);
       }
     }
   }

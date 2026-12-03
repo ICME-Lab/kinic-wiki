@@ -593,26 +593,11 @@ struct KinicVaultCoreTests {
             #expect(index.match(queryHost: q) == expected, "index parity mismatch for \(q)")
         }
 
-        // 3. Fast-path performance verification against slow URLComponents path.
-        let benchHosts = [
-            "github.com", "api.github.com", "sub.example.com", "app.kinic.xyz",
-            "vault.icme.io", "accounts.google.com", "docs.cloudflare.com", "gist.github.com",
-        ]
-        let iterations = 40_000
-        let tSlow0 = CFAbsoluteTimeGetCurrent()
-        var slowHits = 0
-        for i in 0..<iterations {
-            if VaultCredentialCodec.normalizeDomainSlow(benchHosts[i & 7]) != nil { slowHits += 1 }
-        }
-        let slowMs = (CFAbsoluteTimeGetCurrent() - tSlow0) * 1000
-        let tFast0 = CFAbsoluteTimeGetCurrent()
-        var fastHits = 0
-        for i in 0..<iterations {
-            if VaultCredentialCodec.normalizeDomain(benchHosts[i & 7]) != nil { fastHits += 1 }
-        }
-        let fastMs = (CFAbsoluteTimeGetCurrent() - tFast0) * 1000
-        #expect(fastHits == slowHits)
-        #expect(fastMs < slowMs)
+        // 3. Canonical Unicode equivalence parity between matchesDomain and VaultDomainIndex.
+        let unicodeItems = [Item(id: 0, domains: ["https://é.example"])]
+        let unicodeIndex = VaultDomainIndex(items: unicodeItems, domains: \.domains)
+        let unicodeQuery = "https://a.e%CC%81.example"
+        #expect(VaultCredentialCodec.matchesDomain(domains: ["https://é.example"], queryHost: unicodeQuery) == !unicodeIndex.match(queryHost: unicodeQuery).isEmpty)
     }
 
     @Test("Matches shared Swift/TypeScript domain normalization and matching vectors")

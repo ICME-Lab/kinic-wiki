@@ -117,7 +117,7 @@ public enum VaultCredentialCodec {
     @inline(__always)
     private static func isFastNormalizedHost(_ raw: String) -> Bool {
         var mutable = raw
-        if let result = mutable.withUTF8({ buf -> Bool in
+        return mutable.withUTF8 { buf -> Bool in
             let count = buf.count
             guard count >= 3, count <= 255 else { return false }
             var hasDot = false
@@ -158,10 +158,7 @@ public enum VaultCredentialCodec {
                 if restHex { return false }
             }
             return true
-        }) as Bool? {
-            return result
         }
-        return false
     }
 
     public static func normalizeDomain(_ raw: String) -> String? {
@@ -223,10 +220,10 @@ public enum VaultCredentialCodec {
         else {
             return nil
         }
-        let isHttp = scheme == nil || scheme == "http" || scheme == "https"
+        let isSpecialScheme = scheme == nil || scheme == "http" || scheme == "https" || scheme == "ws" || scheme == "wss" || scheme == "ftp"
         if endsInNumber(host) {
             guard let normalized = normalizeIPv4Host(host) else { return nil }
-            if !isHttp && normalized != host { return nil }
+            if !isSpecialScheme && normalized != host { return nil }
             return normalized
         }
         if host != "localhost" && !host.contains(".") {
@@ -368,21 +365,11 @@ public enum VaultCredentialCodec {
         guard let target = normalizeDomain(queryHost), let domains, !domains.isEmpty else {
             return false
         }
-        let targetUtf8 = target.utf8
-        let targetLen = targetUtf8.count
-        for raw in domains {
-            guard let domain = normalizeDomain(raw) else { continue }
+        return domains.contains { raw in
+            guard let domain = normalizeDomain(raw) else { return false }
             if domain == target { return true }
-            let diff = targetLen - domain.utf8.count
-            if diff > 1,
-               targetUtf8[targetUtf8.index(targetUtf8.startIndex, offsetBy: diff - 1)] == 0x2E,
-               target.hasSuffix(domain),
-               canMatchAsParentDomain(domain)
-            {
-                return true
-            }
+            return canMatchAsParentDomain(domain) && target.hasSuffix(".\(domain)")
         }
-        return false
     }
 
     public static func parse(_ data: Data) -> VaultCredentialRecord {
@@ -476,16 +463,13 @@ public struct VaultDomainIndex<Item> {
         for (index, item) in items.enumerated() {
             let domains = getDomains(item)
             guard !domains.isEmpty else { continue }
-            var seenExact = Set<String>()
-            var seenParent = Set<String>()
+            var seen = Set<String>()
             for raw in domains {
-                guard let domain = VaultCredentialCodec.normalizeDomain(raw) else { continue }
-                if seenExact.insert(domain).inserted {
-                    exact[domain, default: []].append(index)
-                }
-                if VaultCredentialCodec.canMatchAsParentDomain(domain),
-                   seenParent.insert(domain).inserted
-                {
+                guard let domain = VaultCredentialCodec.normalizeDomain(raw),
+                      seen.insert(domain).inserted
+                else { continue }
+                exact[domain, default: []].append(index)
+                if VaultCredentialCodec.canMatchAsParentDomain(domain) {
                     parent[domain, default: []].append(index)
                 }
             }

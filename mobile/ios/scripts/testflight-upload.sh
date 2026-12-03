@@ -200,13 +200,30 @@ fi
 
 [[ -n "$asc_profile" ]] || fail "ASC_PROFILE is required"
 
-parse_json_stdin() {
+parse_asc_json() {
   node -e '
     const fs = require("fs");
+    const mode = process.argv[1];
     const v = JSON.parse(fs.readFileSync(0, "utf8"));
-    const out = eval(process.argv[1]);
-    if (out === null || out === undefined) process.exit(2);
-    process.stdout.write(String(out));
+    const parseDecimal = (raw) => {
+      if (typeof raw !== "string" && typeof raw !== "number") return null;
+      const s = String(raw);
+      if (!/^\d+$/.test(s)) return null;
+      const n = BigInt(s);
+      if (n < 0n || n >= 9223372036854775807n) return null;
+      return n.toString(10);
+    };
+    let out = null;
+    if (mode === "build") {
+      out = parseDecimal(v?.data?.attributes?.version ?? v?.data?.attributes?.buildNumber ?? v?.attributes?.version ?? v?.version ?? v?.buildNumber);
+    } else if (mode === "upload") {
+      out = parseDecimal(v?.data?.[0]?.attributes?.cfBundleVersion ?? "0");
+    } else if (mode === "upload_state") {
+      const r = v?.data ?? [];
+      out = r.length === 1 && typeof r[0]?.attributes?.state?.state === "string" ? r[0].attributes.state.state : null;
+    }
+    if (out === null) process.exit(2);
+    process.stdout.write(out);
   ' "$1"
 }
 
@@ -214,13 +231,13 @@ resolve_next_build_number() {
   local build_json upload_json latest_build latest_upload
   build_json="$(asc --profile "$asc_profile" builds info --app "$asc_app_id" --latest --platform IOS --output json)" \
     || fail "Could not read the latest App Store Connect build with profile $asc_profile"
-  latest_build="$(printf '%s' "$build_json" | parse_json_stdin '(() => { const c = v?.data?.attributes?.version ?? v?.data?.attributes?.buildNumber ?? v?.attributes?.version ?? v?.version ?? v?.buildNumber; return /^\d+$/.test(String(c ?? "")) ? c : null; })()')" \
+  latest_build="$(printf '%s' "$build_json" | parse_asc_json build)" \
     || fail "Could not parse the latest App Store Connect build number"
   upload_json="$(asc --profile "$asc_profile" builds uploads list --app "$asc_app_id" --platform IOS --sort=-cfBundleVersion --limit 1 --output json)" \
     || fail "Could not read the latest App Store Connect upload with profile $asc_profile"
-  latest_upload="$(printf '%s' "$upload_json" | parse_json_stdin '(() => { const c = v?.data?.[0]?.attributes?.cfBundleVersion ?? "0"; return /^\d+$/.test(String(c)) ? c : null; })()')" \
+  latest_upload="$(printf '%s' "$upload_json" | parse_asc_json upload)" \
     || fail "Could not parse the latest App Store Connect upload number"
-  printf '%s\n' "$(( (latest_upload > latest_build ? latest_upload : latest_build) + 1 ))"
+  printf '%s\n' "$(( (10#$latest_upload > 10#$latest_build ? 10#$latest_upload : 10#$latest_build) + 1 ))"
 }
 
 if [[ "$sandbox_mode" == "1" || -z "$build_number" ]]; then
@@ -316,7 +333,7 @@ if signing_style == "manual":
         if schemes_dir.is_dir():
             for sf in schemes_dir.glob("*.xcscheme"):
                 sf.write_text(sf.read_text().replace(f"container:{src.name}", f"container:{dst.name}"))
-    except Exception:
+    except BaseException:
         shutil.rmtree(dst, ignore_errors=True)
         raise
     print(dst)
@@ -394,7 +411,7 @@ upload_json="$(asc --profile "$asc_profile" builds uploads list \
   --cf-bundle-version "$build_number" \
   --platform IOS \
   --output json)" || fail "Could not verify the App Store Connect upload"
-upload_state="$(printf '%s' "$upload_json" | parse_json_stdin '(() => { const r = v?.data ?? []; return r.length === 1 && typeof r[0]?.attributes?.state?.state === "string" ? r[0].attributes.state.state : null; })()')" \
+upload_state="$(printf '%s' "$upload_json" | parse_asc_json upload_state)" \
   || fail "Could not resolve the App Store Connect upload state"
 [[ "$upload_state" == "COMPLETE" ]] \
   || fail "App Store Connect rejected or has not completed the upload (state: $upload_state)"
