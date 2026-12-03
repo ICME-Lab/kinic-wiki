@@ -11,6 +11,8 @@ use crate::fs_helpers::{file_search_title, prefix_filter_sql_for_column};
 const SEARCH_CANDIDATE_MULTIPLIER: u32 = 4;
 const FTS_RANK_SCALE: f32 = 10_000.0;
 const FTS_TERM_MAX_CHARS: usize = 64;
+const MAX_FTS_TERMS: usize = 16;
+const MAX_SUBSTRING_TERMS: usize = 12;
 const PATH_EXACT_SCORE: f32 = -600_000_000.0;
 const BASENAME_EXACT_SCORE: f32 = -500_000_000.0;
 const BASENAME_PREFIX_SCORE: f32 = -400_000_000.0;
@@ -32,6 +34,10 @@ pub(crate) struct SearchQueryPlan {
     // (FTS matches the longer terms alone) and false negatives (an all-short
     // query otherwise relies on a contiguous substring that never occurs).
     pub(crate) short_terms: Vec<String>,
+    // Content terms extracted from whitespace terms (with script-boundary
+    // segmentation for CJK/mixed-script tokens), used for CJK substring
+    // fallback and light-preview anchoring.
+    content_terms: Vec<String>,
     exact_fts: Option<String>,
     recall_fts: Option<String>,
     has_cjk: bool,
@@ -91,13 +97,26 @@ pub(crate) fn build_search_query_plan(query_text: &str) -> Option<SearchQueryPla
         .collect::<Vec<_>>();
     let mut fts_terms = Vec::new();
     let mut seen_fts = std::collections::HashSet::new();
+    let mut content_terms = Vec::new();
+    let mut seen_content = std::collections::HashSet::new();
     for term in &whitespace_terms {
-        if term.chars().count() < 3 {
-            continue;
-        }
-        let trimmed: String = term.chars().take(FTS_TERM_MAX_CHARS).collect();
-        if seen_fts.insert(trimmed.clone()) {
-            fts_terms.push(trimmed);
+        let segments = if contains_cjk(term) {
+            segment_cjk_query_token(term)
+        } else {
+            vec![term.clone()]
+        };
+        for seg in segments {
+            let lowered_seg = seg.to_lowercase();
+            if seen_content.insert(lowered_seg) {
+                content_terms.push(seg.clone());
+            }
+            if seg.chars().count() < 3 || fts_terms.len() >= MAX_FTS_TERMS {
+                continue;
+            }
+            let trimmed: String = seg.chars().take(FTS_TERM_MAX_CHARS).collect();
+            if seen_fts.insert(trimmed.clone()) {
+                fts_terms.push(trimmed);
+            }
         }
     }
     let exact_fts = (!fts_terms.is_empty()).then(|| join_fts_terms(&fts_terms, " "));
@@ -107,11 +126,128 @@ pub(crate) fn build_search_query_plan(query_text: &str) -> Option<SearchQueryPla
         lowered_query,
         path_terms,
         short_terms,
+        content_terms,
         exact_fts,
         recall_fts,
         has_cjk,
         has_short_term,
     })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScriptClass {
+    AsciiWord,
+    Han,
+    Katakana,
+    Hiragana,
+    Hangul,
+    Other,
+}
+
+fn char_script_class(ch: char) -> ScriptClass {
+    if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-') {
+        ScriptClass::AsciiWord
+    } else if matches!(
+        ch as u32,
+        0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF
+    ) {
+        ScriptClass::Han
+    } else if matches!(ch as u32, 0x30A1..=0x30FA | 0x30FC..=0x30FF) {
+        ScriptClass::Katakana
+    } else if matches!(ch as u32, 0x3040..=0x309F) {
+        ScriptClass::Hiragana
+    } else if matches!(
+        ch as u32,
+        0xAC00..=0xD7AF | 0x1100..=0x11FF | 0x3130..=0x318F
+    ) {
+        ScriptClass::Hangul
+    } else {
+        ScriptClass::Other
+    }
+}
+
+// Splits a CJK or mixed-script token along Unicode script boundaries so
+// unspaced natural-language queries (e.g. "HonoでJSONを整形したい" or
+// "フリーランスが請求書未払いの時どうする？") produce searchable FTS/content
+// subterms instead of a single unmatchable phrase.
+fn segment_cjk_query_token(token: &str) -> Vec<String> {
+    let mut runs: Vec<(ScriptClass, String)> = Vec::new();
+    let mut current_class: Option<ScriptClass> = None;
+    let mut current = String::new();
+    for ch in token.chars() {
+        let class = char_script_class(ch);
+        if class == ScriptClass::Other {
+            if let Some(prev) = current_class.take()
+                && !current.is_empty()
+            {
+                runs.push((prev, std::mem::take(&mut current)));
+            }
+            continue;
+        }
+        if current_class == Some(class) {
+            current.push(ch);
+        } else {
+            if let Some(prev) = current_class
+                && !current.is_empty()
+            {
+                runs.push((prev, std::mem::take(&mut current)));
+            }
+            current_class = Some(class);
+            current.push(ch);
+        }
+    }
+    if let Some(prev) = current_class
+        && !current.is_empty()
+    {
+        runs.push((prev, current));
+    }
+
+    let cleaned: Vec<(ScriptClass, String)> = runs
+        .into_iter()
+        .filter_map(|(class, text)| {
+            let trimmed = match class {
+                ScriptClass::Katakana => text.trim_start_matches('\u{30FC}'),
+                ScriptClass::AsciiWord => text.trim_matches(|c| matches!(c, '.' | '_' | '-')),
+                _ => text.as_str(),
+            };
+            (!trimmed.is_empty()).then(|| (class, trimmed.to_string()))
+        })
+        .collect();
+
+    if cleaned.is_empty() {
+        return vec![token.to_string()];
+    }
+
+    let has_non_hiragana = cleaned
+        .iter()
+        .any(|(class, _)| *class != ScriptClass::Hiragana);
+    let has_fts_non_hiragana = cleaned
+        .iter()
+        .any(|(class, text)| *class != ScriptClass::Hiragana && text.chars().count() >= 3);
+
+    let mut out = Vec::new();
+    for (class, text) in cleaned {
+        if class == ScriptClass::Hiragana {
+            // Drop hiragana particles/conjugations when the token already
+            // contains a >=3-char content term; preserve standalone hiragana
+            // queries or >=3-char hiragana roots when other runs are short
+            // (e.g. "ふるさと納税").
+            if has_fts_non_hiragana || (has_non_hiragana && text.chars().count() < 3) {
+                continue;
+            }
+        } else if has_fts_non_hiragana && text.chars().count() < 2 {
+            // Drop single-character Han/ASCII glue inside a natural-language
+            // clause that already has >=3-char content terms (e.g. "名", "時").
+            continue;
+        }
+        out.push(text);
+    }
+
+    if out.is_empty() {
+        vec![token.to_string()]
+    } else {
+        out
+    }
 }
 
 pub(crate) fn load_ranked_fts_candidates(
@@ -291,46 +427,22 @@ pub(crate) fn load_path_candidates(
     .map_err(|error| error.to_string())
 }
 
-pub(crate) fn load_content_substring_candidates(
+fn run_content_substring_query(
     conn: &Connection,
-    plan: &SearchQueryPlan,
+    source: &str,
+    predicates: &str,
+    mut values: Vec<crate::sqlite::types::Value>,
     prefix: Option<&str>,
     top_k: i64,
 ) -> Result<Vec<SearchCandidate>, String> {
-    if !plan.has_cjk && !plan.has_short_term {
-        return Ok(Vec::new());
-    }
-    let (mut values, predicates) = if plan.has_cjk {
-        (
-            vec![crate::sqlite::types::Value::from(plan.raw_query.clone())],
-            "instr(content, ?1) > 0".to_string(),
-        )
-    } else {
-        // ASCII-only short-term queries must AND each term individually so an
-        // all-short query (e.g. "AI ML") still matches docs where the terms are
-        // not adjacent (e.g. "AI and ML"), and the longer terms stay required
-        // alongside the short ones.
-        let mut predicates = Vec::new();
-        let mut values = Vec::new();
-        for (index, term) in plan.path_terms.iter().enumerate() {
-            predicates.push(format!("instr(lower(content), ?{}) > 0", index + 1));
-            values.push(crate::sqlite::types::Value::from(term.clone()));
-        }
-        (values, predicates.join(" AND "))
-    };
     let (scope_sql, scope_values) = non_root_prefix(prefix)
         .map(|prefix| prefix_filter_sql_for_column("path", prefix, values.len() + 1))
         .unwrap_or_else(|| (String::new(), Vec::new()));
     values.extend(scope_values);
-    let source = if crate::fs_store::evidence::search_storage_enabled(conn)? {
-        "fs_search_content"
-    } else {
-        "fs_nodes"
-    };
     let sql = format!(
         "SELECT id, path, kind
          FROM {source}
-         WHERE {predicates}{}
+         WHERE ({predicates}){}
          ORDER BY path ASC
          LIMIT {}",
         scope_sql,
@@ -365,15 +477,94 @@ pub(crate) fn load_content_substring_candidates(
     Ok(candidates)
 }
 
+fn build_content_substring_predicates(
+    terms: &[String],
+    joiner: &str,
+) -> (Vec<crate::sqlite::types::Value>, String) {
+    let mut predicates = Vec::with_capacity(terms.len());
+    let mut values = Vec::with_capacity(terms.len());
+    for (index, term) in terms.iter().enumerate() {
+        if term.is_ascii() {
+            predicates.push(format!("instr(lower(content), ?{}) > 0", index + 1));
+            values.push(crate::sqlite::types::Value::from(term.to_lowercase()));
+        } else {
+            predicates.push(format!("instr(content, ?{}) > 0", index + 1));
+            values.push(crate::sqlite::types::Value::from(term.clone()));
+        }
+    }
+    (values, predicates.join(joiner))
+}
+
+pub(crate) fn load_content_substring_candidates(
+    conn: &Connection,
+    plan: &SearchQueryPlan,
+    prefix: Option<&str>,
+    top_k: i64,
+) -> Result<Vec<SearchCandidate>, String> {
+    if !plan.has_cjk && !plan.has_short_term {
+        return Ok(Vec::new());
+    }
+    let source = if crate::fs_store::evidence::search_storage_enabled(conn)? {
+        "fs_search_content"
+    } else {
+        "fs_nodes"
+    };
+    let (values, predicates) = if plan.has_cjk {
+        let capped: &[String] =
+            &plan.content_terms[..plan.content_terms.len().min(MAX_SUBSTRING_TERMS)];
+        build_content_substring_predicates(capped, " AND ")
+    } else {
+        // ASCII-only short-term queries must AND each term individually so an
+        // all-short query (e.g. "AI ML") still matches docs where the terms are
+        // not adjacent (e.g. "AI and ML"), and the longer terms stay required
+        // alongside the short ones.
+        let mut predicates = Vec::new();
+        let mut values = Vec::new();
+        for (index, term) in plan.path_terms.iter().take(MAX_SUBSTRING_TERMS).enumerate() {
+            predicates.push(format!("instr(lower(content), ?{}) > 0", index + 1));
+            values.push(crate::sqlite::types::Value::from(term.clone()));
+        }
+        (values, predicates.join(" AND "))
+    };
+    let mut candidates =
+        run_content_substring_query(conn, source, &predicates, values, prefix, top_k)?;
+    // When a CJK query has no >=3-char FTS terms at all (e.g. "家賃 退去" or
+    // "家賃の値上げ") and the strict AND scan found nothing, fall back to OR
+    // across >=2-char content terms so recall matches the FTS OR stage.
+    if candidates.is_empty() && plan.has_cjk && plan.exact_fts.is_none() {
+        let recall_terms: Vec<String> = plan
+            .content_terms
+            .iter()
+            .filter(|term| term.chars().count() >= 2)
+            .take(MAX_SUBSTRING_TERMS)
+            .cloned()
+            .collect();
+        if recall_terms.len() > 1 {
+            let (or_values, or_predicates) =
+                build_content_substring_predicates(&recall_terms, " OR ");
+            candidates = run_content_substring_query(
+                conn,
+                source,
+                &or_predicates,
+                or_values,
+                prefix,
+                top_k,
+            )?;
+        }
+    }
+    Ok(candidates)
+}
+
 fn non_root_prefix(prefix: Option<&str>) -> Option<&str> {
     prefix.filter(|value| *value != "/")
 }
 
-// Retains only content-based candidates that contain every short term (terms
-// below the FTS trigram minimum) in their path, title, or content. FTS matches
-// on the longer terms alone and would otherwise return documents that miss a
-// short query word. Path-only candidates are unaffected: load_path_candidates
-// already AND-checks every term against the path.
+// Retains content-based candidates that contain every short term (terms below
+// the FTS trigram minimum) in their path, title, or content. When multi-term
+// FTS recall is active (recall_fts is present) and strict filtering would drop
+// every candidate (e.g. a mixed-language query containing an untranslated
+// 2-char CJK term or natural-language noise word), fall back to retaining the
+// FTS recall candidates instead of returning zero hits.
 pub(crate) fn filter_candidates_on_short_terms(
     conn: &Connection,
     candidates: &mut BTreeMap<i64, SearchCandidate>,
@@ -392,6 +583,8 @@ pub(crate) fn filter_candidates_on_short_terms(
     }
     let contents = load_contents_by_id(conn, &content_ids)?;
     let taken = std::mem::take(candidates);
+    let mut strict = BTreeMap::new();
+    let mut fallback = BTreeMap::new();
     for (row_id, candidate) in taken {
         let path_lower = candidate.path.to_lowercase();
         let title_lower = file_search_title(&candidate.path).to_lowercase();
@@ -405,8 +598,15 @@ pub(crate) fn filter_candidates_on_short_terms(
                     .unwrap_or(false)
         });
         if all_short_terms_present {
-            candidates.insert(row_id, candidate);
+            strict.insert(row_id, candidate);
+        } else {
+            fallback.insert(row_id, candidate);
         }
+    }
+    if !strict.is_empty() || plan.recall_fts.is_none() {
+        *candidates = strict;
+    } else {
+        *candidates = fallback;
     }
     Ok(())
 }
@@ -664,7 +864,8 @@ fn build_content_preview(
     let reason = best_content_reason(&candidate.match_reasons)?;
     let (offset, matched_len) = match reason {
         "content_substring" => find_query_anchor(content, &plan.raw_query)
-            .or_else(|| find_terms_anchor(content, &plan.path_terms)),
+            .or_else(|| find_terms_anchor(content, &plan.path_terms))
+            .or_else(|| find_terms_anchor(content, &plan.content_terms)),
         "content_fts" => find_fts_anchor(content, plan),
         _ => None,
     }?;
@@ -787,6 +988,7 @@ fn load_selected_contents(
 fn find_fts_anchor(content: &str, plan: &SearchQueryPlan) -> Option<(usize, usize)> {
     find_query_anchor(content, &plan.raw_query)
         .or_else(|| find_terms_anchor(content, &plan.path_terms))
+        .or_else(|| find_terms_anchor(content, &plan.content_terms))
 }
 
 fn find_query_anchor(content: &str, query: &str) -> Option<(usize, usize)> {
@@ -874,9 +1076,18 @@ fn join_fts_terms(terms: &[String], separator: &str) -> String {
 }
 
 fn contains_cjk(value: &str) -> bool {
-    value.chars().any(
-        |ch| matches!(ch as u32, 0x3040..=0x30ff | 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xf900..=0xfaff),
-    )
+    value.chars().any(|ch| {
+        matches!(
+            ch as u32,
+            0x3040..=0x30ff
+                | 0x3400..=0x4dbf
+                | 0x4e00..=0x9fff
+                | 0xf900..=0xfaff
+                | 0xac00..=0xd7af
+                | 0x1100..=0x11ff
+                | 0x3130..=0x318f
+        )
+    })
 }
 
 fn candidate_limit(top_k: i64) -> i64 {
@@ -983,6 +1194,38 @@ mod tests {
         let anchor =
             find_fts_anchor("prefix beta suffix", &plan).expect("term anchor should exist");
         assert_eq!(anchor.0, 7);
+    }
+
+    #[test]
+    fn cjk_natural_language_plan_segments_mixed_scripts_and_preserves_katakana_prolonged_mark() {
+        let plan = build_search_query_plan("フリーランスが請求書未払いの時どうする？")
+            .expect("plan should exist");
+        assert_eq!(plan.content_terms, vec!["フリーランス", "請求書未払"]);
+        assert_eq!(
+            plan.exact_fts.as_deref(),
+            Some("\"フリーランス\" \"請求書未払\"")
+        );
+        assert_eq!(
+            plan.recall_fts.as_deref(),
+            Some("\"フリーランス\" OR \"請求書未払\"")
+        );
+
+        let mixed = build_search_query_plan("Hono リクエストJSONをZodスキーマで検証する")
+            .expect("mixed plan should exist");
+        assert!(mixed.content_terms.contains(&"JSON".to_string()));
+        assert!(mixed.content_terms.contains(&"Zod".to_string()));
+        assert!(mixed.content_terms.contains(&"スキーマ".to_string()));
+        assert!(mixed.recall_fts.as_deref().unwrap().contains("\"Zod\""));
+
+        // Standalone hiragana root with 2-char Han suffix keeps the hiragana root.
+        let furusato = build_search_query_plan("ふるさと納税").expect("furusato plan should exist");
+        assert_eq!(furusato.content_terms, vec!["ふるさと", "納税"]);
+        assert_eq!(furusato.exact_fts.as_deref(), Some("\"ふるさと\""));
+
+        // Leading prolonged mark noise is trimmed from katakana runs.
+        let noise = build_search_query_plan("ーネ ルーター").expect("noise plan should exist");
+        assert_eq!(noise.content_terms, vec!["ネ", "ルーター"]);
+        assert_eq!(noise.exact_fts.as_deref(), Some("\"ルーター\""));
     }
 
     mod pbt {

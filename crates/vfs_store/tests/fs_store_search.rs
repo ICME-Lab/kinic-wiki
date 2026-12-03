@@ -786,6 +786,121 @@ fn search_nodes_cjk_content_only_match_uses_content_substring() {
 }
 
 #[test]
+fn search_nodes_handles_unspaced_natural_language_cjk_and_mixed_queries() {
+    let (_dir, store) = new_store();
+    ensure_parent_folders(&store, "/Knowledge/tax/side-job.md", 1_710);
+    for (index, (path, content)) in [
+        (
+            "/Knowledge/tax/side-job.md",
+            "給与所得者の副業所得が20万円を超える場合は確定申告が必要です。",
+        ),
+        (
+            "/Knowledge/tax/rental.md",
+            "賃貸物件の退去時にカーペットのシミや通常損耗の家賃精算ルールを確認します。",
+        ),
+        (
+            "/Knowledge/tax/hono-cors.md",
+            "Configure Hono CORS middleware with allowed origin headers.",
+        ),
+        (
+            "/Knowledge/tax/korean-breach.md",
+            "개인정보 유출 사고 발생 시 72시간 이내에 신고해야 합니다.",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        store
+            .write_node(
+                WriteNodeRequest {
+                    database_id: "default".to_string(),
+                    path: path.to_string(),
+                    kind: NodeKind::File,
+                    content: content.to_string(),
+                    metadata_json: "{}".to_string(),
+                    expected_etag: None,
+                },
+                1_711 + index as i64,
+            )
+            .expect("write should succeed");
+    }
+
+    // Unspaced colloquial Japanese query hits directly on first search with light preview anchor.
+    let jp_hits = store
+        .search_nodes(SearchNodesRequest {
+            database_id: "default".to_string(),
+            query_text: "今年副業で35万円くらい稼いだんだけど確定申告いる？".to_string(),
+            prefix: Some("/Knowledge".to_string()),
+            top_k: 5,
+            preview_mode: Some(SearchPreviewMode::Light),
+        })
+        .expect("jp natural search should succeed");
+    assert_eq!(jp_hits[0].path, "/Knowledge/tax/side-job.md");
+    assert!(jp_hits[0].preview.is_some());
+
+    // All-2-char CJK query where terms are non-adjacent in body matches via per-term substring AND/OR.
+    let short_cjk_hits = store
+        .search_nodes(SearchNodesRequest {
+            database_id: "default".to_string(),
+            query_text: "家賃 退去".to_string(),
+            prefix: Some("/Knowledge".to_string()),
+            top_k: 5,
+            preview_mode: Some(SearchPreviewMode::None),
+        })
+        .expect("2-char CJK multi-term search should succeed");
+    assert_eq!(short_cjk_hits[0].path, "/Knowledge/tax/rental.md");
+
+    // Mixed EN + CJK query with an untranslated 2-char CJK term falls back to FTS recall instead of 0 hits.
+    let mixed_hits = store
+        .search_nodes(SearchNodesRequest {
+            database_id: "default".to_string(),
+            query_text: "Hono 日本語 CORS origin 許可".to_string(),
+            prefix: Some("/Knowledge".to_string()),
+            top_k: 5,
+            preview_mode: Some(SearchPreviewMode::None),
+        })
+        .expect("mixed EN+CJK search should succeed");
+    assert_eq!(mixed_hits[0].path, "/Knowledge/tax/hono-cors.md");
+
+    // 2-char Korean (Hangul) query matches via content_substring.
+    let kr_hits = store
+        .search_nodes(SearchNodesRequest {
+            database_id: "default".to_string(),
+            query_text: "유출".to_string(),
+            prefix: Some("/Knowledge".to_string()),
+            top_k: 5,
+            preview_mode: Some(SearchPreviewMode::None),
+        })
+        .expect("2-char Korean search should succeed");
+    assert_eq!(kr_hits[0].path, "/Knowledge/tax/korean-breach.md");
+
+    // query_context with natural-language task + entities hits on first call (no retry needed).
+    let ctx = store
+        .query_context(vfs_types::QueryContextRequest {
+            database_id: "default".to_string(),
+            task: "今年副業で35万円くらい稼いだんだけど確定申告いる？".to_string(),
+            entities: vec![
+                "今年副業".to_string(),
+                "35".to_string(),
+                "万円".to_string(),
+                "確定申告".to_string(),
+            ],
+            namespace: Some("/Knowledge".to_string()),
+            budget_tokens: 4_000,
+            include_evidence: false,
+            depth: 0,
+        })
+        .expect("query_context should succeed");
+    assert!(
+        ctx.search_hits
+            .iter()
+            .any(|hit| hit.path == "/Knowledge/tax/side-job.md"),
+        "query_context should find side-job.md on first call: {:?}",
+        ctx.search_hits
+    );
+}
+
+#[test]
 fn search_nodes_path_only_hits_keep_path_snippets() {
     let (_dir, store) = new_store();
     ensure_parent_folders(&store, "/Knowledge/path-only/unique-title.md", 1_799);
