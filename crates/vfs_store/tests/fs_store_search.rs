@@ -1489,3 +1489,114 @@ fn search_node_paths_filters_deleted_terms_and_orders_deterministically() {
         ]
     );
 }
+
+#[test]
+fn codex_review_regression_cjk_bm25_long_and_or_short_and_ext_han() {
+    let (_dir, store) = new_store();
+    ensure_parent_folders(&store, "/Knowledge/rev/placeholder.md", 1);
+    let put = |path: &str, content: &str, ts: i64| {
+        store
+            .write_node(
+                WriteNodeRequest {
+                    database_id: "default".to_string(),
+                    path: path.to_string(),
+                    kind: NodeKind::File,
+                    content: content.to_string(),
+                    metadata_json: "{}".to_string(),
+                    expected_etag: None,
+                },
+                ts,
+            )
+            .expect("write");
+    };
+
+    // 1. Single CJK term preserves BM25 ranking instead of collapsing to path order.
+    let filler = "関連する一般事項の説明文です。";
+    put(
+        "/Knowledge/rev/a.md",
+        &format!("契約更新 {filler}{filler}{filler}{filler}{filler}{filler}{filler}"),
+        10,
+    );
+    put(
+        "/Knowledge/rev/b.md",
+        &format!("契約更新 {filler}{filler}{filler}{filler}{filler}{filler}{filler}"),
+        11,
+    );
+    put(
+        "/Knowledge/rev/c.md",
+        &format!("契約更新 {filler}{filler}{filler}{filler}{filler}{filler}{filler}"),
+        12,
+    );
+    put(
+        "/Knowledge/rev/z.md",
+        "契約更新 契約更新 契約更新 契約更新 契約更新 契約更新 契約更新 契約更新",
+        13,
+    );
+    let bm25_hits = store
+        .search_nodes(SearchNodesRequest {
+            database_id: "default".to_string(),
+            query_text: "契約更新".to_string(),
+            prefix: Some("/Knowledge/rev".to_string()),
+            top_k: 1,
+            preview_mode: Some(SearchPreviewMode::None),
+        })
+        .expect("bm25 search");
+    assert_eq!(bm25_hits.len(), 1);
+    assert_eq!(bm25_hits[0].path, "/Knowledge/rev/z.md");
+
+    // 2. 13+ terms in ASCII short-term query still require the 13th term ("needle").
+    put(
+        "/Knowledge/rev/numbers-only.md",
+        "01 02 03 04 05 06 07 08 09 10 11 12 only",
+        20,
+    );
+    let long_hits = store
+        .search_nodes(SearchNodesRequest {
+            database_id: "default".to_string(),
+            query_text: "01 02 03 04 05 06 07 08 09 10 11 12 needle".to_string(),
+            prefix: Some("/Knowledge/rev".to_string()),
+            top_k: 5,
+            preview_mode: Some(SearchPreviewMode::None),
+        })
+        .expect("long query search");
+    assert!(long_hits.is_empty());
+
+    // 3. CJK OR fallback enforces required ASCII short term before SQL LIMIT.
+    for i in 1..=4 {
+        put(
+            &format!("/Knowledge/rev/or-a-{i}.md"),
+            "家賃だけの解説",
+            30 + i,
+        );
+    }
+    put("/Knowledge/rev/or-z-match.md", "AI と 退去 の手続き", 35);
+    let or_hits = store
+        .search_nodes(SearchNodesRequest {
+            database_id: "default".to_string(),
+            query_text: "AI 家賃 退去".to_string(),
+            prefix: Some("/Knowledge/rev".to_string()),
+            top_k: 1,
+            preview_mode: Some(SearchPreviewMode::None),
+        })
+        .expect("or short query search");
+    assert_eq!(or_hits.len(), 1);
+    assert_eq!(or_hits[0].path, "/Knowledge/rev/or-z-match.md");
+
+    // 4. Supplementary-plane Han (𠮷 U+20BB7) is preserved during CJK segmentation.
+    put("/Knowledge/rev/ext-han-miss.md", "テストだけの別ページ", 39);
+    put(
+        "/Knowledge/rev/ext-han.md",
+        "テスト向けの𠮷野の案内ページ",
+        40,
+    );
+    let ext_hits = store
+        .search_nodes(SearchNodesRequest {
+            database_id: "default".to_string(),
+            query_text: "テスト𠮷野".to_string(),
+            prefix: Some("/Knowledge/rev".to_string()),
+            top_k: 5,
+            preview_mode: Some(SearchPreviewMode::None),
+        })
+        .expect("ext han search");
+    assert_eq!(ext_hits[0].path, "/Knowledge/rev/ext-han.md");
+}

@@ -53,10 +53,11 @@ use crate::{
         load_outgoing_links, sync_node_links,
     },
     fs_search::{
-        SearchCandidate, build_path_candidates_query, build_previews_for_hits,
-        build_retrieval_previews, build_search_query_plan, filter_candidates_on_short_terms,
-        finalize_hits, load_content_substring_candidates, load_path_candidates,
-        load_ranked_fts_candidates, path_match_score, rerank_candidates, sort_candidates,
+        CONTENT_SUBSTRING_SCORE, SearchCandidate, build_path_candidates_query,
+        build_previews_for_hits, build_retrieval_previews, build_search_query_plan,
+        filter_candidates_on_short_terms, finalize_hits, load_content_substring_candidates,
+        load_path_candidates, load_ranked_fts_candidates, path_match_score, rerank_candidates,
+        sort_candidates,
     },
     fs_search_bench::{self, SearchBenchStage},
     glob_match::{matches_path, validate_pattern},
@@ -592,7 +593,13 @@ impl FsStore {
                     candidates
                         .entry(candidate.row_id)
                         .and_modify(|existing| {
-                            existing.score = existing.score.min(candidate.score);
+                            if candidate.score < CONTENT_SUBSTRING_SCORE {
+                                // Preserve BM25 relative ordering among literal substring matches.
+                                existing.score = candidate.score
+                                    + (existing.score / 1_000_000.0).clamp(-9_999.0, 0.0);
+                            } else if !existing.match_reasons.contains("content_fts") {
+                                existing.score = existing.score.min(candidate.score);
+                            }
                             existing
                                 .match_reasons
                                 .extend(candidate.match_reasons.iter().cloned());

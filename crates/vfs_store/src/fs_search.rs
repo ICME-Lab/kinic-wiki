@@ -19,7 +19,7 @@ const BASENAME_PREFIX_SCORE: f32 = -400_000_000.0;
 const TITLE_SCORE: f32 = -300_000_000.0;
 const PATH_SCORE: f32 = -200_000_000.0;
 const CONTENT_LITERAL_SUBSTRING_SCORE: f32 = -100_010_000.0;
-const CONTENT_SUBSTRING_SCORE: f32 = -100_000_000.0;
+pub(crate) const CONTENT_SUBSTRING_SCORE: f32 = -100_000_000.0;
 const CONTENT_START_PREVIEW_MAX_CHARS: usize = 200;
 const LIGHT_PREVIEW_CONTEXT_CHARS: usize = 24;
 const LIGHT_PREVIEW_MAX_CHARS: usize = 96;
@@ -118,7 +118,7 @@ pub(crate) fn build_search_query_plan(query_text: &str) -> Option<SearchQueryPla
                 continue;
             }
             let trimmed: String = seg.chars().take(FTS_TERM_MAX_CHARS).collect();
-            if seen_fts.insert(trimmed.to_lowercase()) {
+            if seen_fts.insert(trimmed.to_ascii_lowercase()) {
                 fts_terms.push(trimmed);
             }
         }
@@ -171,7 +171,7 @@ fn char_script_class(ch: char) -> ScriptClass {
         ScriptClass::FullwidthAlnum
     } else if matches!(
         ch as u32,
-        0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF
+        0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x323AF
     ) {
         ScriptClass::Han
     } else if matches!(
@@ -442,11 +442,13 @@ fn build_content_fts_prefilter(terms: &[String]) -> Option<String> {
     (!fts_terms.is_empty()).then(|| fts_terms.join(" "))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_content_substring_query(
     conn: &Connection,
     source: &str,
     terms: &[String],
     joiner: &str,
+    required_ascii_short: &[&str],
     prefix: Option<&str>,
     top_k: i64,
     score: f32,
@@ -462,7 +464,22 @@ fn run_content_substring_query(
     } else {
         "content".to_string()
     };
+    let path_col = if fts_prefilter.is_some() {
+        format!("{source}.path")
+    } else {
+        "path".to_string()
+    };
     let (mut values, predicates) = build_content_substring_predicates(terms, joiner, &content_col);
+    let mut extra_sql = String::new();
+    for short in required_ascii_short {
+        let index = values.len() + 1;
+        values.push(crate::sqlite::types::Value::from(
+            short.to_ascii_lowercase(),
+        ));
+        extra_sql.push_str(&format!(
+            " AND (instr(lower({content_col}), ?{index}) > 0 OR instr(lower({path_col}), ?{index}) > 0)"
+        ));
+    }
     let fts_sql = if let Some(query) = fts_prefilter {
         let index = values.len() + 1;
         values.push(crate::sqlite::types::Value::from(query));
@@ -471,14 +488,7 @@ fn run_content_substring_query(
         None
     };
     let (scope_sql, scope_values) = non_root_prefix(prefix)
-        .map(|prefix| {
-            let column = if fts_sql.is_some() {
-                format!("{source}.path")
-            } else {
-                "path".to_string()
-            };
-            prefix_filter_sql_for_column(&column, prefix, values.len() + 1)
-        })
+        .map(|prefix| prefix_filter_sql_for_column(&path_col, prefix, values.len() + 1))
         .unwrap_or_else(|| (String::new(), Vec::new()));
     values.extend(scope_values);
     let sql = if let Some(fts_match) = fts_sql {
@@ -486,7 +496,7 @@ fn run_content_substring_query(
             "SELECT {source}.id, {source}.path, {source}.kind
              FROM fs_nodes_fts
              JOIN {source} ON {source}.id = fs_nodes_fts.rowid
-             WHERE {fts_match} AND ({predicates}){}
+             WHERE {fts_match} AND ({predicates}){extra_sql}{}
              ORDER BY {source}.path ASC
              LIMIT {}",
             scope_sql,
@@ -496,7 +506,7 @@ fn run_content_substring_query(
         format!(
             "SELECT id, path, kind
              FROM {source}
-             WHERE ({predicates}){}
+             WHERE ({predicates}){extra_sql}{}
              ORDER BY path ASC
              LIMIT {}",
             scope_sql,
@@ -566,14 +576,21 @@ pub(crate) fn load_content_substring_candidates(
         "fs_nodes"
     };
     let mut merged: BTreeMap<i64, SearchCandidate> = BTreeMap::new();
+    let required_ascii_short: Vec<&str> = plan
+        .short_terms
+        .iter()
+        .filter(|term| term.is_ascii() && term.chars().any(|ch| ch.is_ascii_alphabetic()))
+        .map(String::as_str)
+        .collect();
     let collect = |merged: &mut BTreeMap<i64, SearchCandidate>,
                    terms: &[String],
                    joiner: &str,
+                   req_short: &[&str],
                    score: f32|
      -> Result<(), String> {
-        for candidate in
-            run_content_substring_query(conn, source, terms, joiner, prefix, top_k, score)?
-        {
+        for candidate in run_content_substring_query(
+            conn, source, terms, joiner, req_short, prefix, top_k, score,
+        )? {
             merged.entry(candidate.row_id).or_insert(candidate);
         }
         Ok(())
@@ -585,11 +602,17 @@ pub(crate) fn load_content_substring_candidates(
                 &mut merged,
                 std::slice::from_ref(&plan.raw_query),
                 " AND ",
+                &[],
                 CONTENT_LITERAL_SUBSTRING_SCORE,
             )?;
         }
-        let capped = &plan.content_terms[..plan.content_terms.len().min(MAX_SUBSTRING_TERMS)];
-        collect(&mut merged, capped, " AND ", CONTENT_SUBSTRING_SCORE)?;
+        collect(
+            &mut merged,
+            &plan.content_terms,
+            " AND ",
+            &[],
+            CONTENT_SUBSTRING_SCORE,
+        )?;
         if merged.is_empty() && plan.exact_fts.is_none() {
             let recall_terms: Vec<String> = plan
                 .content_terms
@@ -599,13 +622,24 @@ pub(crate) fn load_content_substring_candidates(
                 .cloned()
                 .collect();
             if recall_terms.len() > 1 {
-                collect(&mut merged, &recall_terms, " OR ", CONTENT_SUBSTRING_SCORE)?;
+                collect(
+                    &mut merged,
+                    &recall_terms,
+                    " OR ",
+                    &required_ascii_short,
+                    CONTENT_SUBSTRING_SCORE,
+                )?;
                 used_cjk_or_fallback = !merged.is_empty();
             }
         }
     } else {
-        let capped = &plan.path_terms[..plan.path_terms.len().min(MAX_SUBSTRING_TERMS)];
-        collect(&mut merged, capped, " AND ", CONTENT_SUBSTRING_SCORE)?;
+        collect(
+            &mut merged,
+            &plan.path_terms,
+            " AND ",
+            &[],
+            CONTENT_SUBSTRING_SCORE,
+        )?;
     }
     Ok((merged.into_values().collect(), used_cjk_or_fallback))
 }
@@ -1208,6 +1242,7 @@ fn contains_cjk(value: &str) -> bool {
                 | 0x3400..=0x4dbf
                 | 0x4e00..=0x9fff
                 | 0xf900..=0xfaff
+                | 0x20000..=0x323af
                 | 0xac00..=0xd7af
                 | 0x1100..=0x11ff
                 | 0x3130..=0x318f
