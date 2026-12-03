@@ -60,7 +60,8 @@ const STOP_WORDS = new Set([
 const MIN_RELEVANCE_SCORE = 3.5;
 const MAX_HUB_NODE_CONTENT_CHARS = 8_000;
 const PUBLIC_CATALOG_CACHE_TTL_MS = 30_000;
-const CJK_TOKEN = /^[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Hangul}]{2,}$/u;
+const CJK_TOKEN = /^(?:\p{Script=Han}{2,}|\p{Script=Katakana}[\p{Script=Katakana}\u30FC]+|\p{Script=Hiragana}{2,}|\p{Script=Hangul}{2,})$/u;
+const HIRAGANA_ONLY = /^\p{Script=Hiragana}+$/u;
 // Field bitmask: 1 = name (+6), 2 = tags (+5), 4 = body (+2.5)
 const MASK_WEIGHT = [0, 6, 5, 11, 2.5, 8.5, 7.5, 13.5] as const;
 
@@ -93,7 +94,7 @@ export function parseTags(tagsJson: string): string[] {
 
 export function tokenizeMultilingual(text: string): string[] {
   const normalized = text.normalize("NFKC").toLowerCase();
-  const raw = normalized.match(/[a-z0-9][a-z0-9._-]*|\p{Script=Han}{2,}|\p{Script=Katakana}{2,}|\p{Script=Hiragana}{2,}|\p{Script=Hangul}{2,}/gu) ?? [];
+  const raw = normalized.match(/[a-z0-9][a-z0-9._-]*|\p{Script=Han}{2,}|\p{Script=Katakana}[\p{Script=Katakana}\u30FC]+|\p{Script=Hiragana}{2,}|\p{Script=Hangul}{2,}/gu) ?? [];
   const tokens: string[] = [];
   const seen = new Set<string>();
   const push = (t: string) => {
@@ -261,6 +262,106 @@ async function loadPublicCatalogIndex(env: RuntimeEnv, deps: HubRouterDeps): Pro
   return index;
 }
 
+function extractFallbackKeywords(database: DatabaseSummary, tags: string[], queryTokens: string[]): string[] {
+  const fieldWeights = new Map<string, number>();
+  const strongHiragana = new Set<string>();
+  const addField = (text: string, weight: number, allowHiragana: boolean) => {
+    for (const t of tokenizeMultilingual(text)) {
+      if (HIRAGANA_ONLY.test(t)) {
+        if (!allowHiragana) continue;
+        strongHiragana.add(t);
+      }
+      const prev = fieldWeights.get(t) ?? 0;
+      if (weight > prev) fieldWeights.set(t, weight);
+    }
+  };
+  addField(database.name, 6, true);
+  addField(tags.join(" "), 5, true);
+  addField(`${database.description} ${database.llmSummary ?? ""}`, 2.5, false);
+
+  const scored = new Map<string, number>();
+  for (const qTok of queryTokens) {
+    if (HIRAGANA_ONLY.test(qTok)) {
+      if (strongHiragana.has(qTok)) {
+        const w = fieldWeights.get(qTok) ?? 5;
+        scored.set(qTok, Math.max(scored.get(qTok) ?? 0, w + (qTok.length >= 3 ? 1.5 : 0)));
+      }
+      continue;
+    }
+    const exact = fieldWeights.get(qTok);
+    if (exact !== undefined) {
+      const bonus = qTok.length >= 3 ? 1.5 : 0;
+      scored.set(qTok, Math.max(scored.get(qTok) ?? 0, exact + bonus));
+      continue;
+    }
+    if (!CJK_TOKEN.test(qTok)) continue;
+    for (const [dbTok, weight] of fieldWeights) {
+      if (!CJK_TOKEN.test(dbTok) || HIRAGANA_ONLY.test(dbTok)) continue;
+      const candidate = qTok.includes(dbTok) ? dbTok : dbTok.includes(qTok) ? qTok : null;
+      if (!candidate) continue;
+      const score = weight + (candidate.length >= 3 ? 1.5 : 0);
+      scored.set(candidate, Math.max(scored.get(candidate) ?? 0, score));
+    }
+  }
+
+  const ranked = [...scored.entries()]
+    .sort((a, b) => b[1] - a[1] || b[0].length - a[0].length || a[0].localeCompare(b[0]))
+    .map(([term]) => term);
+
+  // Collapse nested CJK variants (e.g. "個人情報保護法" and "個人情報") so a pair uses distinct concepts
+  const distinct: string[] = [];
+  for (const term of ranked) {
+    if (CJK_TOKEN.test(term) && distinct.some((kept) => CJK_TOKEN.test(kept) && (kept.includes(term) || term.includes(kept)))) {
+      continue;
+    }
+    distinct.push(term);
+  }
+  return distinct;
+}
+
+function buildFallbackAttempts(
+  question: string,
+  database: DatabaseSummary,
+  tags: string[],
+  tokens: string[],
+  asciiTokens: string[]
+): Array<{ task: string; entities: string[] }> {
+  const attempts: Array<{ task: string; entities: string[] }> = [];
+  const seen = new Set<string>([question.toLowerCase()]);
+  const add = (words: string[]) => {
+    const clean = words.filter(Boolean);
+    if (!clean.length) return;
+    const task = clean.join(" ");
+    const key = task.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    attempts.push({ task, entities: clean });
+  };
+
+  const matched = extractFallbackKeywords(database, tags, tokens);
+  const matchedSet = new Set(matched);
+  const allAsciiMatched = asciiTokens.length >= 2 && asciiTokens.every((t) => matchedSet.has(t));
+
+  // Preserve ASCII-first retry when all ASCII query terms match the DB (e.g. mixed tech-docs queries)
+  if (allAsciiMatched) {
+    add(asciiTokens);
+  }
+  if (matched.length >= 2) {
+    add(matched.slice(0, 2));
+  }
+  if (matched.length >= 1) {
+    add(matched.slice(0, 1));
+  }
+  if (asciiTokens.length > 0) {
+    add(asciiTokens);
+  }
+  return attempts.slice(0, 2);
+}
+
+function needsSearchFallback(ctx: QueryContext): boolean {
+  return ctx.searchHits.length === 0;
+}
+
 export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps: HubRouterDeps = {}): Promise<AskHubResult> {
   const question = input.question.trim();
   if (!question) {
@@ -290,8 +391,6 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
   const fetchContext = deps.queryContext ?? queryContext;
 
   const asciiTokens = tokens.filter((t) => /^[a-z0-9][a-z0-9._-]*$/iu.test(t)).slice(0, 8);
-  const fallbackTask = asciiTokens.join(" ");
-  const hasAsciiFallback = fallbackTask.length > 0 && fallbackTask.toLowerCase() !== question.toLowerCase();
 
   const summaries: HubRoutedDatasetSummary[] = candidates.map((item) => ({
     database_id: item.database.databaseId,
@@ -312,20 +411,27 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
         includeEvidence: input.include_evidence ?? true,
         depth
       });
-      const onlyIndexFallback =
-        first.searchHits.length === 0 &&
-        (first.nodes.length === 0 || first.nodes.every((n) => n.node.path === "/Knowledge/index.md"));
-      if (!onlyIndexFallback || !hasAsciiFallback) return first;
-      const retried = await fetchContext(env, {
-        databaseId: item.database.databaseId,
-        task: fallbackTask,
-        entities: asciiTokens,
-        namespace: "/Knowledge",
-        budgetTokens: perDbBudget,
-        includeEvidence: input.include_evidence ?? true,
-        depth
-      });
-      return retried.nodes.length > 0 ? retried : first;
+      if (!needsSearchFallback(first)) return first;
+      const fallbackAttempts = buildFallbackAttempts(question, item.database, item.tags, tokens, asciiTokens);
+      let best = first;
+      for (const attempt of fallbackAttempts) {
+        try {
+          const retried = await fetchContext(env, {
+            databaseId: item.database.databaseId,
+            task: attempt.task,
+            entities: attempt.entities,
+            namespace: "/Knowledge",
+            budgetTokens: perDbBudget,
+            includeEvidence: input.include_evidence ?? true,
+            depth
+          });
+          if (!needsSearchFallback(retried)) return retried;
+          if (retried.nodes.length > best.nodes.length) best = retried;
+        } catch {
+          // Optional fallback retry failed; keep best prior result and try remaining attempt
+        }
+      }
+      return best;
     })
   );
 
