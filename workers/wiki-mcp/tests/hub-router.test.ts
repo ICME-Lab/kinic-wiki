@@ -3,6 +3,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   buildHubCatalogIndex,
+  catalogIdfWeight,
   clearHubCatalogCache,
   clipText,
   parseTags,
@@ -16,6 +17,12 @@ import type { DatabaseSummary, QueryContext } from "../src/vfs.js";
 
 const CJK_RE = /^(?:\p{Script=Han}{2,}|\p{Script=Katakana}[\p{Script=Katakana}\u30FC]+|\p{Script=Hiragana}{2,}|\p{Script=Hangul}{2,})$/u;
 
+function referenceIdfWeight(docFreq: number, totalDocs: number): number {
+  if (totalDocs < 3 || docFreq <= 1) return 1;
+  const clampedDf = Math.min(docFreq, totalDocs);
+  return 0.2 + 0.8 * Math.sqrt(Math.max(0, 1 - (clampedDf - 1) / (totalDocs - 1)));
+}
+
 function naiveReferenceSelect(databases: DatabaseSummary[], question: string, preferredIds: string[] = [], max = 5) {
   const qTokens = tokenizeMultilingual(question);
   if (!qTokens.length) return [];
@@ -26,20 +33,33 @@ function naiveReferenceSelect(databases: DatabaseSummary[], question: string, pr
     for (const c of set) if (CJK_RE.test(c) && (tok.includes(c) || c.includes(tok))) return true;
     return false;
   };
-  return databases
+  const active = databases
     .filter((d) => !d.status || d.status.toLowerCase() === "active")
-    .map((d) => {
-      const name = new Set(tokenizeMultilingual(d.name));
-      const tags = new Set(tokenizeMultilingual(parseTags(d.tagsJson).join(" ")));
-      const body = new Set(tokenizeMultilingual(`${d.description} ${d.llmSummary ?? ""}`));
-      let score = 0;
-      for (const tok of qTokens) {
-        if (match(tok, name)) score += 6;
-        if (match(tok, tags)) score += 5;
-        if (match(tok, body)) score += 2.5;
-      }
-      if (score > 0 && pref.has(d.databaseId)) score += 3;
-      return { id: d.databaseId, score: Math.round(score * 100) / 100 };
+    .map((d) => ({
+      d,
+      name: new Set(tokenizeMultilingual(d.name)),
+      tags: new Set(tokenizeMultilingual(parseTags(d.tagsJson).join(" "))),
+      body: new Set(tokenizeMultilingual(`${d.description} ${d.llmSummary ?? ""}`))
+    }));
+  const scores = active.map(() => 0);
+  for (const tok of qTokens) {
+    const perDb = active.map((entry) => {
+      let w = 0;
+      if (match(tok, entry.name)) w += 6;
+      if (match(tok, entry.tags)) w += 5;
+      if (match(tok, entry.body)) w += 2.5;
+      return w;
+    });
+    const df = perDb.filter((w) => w > 0).length;
+    if (df === 0) continue;
+    const idf = referenceIdfWeight(df, active.length);
+    for (let i = 0; i < active.length; i++) scores[i] = scores[i]! + perDb[i]! * idf;
+  }
+  return active
+    .map((entry, i) => {
+      let score = scores[i]!;
+      if (score > 0 && pref.has(entry.d.databaseId)) score += 3;
+      return { id: entry.d.databaseId, score: Math.round(score * 100) / 100 };
     })
     .filter((r) => r.score >= 3.5)
     .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
@@ -486,7 +506,131 @@ describe("hub-router", () => {
     ]);
   });
 
-  it("hides /hub/mcp under private_required and exposes hubMode instructions + ask_hub only in hubMode", async () => {
+  it("damps high-frequency catalog terms via IDF and uses caller-supplied search_terms to bridge vocabulary gaps", async () => {
+    const dbs: DatabaseSummary[] = [
+      {
+        databaseId: "db_corp",
+        name: "日本の会社法・特商法 Pack",
+        description: "会社設立・定款・特商法",
+        llmSummary: "日本の会社実務",
+        tagsJson: JSON.stringify(["日本", "会社法", "特商法"]),
+        status: "active"
+      },
+      {
+        databaseId: "db_labor",
+        name: "日本の労働法・労務 Pack",
+        description: "会社と従業員の労務・カスタマーハラスメント対策義務化",
+        llmSummary: "労働施策総合推進法・カスハラ",
+        tagsJson: JSON.stringify(["日本", "労働法", "カスタマーハラスメント"]),
+        status: "active"
+      },
+      {
+        databaseId: "db_tax",
+        name: "日本の税金・法人税 Pack",
+        description: "会社の法人税・確定申告",
+        llmSummary: "日本の税務",
+        tagsJson: JSON.stringify(["日本", "法人税", "確定申告"]),
+        status: "active"
+      },
+      {
+        databaseId: "db_privacy",
+        name: "日本のプライバシー法 Pack",
+        description: "会社の個人情報保護法対応",
+        llmSummary: "日本のAPPI実務",
+        tagsJson: JSON.stringify(["日本", "個人情報保護法"]),
+        status: "active"
+      }
+    ];
+
+    // Direct IDF boundary checks
+    expect(catalogIdfWeight(1, 100)).toBe(1);
+    expect(catalogIdfWeight(2, 2)).toBe(1);
+    expect(catalogIdfWeight(100, 100)).toBeCloseTo(0.2, 6);
+    expect(catalogIdfWeight(120, 100)).toBeCloseTo(0.2, 6);
+
+    // Universal boilerplate term ("日本" in 4/4 DBs) alone is damped below MIN_RELEVANCE_SCORE (3.5)
+    expect(selectHubCandidates(dbs, "日本")).toEqual([]);
+
+    // Specific shared domain matches stay above MIN_RELEVANCE_SCORE when search_terms is omitted:
+    // (a) 2 of 3 DBs sharing a name token
+    const threeDbs: DatabaseSummary[] = [
+      { databaseId: "db_a", name: "Cloudflare Workers", description: "", llmSummary: "", tagsJson: "[]", status: "active" },
+      { databaseId: "db_b", name: "Cloudflare Pages", description: "", llmSummary: "", tagsJson: "[]", status: "active" },
+      { databaseId: "db_c", name: "Postgres Guide", description: "", llmSummary: "", tagsJson: "[]", status: "active" }
+    ];
+    expect(selectHubCandidates(threeDbs, "Cloudflare").map((c) => c.database.databaseId)).toEqual(["db_a", "db_b"]);
+
+    // (b) 20 of 1,000 DBs sharing a specific single tag
+    const largeCatalog: DatabaseSummary[] = Array.from({ length: 1_000 }, (_, i) => ({
+      databaseId: `db_${String(i).padStart(4, "0")}`,
+      name: `Dataset ${i}`,
+      description: "",
+      llmSummary: "",
+      tagsJson: i < 20 ? '["kubernetes"]' : '["other"]',
+      status: "active"
+    }));
+    expect(selectHubCandidates(largeCatalog, "kubernetes")).toHaveLength(5);
+
+    // Colloquial query with canonical search_terms routes to db_labor, puts search_terms first in entities,
+    // and succeeds ONLY when the retry sends both canonical terms verbatim.
+    const calls: Array<{ db: string; task: string; entities: string[] }> = [];
+    const res = await routeAndQueryHub(
+      {},
+      {
+        question: "お客さんから暴言や土下座要求されたとき会社として何をしなきゃいけないの？",
+        search_terms: ["カスタマーハラスメント", "労働施策総合推進法"],
+        max_databases: 1
+      },
+      {
+        listDatabases: async () => dbs,
+        queryContext: async (_env, input) => {
+          calls.push({ db: input.databaseId, task: input.task, entities: input.entities });
+          return input.task === "カスタマーハラスメント 労働施策総合推進法" &&
+            input.entities.join("|") === "カスタマーハラスメント|労働施策総合推進法"
+            ? mockContext(input.task, "/Knowledge/jp/customer-harassment/rules.md", "2026年カスハラ対策義務化", true)
+            : mockContext(input.task, "/Knowledge/index.md", "# index", false);
+        }
+      }
+    );
+    expect(res.matched).toBe(true);
+    expect(res.selected_databases[0]?.database_id).toBe("db_labor");
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.entities.slice(0, 2)).toEqual(["カスタマーハラスメント", "労働施策総合推進法"]);
+    expect(calls[1]).toEqual({
+      db: "db_labor",
+      task: "カスタマーハラスメント 労働施策総合推進法",
+      entities: ["カスタマーハラスメント", "労働施策総合推進法"]
+    });
+
+    // Equivalent whitespace/NFKC and duplicate search_terms do not consume both fallback slots
+    clearHubCatalogCache();
+    const dedupeDb: DatabaseSummary = {
+      databaseId: "db_dedupe",
+      name: "alpha beta guide",
+      description: "alpha beta gamma reference",
+      llmSummary: "",
+      tagsJson: JSON.stringify(["alpha", "beta", "gamma"]),
+      status: "active"
+    };
+    const dedupeCalls: string[] = [];
+    await routeAndQueryHub(
+      {},
+      {
+        question: "alpha beta 教えて",
+        search_terms: ["alpha  beta", "ALPHA beta", "gamma"]
+      },
+      {
+        listDatabases: async () => [dedupeDb],
+        queryContext: async (_env, input) => {
+          dedupeCalls.push(input.task);
+          return mockContext(input.task, "/Knowledge/index.md", "# index", false);
+        }
+      }
+    );
+    expect(dedupeCalls).toEqual(["alpha beta 教えて", "alpha beta gamma", "alpha beta"]);
+  });
+
+  it("hides /hub/mcp under private_required and exposes hubMode instructions + ask_hub (with search_terms) only in hubMode", async () => {
     for (const method of ["GET", "POST", "OPTIONS"]) {
       const response = await handleMcpRequest(new Request("https://example.com/hub/mcp", { method }), { MCP_ACCESS_POLICY: "private_required" });
       expect(response.status).toBe(404);
@@ -499,7 +643,9 @@ describe("hub-router", () => {
       await hubClient.connect(clientTransport);
       expect(hubClient.getInstructions()).toContain("ask_hub");
       const { tools } = await hubClient.listTools();
-      expect(tools.map((t) => t.name)).toContain("ask_hub");
+      const askHub = tools.find((t) => t.name === "ask_hub");
+      expect(askHub).toBeDefined();
+      expect(askHub?.inputSchema.properties).toHaveProperty("search_terms");
       expect(tools).toHaveLength(8);
     } finally {
       await hubClient.close();
@@ -590,5 +736,40 @@ describe("hub-router", () => {
     const speedup = naiveMs / Math.max(fastMs, 0.001);
     console.log(JSON.stringify({ event: "hub_router_cjk_benchmark", dbs: 1000, queries: 40, naiveMs: +naiveMs.toFixed(2), fastMs: +fastMs.toFixed(2), speedup: `${speedup.toFixed(1)}x` }));
     expect(speedup).toBeGreaterThan(20);
+  });
+
+  it("Property: catalogIdfWeight is finite, bounded in [0.2, 1.0], monotone non-increasing, and search_terms expansion is idempotent", () => {
+    // Boundary & adversarial non-finite inputs
+    for (const df of [NaN, Infinity, -Infinity, -5, 0, 1, 2, 10, 1000]) {
+      for (const n of [NaN, Infinity, -Infinity, -1, 0, 1, 2, 3, 10, 100]) {
+        const w = catalogIdfWeight(df, n);
+        expect(Number.isFinite(w)).toBe(true);
+        expect(w).toBeGreaterThanOrEqual(0.2 - 1e-12);
+        expect(w).toBeLessThanOrEqual(1.0 + 1e-12);
+      }
+    }
+    // Monotonicity & exact endpoint values for N >= 3
+    for (const n of [3, 5, 10, 50, 1000]) {
+      expect(catalogIdfWeight(1, n)).toBe(1);
+      expect(catalogIdfWeight(n, n)).toBeCloseTo(0.2, 12);
+      expect(catalogIdfWeight(n + 5, n)).toBeCloseTo(0.2, 12);
+      let prev = 1;
+      for (let df = 1; df <= n; df++) {
+        const cur = catalogIdfWeight(df, n);
+        expect(cur).toBeLessThanOrEqual(prev + 1e-12);
+        prev = cur;
+      }
+    }
+
+    // search_terms idempotency: duplicating/case-varying/NFKC-varying search_terms never double-counts scores
+    const dbs: DatabaseSummary[] = [
+      { databaseId: "a", name: "印紙税 電子契約 ガイド", description: "契約書の印紙税ルール", llmSummary: "", tagsJson: JSON.stringify(["印紙税", "電子契約"]), status: "active" },
+      { databaseId: "b", name: "一般契約書 ガイド", description: "日本の契約書実務", llmSummary: "", tagsJson: JSON.stringify(["契約書"]), status: "active" },
+      { databaseId: "c", name: "税務実務 ガイド", description: "日本の税務全般", llmSummary: "", tagsJson: JSON.stringify(["税務"]), status: "active" }
+    ];
+    const index = buildHubCatalogIndex(dbs);
+    const once = selectHubCandidatesFromIndex(index, "PDFで契約書を送るとき", { searchTerms: ["印紙税", "電子契約"] });
+    const dup = selectHubCandidatesFromIndex(index, "PDFで契約書を送るとき", { searchTerms: ["印紙税", "電子契約", "　印紙税　", "電子契約", "印紙税 電子契約"] });
+    expect(dup).toEqual(once);
   });
 });

@@ -4,6 +4,7 @@ export type ScoredHubCandidate = { database: DatabaseSummary; tags: string[]; sc
 
 export type AskHubInput = {
   question: string;
+  search_terms?: string[];
   preferred_database_ids?: string[];
   max_databases?: number;
   budget_tokens?: number;
@@ -198,13 +199,56 @@ export function clipText(text: string, maxChars: number): string {
   return text.slice(0, end);
 }
 
+export function catalogIdfWeight(docFreq: number, totalDocs: number): number {
+  if (!Number.isFinite(docFreq) || !Number.isFinite(totalDocs) || totalDocs < 3 || docFreq <= 1) return 1;
+  const clampedDf = Math.min(docFreq, totalDocs);
+  const ratio = (clampedDf - 1) / (totalDocs - 1);
+  return 0.2 + 0.8 * Math.sqrt(Math.max(0, 1 - ratio));
+}
+
+function normalizePhrase(text: string): string {
+  return text.normalize("NFKC").trim().replace(/\s+/gu, " ");
+}
+
+function dedupeNormalizedTerms(terms: string[] | undefined, limit: number): string[] {
+  if (!terms?.length) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of terms) {
+    const clean = normalizePhrase(raw);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+function mergeQueryTokens(question: string, searchTerms?: string[]): string[] {
+  const base = tokenizeMultilingual(question);
+  if (!searchTerms?.length) return base;
+  const seen = new Set(base);
+  const merged = [...base];
+  for (const term of searchTerms) {
+    for (const tok of tokenizeMultilingual(term)) {
+      if (seen.has(tok)) continue;
+      seen.add(tok);
+      merged.push(tok);
+    }
+  }
+  return merged;
+}
+
 export function selectHubCandidatesFromIndex(
   index: HubCatalogIndex,
   question: string,
-  options: { preferredDatabaseIds?: string[]; maxCandidates?: number } = {}
+  options: { preferredDatabaseIds?: string[]; maxCandidates?: number; searchTerms?: string[] } = {}
 ): ScoredHubCandidate[] {
-  const tokens = tokenizeMultilingual(question);
-  if (!tokens.length || !index.entries.length) return [];
+  const tokens = mergeQueryTokens(question, options.searchTerms);
+  const totalDocs = index.entries.length;
+  if (!tokens.length || !totalDocs) return [];
 
   const preferredIds = options.preferredDatabaseIds?.length
     ? new Set(options.preferredDatabaseIds.map((id) => id.trim()).filter(Boolean))
@@ -241,21 +285,24 @@ export function selectHubCandidatesFromIndex(
       }
       for (let i = 0; i < seenCjkTerms.length; i++) cjkTermSeen[seenCjkTerms[i]!] = 0;
       seenCjkTerms.length = 0;
+      if (tokenTouched.length === 0) continue;
+      const idf = catalogIdfWeight(tokenTouched.length, totalDocs);
       for (let i = 0; i < tokenTouched.length; i++) {
         const idx = tokenTouched[i]!;
         if (scores[idx] === 0) touched.push(idx);
-        scores[idx] = scores[idx]! + MASK_WEIGHT[tokenMasks[idx]!]!;
+        scores[idx] = scores[idx]! + MASK_WEIGHT[tokenMasks[idx]!]! * idf;
         tokenMasks[idx] = 0;
       }
       tokenTouched.length = 0;
     } else {
       const postingsList = index.postings.get(token);
       if (!postingsList) continue;
+      const idf = catalogIdfWeight(postingsList.length, totalDocs);
       for (let i = 0; i < postingsList.length; i++) {
         const packed: number = postingsList[i]!;
         const idx = packed >>> 3;
         if (scores[idx] === 0) touched.push(idx);
-        scores[idx] = scores[idx]! + MASK_WEIGHT[packed & 7]!;
+        scores[idx] = scores[idx]! + MASK_WEIGHT[packed & 7]! * idf;
       }
     }
   }
@@ -295,7 +342,7 @@ export function selectHubCandidatesFromIndex(
 export function selectHubCandidates(
   databases: DatabaseSummary[],
   question: string,
-  options: { preferredDatabaseIds?: string[]; maxCandidates?: number } = {}
+  options: { preferredDatabaseIds?: string[]; maxCandidates?: number; searchTerms?: string[] } = {}
 ): ScoredHubCandidate[] {
   return selectHubCandidatesFromIndex(buildHubCatalogIndex(databases), question, options);
 }
@@ -361,24 +408,21 @@ function extractFallbackKeywords(database: DatabaseSummary, tags: string[], quer
   return distinct;
 }
 
-function normalizeAttemptKey(text: string): string {
-  return text.normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").trim();
-}
-
 function buildFallbackAttempts(
   question: string,
   database: DatabaseSummary,
   tags: string[],
   tokens: string[],
-  asciiTokens: string[]
+  asciiTokens: string[],
+  searchTerms: string[]
 ): Array<{ task: string; entities: string[] }> {
   const attempts: Array<{ task: string; entities: string[] }> = [];
-  const seen = new Set<string>([normalizeAttemptKey(question)]);
+  const seen = new Set<string>([normalizePhrase(question).toLowerCase()]);
   const add = (words: string[]) => {
-    const clean = words.filter(Boolean);
+    const clean = dedupeNormalizedTerms(words, 8);
     if (!clean.length) return;
     const task = clean.join(" ");
-    const key = normalizeAttemptKey(task);
+    const key = normalizePhrase(task).toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
     attempts.push({ task, entities: clean });
@@ -386,8 +430,11 @@ function buildFallbackAttempts(
 
   const matched = extractFallbackKeywords(database, tags, tokens);
   const matchedSet = new Set(matched);
+  const cleanSearchTerms = dedupeNormalizedTerms(searchTerms, 2);
   if (asciiTokens.length >= 2 && asciiTokens.every((t) => matchedSet.has(t))) add(asciiTokens);
+  if (cleanSearchTerms.length > 0) add(cleanSearchTerms);
   if (matched.length >= 2) add(matched.slice(0, 2));
+  if (cleanSearchTerms.length > 1) add(cleanSearchTerms.slice(0, 1));
   if (matched.length >= 1) add(matched.slice(0, 1));
   if (asciiTokens.length > 0) add(asciiTokens);
   return attempts.slice(0, 2);
@@ -408,10 +455,12 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
     return { matched: false, reason: "no_visible_databases", question, selected_databases: [], results: [] };
   }
 
+  const searchTerms = dedupeNormalizedTerms(input.search_terms, 12);
   const maxDatabases = clamp(input.max_databases, 2, 1, 3);
   const candidates = selectHubCandidatesFromIndex(index, question, {
     preferredDatabaseIds: input.preferred_database_ids,
-    maxCandidates: maxDatabases
+    maxCandidates: maxDatabases,
+    searchTerms
   });
   if (!candidates.length) {
     return { matched: false, reason: "no_relevant_dataset", question, selected_databases: [], results: [] };
@@ -420,8 +469,10 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
   const publicOrigin = (env.KINIC_WIKI_PUBLIC_ORIGIN ?? "https://wiki.kinic.xyz").replace(/\/+$/u, "");
   const buildUrl = deps.databaseUrl ?? ((_e, id) => `${publicOrigin}/db/${encodeURIComponent(id)}`);
   const perDbBudget = Math.floor(clamp(input.budget_tokens, 4_000, 1_000, 16_000) / candidates.length);
-  const tokens = tokenizeMultilingual(question);
-  const entities = tokens.slice(0, 8);
+  const questionTokens = tokenizeMultilingual(question);
+  const searchTermTokens = searchTerms.length ? tokenizeMultilingual(searchTerms.join(" ")) : [];
+  const tokens = [...new Set([...questionTokens, ...searchTermTokens])];
+  const entities = [...new Set([...searchTermTokens, ...questionTokens])].slice(0, 8);
   const depth = clamp(input.depth, 1, 0, 2);
   const fetchContext = deps.queryContext ?? queryContext;
 
@@ -447,7 +498,7 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
         depth
       });
       if (!needsSearchFallback(first)) return first;
-      const fallbackAttempts = buildFallbackAttempts(question, item.database, item.tags, tokens, asciiTokens);
+      const fallbackAttempts = buildFallbackAttempts(question, item.database, item.tags, tokens, asciiTokens, searchTerms);
       let best = first;
       for (const attempt of fallbackAttempts) {
         try {
