@@ -286,6 +286,13 @@ const contextOutputSchema = z.object({
 
 const askHubInputSchema = {
   question: z.string().min(1).max(2000),
+  search_terms: z
+    .array(z.string().min(1).max(120))
+    .max(12)
+    .optional()
+    .describe(
+      "Optional canonical domain terms, statutes, technical concepts, or multilingual synonyms expanded from colloquial wording in `question` to improve dataset routing and retrieval."
+    ),
   preferred_database_ids: z.array(z.string().min(1)).max(20).optional(),
   max_databases: z.number().int().min(1).max(3).optional(),
   budget_tokens: z.number().int().min(1000).max(16000).optional(),
@@ -727,7 +734,7 @@ export function createServer(
       "ask_hub",
       {
         description:
-          "Public datasets only: automatically select the most relevant public Kinic Wiki Knowledge Hub dataset(s) for a user question and return grounded context with provenance and source evidence. Returns matched=false when no public dataset is relevant. For private or purchased Marketplace databases, use the authenticated /mcp endpoint.",
+          "Public datasets only: automatically select the most relevant public Kinic Wiki Knowledge Hub dataset(s) for a user question and return grounded context with provenance and source evidence. When the user's question uses colloquial or everyday phrasing, also pass canonical domain terms or synonyms in search_terms to bridge vocabulary gaps. Returns matched=false when no public dataset is relevant. For private or purchased Marketplace databases, use the authenticated /mcp endpoint.",
         inputSchema: askHubInputSchema,
         outputSchema: askHubOutputSchema,
         annotations: TOOL_ANNOTATIONS,
