@@ -5,7 +5,14 @@ on:
   push:
     branches:
       - main
+  schedule:
+    # Daily full regression across all areas at 03:00 JST (18:00 UTC)
+    - cron: "0 18 * * *"
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   cli-release-guards:
@@ -28,6 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       vault: ${{ steps.paths.outputs.vault }}
+      vault_acceptance: ${{ steps.paths.outputs.vault_acceptance }}
       canister: ${{ steps.paths.outputs.canister }}
       rust_all: ${{ steps.paths.outputs.rust_all }}
       cli_docs: ${{ steps.paths.outputs.cli_docs }}
@@ -62,9 +70,10 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [[ "${{ github.event_name }}" != "pull_request" ]]; then
+          emit_all_true() {
             {
               echo "vault=true"
+              echo "vault_acceptance=true"
               echo "canister=true"
               echo "rust_all=true"
               echo "cli_docs=true"
@@ -79,10 +88,24 @@ jobs:
               echo "skill_registry_web=true"
               echo "ios=true"
             } >> "$GITHUB_OUTPUT"
+          }
+
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            base_ref="${{ github.event.pull_request.base.sha }}"
+            head_ref="${{ github.event.pull_request.head.sha }}"
+            changed="$(git diff --name-only "$base_ref" "$head_ref")"
+          elif [[ "${{ github.event_name }}" == "push" ]]; then
+            base_ref="${{ github.event.before }}"
+            head_ref="${{ github.sha }}"
+            if [[ -z "$base_ref" || "$base_ref" == "0000000000000000000000000000000000000000" ]] || ! git cat-file -e "${base_ref}^{commit}" 2>/dev/null; then
+              emit_all_true
+              exit 0
+            fi
+            changed="$(git diff --name-only "$base_ref" "$head_ref")"
+          else
+            emit_all_true
             exit 0
           fi
-
-          changed="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
 
           has_path() {
             local pattern="$1"
@@ -102,6 +125,7 @@ jobs:
           js_workspace='(^package\.json$|^pnpm-lock\.yaml$|^pnpm-workspace\.yaml$|^\.npmrc$|^tools/candid/|^patches/|^scripts/cloudflare/|^crates/vfs_canister/vfs\.did$)'
 
           printf '%s\n' "$changed" | node scripts/vault-ci-paths.mjs
+          set_output vault_acceptance '^(package\.json$|pnpm-(lock|workspace)\.yaml$|\.npmrc$|tools/candid/|patches/|crates/(vault_|vfs_canister/|vfs_runtime/|kinic_cycle_grants/|credit_bridge_types/)|packages/(vault-client/|vault-candid/|credit-bridge-candid/|payments/|ii-server/)|(vaultbrowser|wikibrowser)/|scripts/.*vault.*|pocketic-tests/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|\.github/workflows/ci\.yml$)'
           set_output canister '^(packages/vfs-client-core/api-guidance\.json$|Cargo\.lock|crates/(vfs_canister|vfs_runtime|vfs_types|vfs_store|wiki_domain|kinic_sqlite_compat|kinic_cycle_grants|credit_bridge_types)/|docs/DB_LIFECYCLE\.md|scripts/(build-vfs-canister|check-build-vfs-canister-guard)\.(sh|mjs)|scripts/build-icp-cli-login\.mjs|extensions/wiki-clipper/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)'
           set_output rust_all '^(Cargo\.(toml|lock)$|vendor/ic-agent/|examples/learning/|crates/(vfs_canister|vfs_runtime|vfs_types|vfs_cli_app|vfs_cli_core|vfs_client|vfs_store|wiki_domain|ic_sqlite_vfs_probe|kinic_sqlite_compat|kinic_cycle_grants|credit_bridge_types|vault_canister|vault_store|vault_service|vault_types)/|scripts/(kinic_vfs_cli_release_version|package_kinic_vfs_cli)\.sh)'
           set_output cli_docs '^(docs/CLI\.md|\.github/workflows/ci\.yml)$'
@@ -127,8 +151,8 @@ jobs:
                 in_ios { print }
               '
             }
-            base_ios_configuration="$(git show '${{ github.event.pull_request.base.sha }}:.github/workflows/ci.yml' | ios_configuration)"
-            head_ios_configuration="$(git show '${{ github.event.pull_request.head.sha }}:.github/workflows/ci.yml' | ios_configuration)"
+            base_ios_configuration="$(git show "${base_ref}:.github/workflows/ci.yml" | ios_configuration)"
+            head_ios_configuration="$(git show "${head_ref}:.github/workflows/ci.yml" | ios_configuration)"
             if [[ "$base_ios_configuration" != "$head_ios_configuration" ]]; then
               ios_changed=true
             fi
@@ -144,6 +168,13 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: corepack enable && corepack prepare pnpm@11.0.8 --activate
+      - name: Cache pnpm store
+        uses: actions/cache@v5
+        with:
+          path: ~/.local/share/pnpm/store
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
       - run: pnpm install --frozen-lockfile
       - name: Verify local dependency security patches
         run: pnpm test:dependency-patches
@@ -689,6 +720,13 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: corepack enable && corepack prepare pnpm@11.0.8 --activate
+      - name: Cache pnpm store
+        uses: actions/cache@v5
+        with:
+          path: ~/.local/share/pnpm/store
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
       - run: pnpm install --frozen-lockfile
       - run: npm ci --prefix pocketic-tests --ignore-scripts
       - run: rustup toolchain install --profile minimal && rustup target add wasm32-unknown-unknown
@@ -735,7 +773,7 @@ jobs:
 
   vault-wasm-acceptance:
     needs: [changes, vault-fast-check]
-    if: needs.changes.outputs.vault == 'true'
+    if: needs.changes.outputs.vault_acceptance == 'true' || contains(github.event.pull_request.labels.*.name, 'run-e2e')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -747,6 +785,13 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: corepack enable && corepack prepare pnpm@11.0.8 --activate
+      - name: Cache pnpm store
+        uses: actions/cache@v5
+        with:
+          path: ~/.local/share/pnpm/store
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
       - run: pnpm install --frozen-lockfile
       - run: npm ci --prefix pocketic-tests --ignore-scripts
       - run: rustup toolchain install --profile minimal && rustup target add wasm32-unknown-unknown
@@ -756,12 +801,21 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
           key: ${{ runner.os }}-vault-cargo-${{ hashFiles('Cargo.lock') }}
+      - name: Cache pinned Wasm acceptance tools
+        id: cache-wasm-tools
+        uses: actions/cache@v5
+        with:
+          path: target/tools
+          key: ${{ runner.os }}-vault-wasm-tools-didc-0.6.2-pocketic-16.1.0
       - name: Install pinned Candid compiler
         run: |
           mkdir -p target/tools
-          curl -fsSL --retry 3 https://github.com/dfinity/candid/releases/download/didc-v0.6.2/didc-x86_64-unknown-linux-gnu.tar.xz -o target/tools/didc.tar.xz
-          echo "9990d2646a2b023df50c8765fd34e43951ba947303d3ce9d06590b2d58e89469  target/tools/didc.tar.xz" | sha256sum -c -
-          tar -xJf target/tools/didc.tar.xz -C target/tools --strip-components=1 didc-x86_64-unknown-linux-gnu/didc
+          if [[ ! -x target/tools/didc ]]; then
+            curl -fsSL --retry 3 https://github.com/dfinity/candid/releases/download/didc-v0.6.2/didc-x86_64-unknown-linux-gnu.tar.xz -o target/tools/didc.tar.xz
+            echo "9990d2646a2b023df50c8765fd34e43951ba947303d3ce9d06590b2d58e89469  target/tools/didc.tar.xz" | sha256sum -c -
+            tar -xJf target/tools/didc.tar.xz -C target/tools --strip-components=1 didc-x86_64-unknown-linux-gnu/didc
+            rm -f target/tools/didc.tar.xz
+          fi
           test "$(target/tools/didc --version)" = "didc 0.6.2"
           echo "$GITHUB_WORKSPACE/target/tools" >> "$GITHUB_PATH"
       - name: Build current production assets and current-format acceptance fixtures
@@ -769,9 +823,12 @@ jobs:
       - name: Provision PocketIC 16.1
         run: |
           mkdir -p target/tools
-          curl -fsSL --retry 3 https://github.com/dfinity/pocketic/releases/download/16.1.0/pocket-ic-x86_64-linux.gz -o target/tools/pocket-ic.gz
-          gzip -dc target/tools/pocket-ic.gz > target/tools/pocket-ic
-          chmod +x target/tools/pocket-ic
+          if [[ ! -x target/tools/pocket-ic ]]; then
+            curl -fsSL --retry 3 https://github.com/dfinity/pocketic/releases/download/16.1.0/pocket-ic-x86_64-linux.gz -o target/tools/pocket-ic.gz
+            gzip -dc target/tools/pocket-ic.gz > target/tools/pocket-ic
+            chmod +x target/tools/pocket-ic
+            rm -f target/tools/pocket-ic.gz
+          fi
           test "$(target/tools/pocket-ic --version)" = "pocket-ic-server 16.1.0"
       - name: Actual dedicated Wasm protocol acceptance
         env:
@@ -850,7 +907,7 @@ jobs:
 
   vault-browser-acceptance:
     needs: [changes, vault-wasm-acceptance]
-    if: needs.changes.outputs.vault == 'true'
+    if: needs.changes.outputs.vault_acceptance == 'true' || contains(github.event.pull_request.labels.*.name, 'run-e2e')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -862,6 +919,13 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: corepack enable && corepack prepare pnpm@11.0.8 --activate
+      - name: Cache pnpm store
+        uses: actions/cache@v5
+        with:
+          path: ~/.local/share/pnpm/store
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
       - run: pnpm install --frozen-lockfile
       - run: npm ci --prefix pocketic-tests --ignore-scripts
       - run: rustup toolchain install --profile minimal && rustup target add wasm32-unknown-unknown
@@ -880,24 +944,46 @@ jobs:
           tar -xzf target/vault-acceptance-artifacts.tar.gz
           sha256sum --strict -c target/vault-artifacts.sha256
           test "$(cat target/vault-ii-acceptance/source-commit.txt)" = "$(git rev-parse HEAD)"
+      - name: Cache pinned local-network tools
+        id: cache-browser-tools
+        uses: actions/cache@v5
+        with:
+          path: target/tools
+          key: ${{ runner.os }}-vault-browser-tools-icp-1.0.2-launcher-16.1.0-2026-11-06-03-19
+      - name: Cache Playwright Chromium browser
+        id: cache-playwright
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
       - run: mkdir -p target/tools
       - name: Install pinned local-network CLI and Chromium
         timeout-minutes: 10
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          curl -fsSL --retry 3 --connect-timeout 30 --max-time 180 https://github.com/dfinity/icp-cli/releases/download/v1.0.2/icp-cli-x86_64-unknown-linux-gnu.tar.xz -o target/tools/icp.tar.xz
-          echo "7684bccea569f8ad44eb209705d64c286fc5045df255b692fd86e90a30a47f25  target/tools/icp.tar.xz" | sha256sum -c -
-          tar -xJf target/tools/icp.tar.xz -C target/tools
+          if ! find "$GITHUB_WORKSPACE/target/tools" -type f -name icp | grep -q .; then
+            curl -fsSL --retry 3 --connect-timeout 30 --max-time 180 https://github.com/dfinity/icp-cli/releases/download/v1.0.2/icp-cli-x86_64-unknown-linux-gnu.tar.xz -o target/tools/icp.tar.xz
+            echo "7684bccea569f8ad44eb209705d64c286fc5045df255b692fd86e90a30a47f25  target/tools/icp.tar.xz" | sha256sum -c -
+            tar -xJf target/tools/icp.tar.xz -C target/tools
+            rm -f target/tools/icp.tar.xz
+          fi
           find "$GITHUB_WORKSPACE/target/tools" -type f -name icp -exec dirname {} \; >> "$GITHUB_PATH"
-          pnpm --dir wikibrowser exec playwright install --with-deps chromium
+          if [[ "${{ steps.cache-playwright.outputs.cache-hit }}" == "true" ]]; then
+            pnpm --dir wikibrowser exec playwright install-deps chromium
+          else
+            pnpm --dir wikibrowser exec playwright install --with-deps chromium
+          fi
       - name: Install pinned network launcher without latest API discovery
         timeout-minutes: 10
         run: |
-          curl -fsSL --retry 3 --connect-timeout 30 --max-time 180 https://github.com/dfinity/icp-cli-network-launcher/releases/download/v16.1.0-2026-11-06-03-19/icp-cli-network-launcher-x86_64-linux-v16.1.0-2026-11-06-03-19.tar.gz -o target/tools/network-launcher.tar.gz
-          echo "c843d039fbcada6d4ef5fa5dbfcff772c938a8b5e5d0e034fce52dc44f2bd001  target/tools/network-launcher.tar.gz" | sha256sum -c -
-          mkdir -p target/tools/network-launcher
-          tar -xzf target/tools/network-launcher.tar.gz -C target/tools/network-launcher --strip-components=1
+          if [[ ! -x target/tools/network-launcher/icp-cli-network-launcher || ! -x target/tools/network-launcher/pocket-ic ]]; then
+            curl -fsSL --retry 3 --connect-timeout 30 --max-time 180 https://github.com/dfinity/icp-cli-network-launcher/releases/download/v16.1.0-2026-11-06-03-19/icp-cli-network-launcher-x86_64-linux-v16.1.0-2026-11-06-03-19.tar.gz -o target/tools/network-launcher.tar.gz
+            echo "c843d039fbcada6d4ef5fa5dbfcff772c938a8b5e5d0e034fce52dc44f2bd001  target/tools/network-launcher.tar.gz" | sha256sum -c -
+            mkdir -p target/tools/network-launcher
+            tar -xzf target/tools/network-launcher.tar.gz -C target/tools/network-launcher --strip-components=1
+            rm -f target/tools/network-launcher.tar.gz
+          fi
           test -x target/tools/network-launcher/icp-cli-network-launcher
           test -x target/tools/network-launcher/pocket-ic
           echo "ICP_CLI_NETWORK_LAUNCHER_PATH=$GITHUB_WORKSPACE/target/tools/network-launcher/icp-cli-network-launcher" >> "$GITHUB_ENV"
