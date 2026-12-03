@@ -13,7 +13,11 @@ const sandboxWorkerConfig = join(repoRoot, "workers", "payment", "wrangler.sandb
 const projectSpec = join(repoRoot, "mobile", "ios", "project.yml");
 const projectMarketingVersion = readFileSync(projectSpec, "utf8").match(/^\s*MARKETING_VERSION:\s*"([^"]+)"\s*$/mu)?.[1];
 assert.ok(projectMarketingVersion, "project MARKETING_VERSION is missing");
-const testFlightEnv = { ...process.env, KINIC_IOS_MARKETING_VERSION: projectMarketingVersion };
+const testFlightEnv = {
+  ...process.env,
+  KINIC_IOS_ENV_FILE: "/dev/null",
+  KINIC_IOS_MARKETING_VERSION: projectMarketingVersion,
+};
 delete testFlightEnv.KINIC_IOS_SIGNING_STYLE;
 const required = [
   "KINIC_DEPLOYMENT_ENVIRONMENT=sandbox",
@@ -64,8 +68,11 @@ try {
     stubXcodebuild,
     `#!/bin/sh
 set -eu
+mode="\${1:-}"
+if [ "$mode" != "archive" ] && [ "$mode" != "-exportArchive" ]; then
+  exec /usr/bin/xcodebuild "$@"
+fi
 printf '%s\\n' "$*" >> "${logFile}"
-mode="$1"
 if [ "$mode" = "archive" ]; then
   archive_path=""
   project_path=""
@@ -77,6 +84,8 @@ if [ "$mode" = "archive" ]; then
     esac
   done
   test -f "$project_path/project.pbxproj"
+  /usr/bin/plutil -lint "$project_path/project.pbxproj" >/dev/null
+  grep -q "container:$(basename "$project_path")" "$project_path/xcshareddata/xcschemes/Kinic.xcscheme"
   mkdir -p "$archive_path/Products/Applications/KinicWiki.app/PlugIns/KinicShareExtension.appex"
   mkdir -p "$archive_path/Products/Applications/KinicWiki.app/PlugIns/KinicWorkItemsWidget.appex"
   mkdir -p "$archive_path/Products/Applications/KinicWiki.app/PlugIns/KinicVaultAutoFill.appex"
@@ -146,7 +155,7 @@ esac
   assert.equal(manualRun.status, 0, `${manualRun.stdout}\n${manualRun.stderr}`);
   const log = readFileSync(logFile, "utf8");
   assert.doesNotMatch(log, /-allowProvisioningUpdates/);
-  assert.match(log, /\.Kinic-manual\./);
+  assert.match(log, /Kinic-manual-.*\.xcodeproj/);
   const exportedOptions = readFileSync(exportCopy, "utf8");
   assert.match(exportedOptions, /KinicWiki App &amp; Store "2026"/);
 } finally {

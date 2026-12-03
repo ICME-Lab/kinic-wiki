@@ -280,11 +280,12 @@ fi
 
 "$repo_root/mobile/ios/scripts/ensure-xcodegen-project.sh"
 
-export_options="$(mktemp "${TMPDIR:-/tmp}/kinic-testflight-export.XXXXXX.plist")"
+tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/kinic-testflight.XXXXXX")"
+export_options="$tmp_dir/ExportOptions.plist"
 archive_project="$project"
 manual_project=""
 cleanup() {
-  rm -f "$export_options"
+  rm -rf "$tmp_dir"
   if [[ -n "$manual_project" ]]; then
     rm -rf "$manual_project"
   fi
@@ -292,53 +293,69 @@ cleanup() {
 trap cleanup EXIT
 
 if [[ "$signing_style" == "manual" ]]; then
-  manual_project_base="$(mktemp -d "$repo_root/mobile/ios/.Kinic-manual.XXXXXX")"
-  manual_project="${manual_project_base}.xcodeproj"
-  rmdir "$manual_project_base"
-  cp -R "$project" "$manual_project"
-  archive_project="$manual_project"
-
-  python3 - "$manual_project/project.pbxproj" "$configuration" "$signing_identity" "$profile_app" "$profile_share" "$profile_widget" "$profile_autofill" <<'PY'
+  manual_project="$(python3 - "$project" "$configuration" "$signing_identity" "$profile_app" "$profile_share" "$profile_widget" "$profile_autofill" <<'PY'
 import json
 import plistlib
+import shutil
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
-pbx_path, config_name, signing_identity, p_app, p_share, p_widget, p_autofill = sys.argv[1:8]
-raw_json = subprocess.check_output(["plutil", "-convert", "json", "-o", "-", pbx_path])
-pbx = json.loads(raw_json)
-objects = pbx.get("objects", {})
+src_project, config_name, signing_identity, p_app, p_share, p_widget, p_autofill = sys.argv[1:8]
+src = Path(src_project)
+dst = Path(tempfile.mkdtemp(prefix="Kinic-manual-", suffix=".xcodeproj", dir=src.parent))
+try:
+    shutil.copytree(src, dst, dirs_exist_ok=True)
+    pbx_path = dst / "project.pbxproj"
+    raw_json = subprocess.check_output(["plutil", "-convert", "json", "-o", "-", str(pbx_path)])
+    pbx = json.loads(raw_json)
+    objects = pbx.get("objects", {})
 
-profiles = {
-    "$(KINIC_APP_BUNDLE_ID)": p_app,
-    "$(KINIC_SHARE_EXTENSION_BUNDLE_ID)": p_share,
-    "$(KINIC_WIDGET_BUNDLE_ID)": p_widget,
-    "$(KINIC_AUTOFILL_EXTENSION_BUNDLE_ID)": p_autofill,
-}
+    profiles = {
+        "$(KINIC_APP_BUNDLE_ID)": p_app,
+        "$(KINIC_SHARE_EXTENSION_BUNDLE_ID)": p_share,
+        "$(KINIC_WIDGET_BUNDLE_ID)": p_widget,
+        "$(KINIC_AUTOFILL_EXTENSION_BUNDLE_ID)": p_autofill,
+    }
 
-updated = set()
-for obj in objects.values():
-    if not isinstance(obj, dict) or obj.get("isa") != "XCBuildConfiguration":
-        continue
-    if obj.get("name") != config_name:
-        continue
-    settings = obj.get("buildSettings")
-    if not isinstance(settings, dict):
-        continue
-    bundle_var = settings.get("PRODUCT_BUNDLE_IDENTIFIER")
-    if bundle_var in profiles:
-        settings["CODE_SIGN_STYLE"] = "Manual"
-        settings["CODE_SIGN_IDENTITY"] = signing_identity
-        settings["PROVISIONING_PROFILE_SPECIFIER"] = profiles[bundle_var]
-        updated.add(bundle_var)
+    updated = set()
+    for obj in objects.values():
+        if not isinstance(obj, dict) or obj.get("isa") != "XCBuildConfiguration":
+            continue
+        if obj.get("name") != config_name:
+            continue
+        settings = obj.get("buildSettings")
+        if not isinstance(settings, dict):
+            continue
+        bundle_var = settings.get("PRODUCT_BUNDLE_IDENTIFIER")
+        if bundle_var in profiles:
+            settings["CODE_SIGN_STYLE"] = "Manual"
+            settings["CODE_SIGN_IDENTITY"] = signing_identity
+            settings["PROVISIONING_PROFILE_SPECIFIER"] = profiles[bundle_var]
+            updated.add(bundle_var)
 
-missing = sorted(set(profiles.keys()) - updated)
-if missing:
-    raise SystemExit(f"Failed to patch manual signing for {config_name} targets: {', '.join(missing)}")
+    missing = sorted(set(profiles.keys()) - updated)
+    if missing:
+        raise SystemExit(f"Failed to patch manual signing for {config_name} targets: {', '.join(missing)}")
 
-with open(pbx_path, "wb") as f:
-    plistlib.dump(pbx, f, fmt=plistlib.FMT_XML)
+    with open(pbx_path, "wb") as f:
+        plistlib.dump(pbx, f, fmt=plistlib.FMT_XML)
+
+    schemes_dir = dst / "xcshareddata" / "xcschemes"
+    if schemes_dir.is_dir():
+        for scheme_file in schemes_dir.glob("*.xcscheme"):
+            scheme_file.write_text(
+                scheme_file.read_text().replace(f"container:{src.name}", f"container:{dst.name}")
+            )
+except Exception:
+    shutil.rmtree(dst, ignore_errors=True)
+    raise
+
+print(dst)
 PY
+)"
+  archive_project="$manual_project"
 fi
 
 mkdir -p "$(dirname "$archive_path")" "$export_path"
