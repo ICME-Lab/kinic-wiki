@@ -48,7 +48,6 @@ Keep raw evidence under `/Sources/...` and organized notes under `/Knowledge/...
 
 - Use `kinic-wiki-query` for answer-only questions.
 - Use `kinic-wiki-edit` for existing-node repair without new source intake.
-- Use `kinic-context-pack` for portable AI handoff after the wiki structure exists.
 
 ## Catalog maintenance
 

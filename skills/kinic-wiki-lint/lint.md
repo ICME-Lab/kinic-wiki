@@ -39,7 +39,6 @@ Report concrete findings with paths, evidence, severity, and suggested next acti
 - Do not mutate remote wiki nodes in this skill.
 - Do not use `delete-node`, `delete-tree`, write, append, edit, rebuild, or proposal/status mutation commands.
 - If a repair is needed, hand off to `kinic-wiki-edit` or `kinic-wiki-ingest`.
-- For OKF bundle validation, use `kinic-context-pack`.
 
 ## Catalog health and coverage
 

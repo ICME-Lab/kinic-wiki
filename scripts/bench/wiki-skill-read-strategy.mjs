@@ -13,8 +13,7 @@ const skillFiles = {
   query: "kinic-wiki-query/query.md",
   lint: "kinic-wiki-lint/lint.md",
   ingest: "kinic-wiki-ingest/ingest.md",
-  edit: "kinic-wiki-edit/edit.md",
-  contextPack: "kinic-context-pack/context-pack.md"
+  edit: "kinic-wiki-edit/edit.md"
 };
 
 const scenarios = [
@@ -93,19 +92,6 @@ const scenarios = [
       check("narrows candidates before full reads", /list-nodes`, search preview, or `query-sql`[\s\S]{0,120}before full reads/i),
       check("uses query-sql for false-positive checks", /query-sql[\s\S]{0,120}false positives/i),
       check("keeps multi-edit-node scoped to one node", /multi-edit-node` is not a multi-node batch command/i)
-    ]
-  },
-  {
-    id: "context_pack_handoff",
-    title: "Export handoff context without ad hoc node loops",
-    skill: "contextPack",
-    checks: [
-      critical("uses context-pack export as preferred read path", /context-pack export` is the preferred read path/i),
-      critical("does not pre-read scope with read-node loops", /Do not pre-read the scope with ad hoc `read-node` loops/i),
-      check("states query_context is internal to export", /uses `query_context` internally/i),
-      check("uses inspect for local bundle summaries", /context-pack inspect` for local bundle summaries/i),
-      check("keeps raw scope/delta reads tool-only", /export_snapshot[\s\S]{0,120}fetch_updates[\s\S]{0,120}Store API\/tool access/i),
-      check("keeps raw scope/delta benchmarks separate from export", /Measure those raw reads with the Store API latency benchmark/i)
     ]
   }
 ];
