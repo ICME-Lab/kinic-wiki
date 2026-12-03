@@ -200,7 +200,7 @@ export function clipText(text: string, maxChars: number): string {
 }
 
 export function catalogIdfWeight(docFreq: number, totalDocs: number): number {
-  if (totalDocs < 3 || docFreq <= 1) return 1;
+  if (!Number.isFinite(docFreq) || !Number.isFinite(totalDocs) || totalDocs < 3 || docFreq <= 1) return 1;
   const clampedDf = Math.min(docFreq, totalDocs);
   const ratio = (clampedDf - 1) / (totalDocs - 1);
   return 0.2 + 0.8 * Math.sqrt(Math.max(0, 1 - ratio));
@@ -285,6 +285,7 @@ export function selectHubCandidatesFromIndex(
       }
       for (let i = 0; i < seenCjkTerms.length; i++) cjkTermSeen[seenCjkTerms[i]!] = 0;
       seenCjkTerms.length = 0;
+      if (tokenTouched.length === 0) continue;
       const idf = catalogIdfWeight(tokenTouched.length, totalDocs);
       for (let i = 0; i < tokenTouched.length; i++) {
         const idx = tokenTouched[i]!;
@@ -468,17 +469,10 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
   const publicOrigin = (env.KINIC_WIKI_PUBLIC_ORIGIN ?? "https://wiki.kinic.xyz").replace(/\/+$/u, "");
   const buildUrl = deps.databaseUrl ?? ((_e, id) => `${publicOrigin}/db/${encodeURIComponent(id)}`);
   const perDbBudget = Math.floor(clamp(input.budget_tokens, 4_000, 1_000, 16_000) / candidates.length);
-  const tokens = mergeQueryTokens(question, searchTerms);
-  // Prioritize caller-supplied canonical search_terms in entities before question tokens
+  const questionTokens = tokenizeMultilingual(question);
   const searchTermTokens = searchTerms.length ? tokenizeMultilingual(searchTerms.join(" ")) : [];
-  const entitySet = new Set<string>();
-  const entities: string[] = [];
-  for (const tok of [...searchTermTokens, ...tokens]) {
-    if (entitySet.has(tok)) continue;
-    entitySet.add(tok);
-    entities.push(tok);
-    if (entities.length >= 8) break;
-  }
+  const tokens = [...new Set([...questionTokens, ...searchTermTokens])];
+  const entities = [...new Set([...searchTermTokens, ...questionTokens])].slice(0, 8);
   const depth = clamp(input.depth, 1, 0, 2);
   const fetchContext = deps.queryContext ?? queryContext;
 

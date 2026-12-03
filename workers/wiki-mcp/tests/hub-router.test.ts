@@ -737,4 +737,39 @@ describe("hub-router", () => {
     console.log(JSON.stringify({ event: "hub_router_cjk_benchmark", dbs: 1000, queries: 40, naiveMs: +naiveMs.toFixed(2), fastMs: +fastMs.toFixed(2), speedup: `${speedup.toFixed(1)}x` }));
     expect(speedup).toBeGreaterThan(20);
   });
+
+  it("Property: catalogIdfWeight is finite, bounded in [0.2, 1.0], monotone non-increasing, and search_terms expansion is idempotent", () => {
+    // Boundary & adversarial non-finite inputs
+    for (const df of [NaN, Infinity, -Infinity, -5, 0, 1, 2, 10, 1000]) {
+      for (const n of [NaN, Infinity, -Infinity, -1, 0, 1, 2, 3, 10, 100]) {
+        const w = catalogIdfWeight(df, n);
+        expect(Number.isFinite(w)).toBe(true);
+        expect(w).toBeGreaterThanOrEqual(0.2 - 1e-12);
+        expect(w).toBeLessThanOrEqual(1.0 + 1e-12);
+      }
+    }
+    // Monotonicity & exact endpoint values for N >= 3
+    for (const n of [3, 5, 10, 50, 1000]) {
+      expect(catalogIdfWeight(1, n)).toBe(1);
+      expect(catalogIdfWeight(n, n)).toBeCloseTo(0.2, 12);
+      expect(catalogIdfWeight(n + 5, n)).toBeCloseTo(0.2, 12);
+      let prev = 1;
+      for (let df = 1; df <= n; df++) {
+        const cur = catalogIdfWeight(df, n);
+        expect(cur).toBeLessThanOrEqual(prev + 1e-12);
+        prev = cur;
+      }
+    }
+
+    // search_terms idempotency: duplicating/case-varying/NFKC-varying search_terms never double-counts scores
+    const dbs: DatabaseSummary[] = [
+      { databaseId: "a", name: "印紙税 電子契約 ガイド", description: "契約書の印紙税ルール", llmSummary: "", tagsJson: JSON.stringify(["印紙税", "電子契約"]), status: "active" },
+      { databaseId: "b", name: "一般契約書 ガイド", description: "日本の契約書実務", llmSummary: "", tagsJson: JSON.stringify(["契約書"]), status: "active" },
+      { databaseId: "c", name: "税務実務 ガイド", description: "日本の税務全般", llmSummary: "", tagsJson: JSON.stringify(["税務"]), status: "active" }
+    ];
+    const index = buildHubCatalogIndex(dbs);
+    const once = selectHubCandidatesFromIndex(index, "PDFで契約書を送るとき", { searchTerms: ["印紙税", "電子契約"] });
+    const dup = selectHubCandidatesFromIndex(index, "PDFで契約書を送るとき", { searchTerms: ["印紙税", "電子契約", "　印紙税　", "電子契約", "印紙税 電子契約"] });
+    expect(dup).toEqual(once);
+  });
 });
