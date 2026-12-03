@@ -11,6 +11,7 @@ AGENTS.md
 
 # Xcode / iOS local state
 /mobile/ios/Kinic.xcodeproj/
+/mobile/ios/Kinic-manual-*.xcodeproj/
 **/DerivedData/
 **/build/
 **/xcuserdata/

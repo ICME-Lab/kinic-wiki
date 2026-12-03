@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   buildCredentialMetadata,
+  createDomainIndex,
   extractDomains,
   matchesDomain,
   matchesMetadataQuery,
@@ -120,5 +122,29 @@ describe("credential schema and domain helpers", () => {
     expect(matchesMetadataQuery(meta, "alice@")).toBe(true);
     expect(matchesMetadataQuery(meta, "dev")).toBe(true);
     expect(matchesMetadataQuery(meta, "other")).toBe(false);
+  });
+
+  it("matches shared Swift/TypeScript domain normalization and matching vectors", () => {
+    const vectorsUrl = new URL("../../../shared/vault-domain-vectors.json", import.meta.url);
+    const vectors = JSON.parse(readFileSync(vectorsUrl, "utf8")) as {
+      normalizeDomain: Array<{ input: string; expected: string | null }>;
+      matchesDomain: Array<{ domains: string[]; queryHost: string; expected: boolean }>;
+    };
+
+    expect(vectors.normalizeDomain.length).toBeGreaterThan(0);
+    expect(vectors.matchesDomain.length).toBeGreaterThan(0);
+
+    for (const tc of vectors.normalizeDomain) {
+      expect(normalizeDomain(tc.input), `normalizeDomain(${JSON.stringify(tc.input)})`).toBe(tc.expected);
+    }
+
+    for (const tc of vectors.matchesDomain) {
+      expect(
+        matchesDomain(tc.domains, tc.queryHost),
+        `matchesDomain(${JSON.stringify(tc.domains)}, ${JSON.stringify(tc.queryHost)})`,
+      ).toBe(tc.expected);
+      const index = createDomainIndex([{ domains: tc.domains }], (item) => item.domains);
+      expect(index.match(tc.queryHost).length > 0).toBe(tc.expected);
+    }
   });
 });

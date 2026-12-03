@@ -64,17 +64,64 @@ function dedupeStrings(values: readonly string[], maxItems: number): string[] {
 
 // Fast-path for already-normalized lowercase ASCII multi-label hostnames
 // (non-IPv4, non-punycode). Matches WHATWG URL `https://${raw}` identically.
-const FAST_NORMALIZED_HOST_RE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
-const NUMERIC_FINAL_LABEL_RE = /\.\d+$/;
+function isFastNormalizedHost(raw: string): boolean {
+  const len = raw.length;
+  if (len < 3 || len > 255) return false;
+  let hasDot = false;
+  let labelLen = 0;
+  let lastLabelStart = 0;
+  for (let i = 0; i < len; i++) {
+    const c = raw.charCodeAt(i);
+    if (c === 46) { // '.'
+      if (labelLen === 0) return false;
+      hasDot = true;
+      labelLen = 0;
+      lastLabelStart = i + 1;
+      continue;
+    }
+    const isLowerAlpha = c >= 97 && c <= 122;
+    const isDigit = c >= 48 && c <= 57;
+    if (!isLowerAlpha && !isDigit && c !== 45) return false;
+    // Reject punycode labels ("xn--...") so IDNA runs on the slow path.
+    if (
+      labelLen === 3 &&
+      c === 45 &&
+      raw.charCodeAt(i - 3) === 120 &&
+      raw.charCodeAt(i - 2) === 110 &&
+      raw.charCodeAt(i - 1) === 45
+    ) {
+      return false;
+    }
+    labelLen++;
+  }
+  if (!hasDot || labelLen === 0) return false;
+  // WHATWG "ends in a number" check: reject final labels that are all-digits
+  // or 0x[0-9a-f]* (including bare "0x"), routing them through URL().
+  let allDigits = true;
+  for (let i = lastLabelStart; i < len; i++) {
+    const c = raw.charCodeAt(i);
+    if (c < 48 || c > 57) {
+      allDigits = false;
+      break;
+    }
+  }
+  if (allDigits) return false;
+  if (labelLen >= 2 && raw.charCodeAt(lastLabelStart) === 48 && raw.charCodeAt(lastLabelStart + 1) === 120) {
+    let restHex = true;
+    for (let i = lastLabelStart + 2; i < len; i++) {
+      const c = raw.charCodeAt(i);
+      if (!((c >= 48 && c <= 57) || (c >= 97 && c <= 102))) {
+        restHex = false;
+        break;
+      }
+    }
+    if (restHex) return false;
+  }
+  return true;
+}
 
 export function normalizeDomain(raw: string): string | null {
-  if (
-    raw.length > 0 &&
-    raw.length <= 255 &&
-    FAST_NORMALIZED_HOST_RE.test(raw) &&
-    !NUMERIC_FINAL_LABEL_RE.test(raw) &&
-    !raw.includes("xn--")
-  ) {
+  if (isFastNormalizedHost(raw)) {
     return raw;
   }
 
@@ -243,28 +290,24 @@ export function createDomainIndex<T>(
   for (let idx = 0; idx < items.length; idx++) {
     const domains = getDomains(items[idx]!);
     if (!domains?.length) continue;
-    const seenExact = new Set<string>();
-    const seenParent = new Set<string>();
+    const seen = new Set<string>();
     for (let j = 0; j < domains.length; j++) {
       const domain = normalizeDomain(domains[j]!);
-      if (!domain) continue;
-      if (!seenExact.has(domain)) {
-        seenExact.add(domain);
-        let bucket = exactMap.get(domain);
-        if (!bucket) {
-          bucket = [];
-          exactMap.set(domain, bucket);
-        }
-        bucket.push(idx);
+      if (!domain || seen.has(domain)) continue;
+      seen.add(domain);
+      let bucket = exactMap.get(domain);
+      if (!bucket) {
+        bucket = [];
+        exactMap.set(domain, bucket);
       }
-      if (canMatchAsParentDomain(domain) && !seenParent.has(domain)) {
-        seenParent.add(domain);
-        let bucket = parentMap.get(domain);
-        if (!bucket) {
-          bucket = [];
-          parentMap.set(domain, bucket);
+      bucket.push(idx);
+      if (canMatchAsParentDomain(domain)) {
+        let pBucket = parentMap.get(domain);
+        if (!pBucket) {
+          pBucket = [];
+          parentMap.set(domain, pBucket);
         }
-        bucket.push(idx);
+        pBucket.push(idx);
       }
     }
   }
