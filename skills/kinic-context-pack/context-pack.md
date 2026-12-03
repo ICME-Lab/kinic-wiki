@@ -14,7 +14,9 @@ Export a selected `/Knowledge/...` scope into an OKF v0.1 markdown bundle that a
 
 ## Read Strategy
 
-- `context-pack export` is the preferred read path for handoff bundles; it uses `query_context` internally to collect scoped wiki nodes and evidence.
+- `context-pack export` is the preferred read path for handoff bundles; it uses `query_context` internally (default `--namespace /`, `--budget-tokens 8000` ≈ 32,000 chars at 4 chars/token) to collect scoped wiki nodes and evidence.
+- Pass 2–4 space-separated keywords (3+ chars each) in `--task` rather than an unsegmented Japanese/CJK sentence so FTS5 trigram retrieves the intended topic pages.
+- Because `query_context` loads existing canonical namespace root pages (`index.md`, `facts.md`, `overview.md`, `summary.md`, etc.) before search-hit articles, bloated canonical root pages under `--namespace` can exhaust `--budget-tokens` and set `truncated: true` with topic pages omitted. Pass `--fail-on-truncated` to `context-pack verify` when completeness is required; if truncated, narrow `--namespace`, raise `--budget-tokens`, or trim bloated canonical root pages first.
 - Do not pre-read the scope with ad hoc `read-node` loops before export.
 - Use `context-pack inspect` for local bundle summaries after export.
 - Use `export_snapshot` or `fetch_updates` only through Store API/tool access outside this workflow when raw scope or delta reads are explicitly needed. Measure those raw reads with the Store API latency benchmark, not by adding ad hoc reads before `context-pack export`.
@@ -25,17 +27,18 @@ Export:
 
 ```bash
 kinic-vfs-cli --database-id <db> context-pack export \
-  --root /Knowledge/projects/acme \
+  --namespace /Knowledge/projects/acme \
+  --task "acme architecture decisions" \
   --out ./okf \
   --expires-at 2026-09-22T00:00:00Z \
   --trust-level team-approved \
   --approved-by principal:aaaaa-aa
 ```
 
-Verify:
+Verify (add `--fail-on-truncated` when incomplete exports must block handoff):
 
 ```bash
-kinic-vfs-cli context-pack verify ./okf
+kinic-vfs-cli context-pack verify ./okf --fail-on-truncated
 ```
 
 Inspect:
