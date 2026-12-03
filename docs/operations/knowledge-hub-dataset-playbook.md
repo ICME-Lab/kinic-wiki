@@ -86,21 +86,22 @@ kinic-vfs-cli database purchase-cycles <DATABASE_ID> 0.1
 
 ## 5. Managed Japan 5-Pack Registry & Expansion Roadmap
 
-### Current Mainnet Inventory (Verified 2026-12-03)
+### Current Mainnet Inventory (Verified 2026-12-03 — Japan 5-Pack Expanded)
 
-| Slug | Database ID | Topics | Files (K / S / Sk) | Access |
-|---|---|---:|---|---|
-| `tax` | `db_bcp72pehz52u` | 17 | 76 (35 / 36 / 4 + `/index.md`) | Owner-only (pre-publish) |
-| `privacy` | `db_xgbnb2zas4hy` | 11 | 37 (23 / 12 / 1 + `/index.md`) | Owner-only (pre-publish) |
-| `labor` | `db_xexrsp7fbwa5` | 10 | 36 (21 / 12 / 2 + `/index.md`) | Owner-only (pre-publish) |
-| `ip-ai` | `db_4bs3tr6ei7fw` | 10 | 34 (21 / 10 / 2 + `/index.md`) | Owner-only (pre-publish) |
-| `corp-ec` | `db_yn5ctb7m6i4j` | 10 | 37 (21 / 13 / 2 + `/index.md`) | Owner-only (pre-publish) |
+| Slug | Database ID | Topics | Files (K / S / Sk) | Total Chars | Access |
+|---|---|---:|---|---:|---|
+| `tax` | `db_bcp72pehz52u` | 22 | 99 (45 / 49 / 4 + `/index.md`) | 58,850 | Owner-only (pre-publish) |
+| `corp-ec` | `db_yn5ctb7m6i4j` | 15 | 57 (31 / 23 / 2 + `/index.md`) | 36,616 | Owner-only (pre-publish) |
+| `labor` | `db_xexrsp7fbwa5` | 15 | 55 (31 / 21 / 2 + `/index.md`) | 36,467 | Owner-only (pre-publish) |
+| `privacy` | `db_xgbnb2zas4hy` | 14 | 46 (29 / 15 / 1 + `/index.md`) | 32,527 | Owner-only (pre-publish) |
+| `ip-ai` | `db_4bs3tr6ei7fw` | 14 | 46 (29 / 14 / 2 + `/index.md`) | 31,364 | Owner-only (pre-publish) |
+| **Total** | **5 DBs** | **80** | **303 (165 / 122 / 11 + 5)** | **195,824** | — |
 
-### Planned Japan-Law Expansion (+22 Topics)
-1. **`labor` (+5 → 15)**: Discretionary/flex/variable working hours; Industrial Safety & Health (health checks, stress checks, leave/reinstatement); Workers' comp / employment insurance / part-time social insurance expansion; Disciplinary action / transfers / side jobs / non-compete; Foreign worker employment.
-2. **`corp-ec` (+5 → 15)**: Civil Code B2B SaaS & dev contracts + Electronic Signatures Act; Payment Services Act (prepaid instruments/deposits) & Installment Sales Act; Pharmaceutical & Medical Device Act (薬機法) & Health Promotion Act ad rules; Companies Act M&A / restructuring / share administration; Anti-social forces / AML (eKYC) / Whistleblower Protection Act.
-3. **`ip-ai` (+4 → 14)**: Portrait / publicity rights, defamation & AI deepfakes; Dev outsourcing, licensing, NDA & joint R&D contracts; Infringement remedies, statutory damages & Information Distribution Platform Act; Well-known indications & domain disputes.
-4. **`tax` (+5 → 22)**: Inheritance & gift tax; Salary / retirement income, year-end adjustment & income walls; Cross-border tax, non-residents & consumption tax export exemption; Tax audits, surtaxes & amended returns; Stamp duty & depreciable asset tax.
+### Completed Japan-Law Expansion (+22 Topics, Zero-Defect Audited)
+1. **`labor` (+5 → 15)**: Discretionary/flex/variable working hours; Industrial Safety & Health (health checks, 2028-04 stress-check expansion to <50 workers, leave/reinstatement); Workers' comp / employment insurance / part-time social insurance (2026-10 106-man wall abolition); Disciplinary action / transfers / side jobs / non-compete; Foreign worker employment.
+2. **`corp-ec` (+5 → 15)**: Civil Code B2B SaaS & dev contracts + Electronic Signatures Act; Payment Services Act (prepaid instruments/deposits) & Installment Sales Act; Pharmaceutical & Medical Device Act (薬機法) & Health Promotion Act ad rules; Companies Act M&A / restructuring / share administration; Anti-social forces / AML (eKYC) / Whistleblower Protection Act (2026-12-01 amendment).
+3. **`ip-ai` (+4 → 14)**: Portrait / publicity rights, defamation & AI deepfakes; Dev outsourcing, licensing, NDA & joint R&D contracts; Infringement remedies, statutory damages & Information Distribution Platform Act (2025-04); Well-known indications & JP-DRP domain disputes.
+4. **`tax` (+5 → 22)**: Inheritance & gift tax (7-year add-back & 1.1M seisan-kazei); Salary / retirement income, year-end adjustment & income walls; Cross-border tax, non-residents & consumption tax export exemption; Tax audits, surtaxes & amended returns; Stamp duty (e-contract exempt) & depreciable asset tax.
 5. **`privacy` (+3 → 14)**: My Number Act (番号法); HR / recruiting / employee monitoring under APPI; Privacy policy, vendor DPA & data-inventory operations.
 
 ### Publishing Checklist (When Ready for `/hub/mcp`)
