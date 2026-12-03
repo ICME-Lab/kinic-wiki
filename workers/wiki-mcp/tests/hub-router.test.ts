@@ -14,7 +14,7 @@ import {
 import { createServer, handleMcpRequest } from "../src/index.js";
 import type { DatabaseSummary, QueryContext } from "../src/vfs.js";
 
-const CJK_RE = /^[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Hangul}]{2,}$/u;
+const CJK_RE = /^(?:\p{Script=Han}{2,}|\p{Script=Katakana}[\p{Script=Katakana}\u30FC]+|\p{Script=Hiragana}{2,}|\p{Script=Hangul}{2,})$/u;
 
 function naiveReferenceSelect(databases: DatabaseSummary[], question: string, preferredIds: string[] = [], max = 5) {
   const qTokens = tokenizeMultilingual(question);
@@ -77,7 +77,7 @@ describe("hub-router", () => {
 
   it("Property: inverted index matches naive reference scorer exactly across randomized EN/CJK catalogs, overlapping compounds, and shuffled orders", () => {
     const rand = makeRng(20261202);
-    const vocab = ["hono", "cloudflare", "workers", "gdpr", "appi", "invoice", "個人情報", "個人情報保護法", "確定申告", "インボイス", "制度", "ミドルウェア"];
+    const vocab = ["hono", "cloudflare", "workers", "gdpr", "appi", "invoice", "個人情報", "個人情報保護法", "確定申告", "インボイス", "フリーランス", "メールアドレス", "ルーター", "개인정보", "미들웨어"];
     const pickWords = (count: number) => Array.from({ length: count }, () => vocab[rand(vocab.length)]!).join(" ");
 
     for (let trial = 0; trial < 80; trial++) {
@@ -215,6 +215,277 @@ describe("hub-router", () => {
     expect(zero.reason).toBe("no_relevant_dataset");
   });
 
+  it("preserves katakana prolonged sound marks (ー), normalizes half-width katakana, and rejects leading/standalone prolonged marks", () => {
+    const tokens = tokenizeMultilingual("フリーランスのメールアドレスやカーペットのﾙｰﾀｰ設定 キー ーネ ーーー");
+    expect(tokens).toContain("フリーランス");
+    expect(tokens).toContain("メールアドレス");
+    expect(tokens).toContain("カーペット");
+    expect(tokens).toContain("ルーター");
+    expect(tokens).toContain("キー");
+    expect(tokens).not.toContain("フリ");
+    expect(tokens).not.toContain("ルアドレス");
+    expect(tokens).not.toContain("ーネ");
+    expect(tokens).not.toContain("ーーー");
+
+    const netDb: DatabaseSummary = {
+      databaseId: "db_net",
+      name: "インターネット設定",
+      description: "ルーターとキー管理",
+      llmSummary: "",
+      tagsJson: JSON.stringify(["インターネット"]),
+      status: "active"
+    };
+    expect(selectHubCandidates([netDb], "ーネ")).toEqual([]);
+    expect(selectHubCandidates([netDb], "ﾙｰﾀｰ キー")).toHaveLength(1);
+  });
+
+  it("recovers from zero-hit natural-language queries across Japanese, Korean, Chinese, and English with verified task/entities, 2-retry cap, and early exit", async () => {
+    const jpDb: DatabaseSummary = {
+      databaseId: "db_tax",
+      name: "日本の税金・確定申告 Pack",
+      description: "副業20万円と確定申告・住民税",
+      llmSummary: "When to use: 確定申告、副業、住民税",
+      tagsJson: JSON.stringify(["hub:dataset", "確定申告", "副業", "ふるさと納税"]),
+      status: "active"
+    };
+    const krDb: DatabaseSummary = {
+      databaseId: "db_kr",
+      name: "한국 개인정보보호법 가이드",
+      description: "개인정보 유출 신고 절차",
+      llmSummary: "When to use: 개인정보 유출 신고",
+      tagsJson: JSON.stringify(["hub:dataset", "개인정보", "유출"]),
+      status: "active"
+    };
+    const zhDb: DatabaseSummary = {
+      databaseId: "db_zh",
+      name: "中国个人信息保护法实务",
+      description: "个人信息与数据合规指南",
+      llmSummary: "When to use: 个人信息保护法、数据合规",
+      tagsJson: JSON.stringify(["hub:dataset", "个人信息保护法", "个人信息", "数据合规"]),
+      status: "active"
+    };
+    const enDb: DatabaseSummary = {
+      databaseId: "db_en",
+      name: "Cloudflare Workers Runtime",
+      description: "Durable Objects alarms and storage limits",
+      llmSummary: "When to use: Workers Durable Objects alarms",
+      tagsJson: JSON.stringify(["hub:dataset", "workers", "alarms"]),
+      status: "active"
+    };
+
+    // Japanese: colloquial query recovers via matched keywords without hiragana filler
+    const jpCalls: Array<{ task: string; entities: string[] }> = [];
+    const jpRes = await routeAndQueryHub(
+      {},
+      { question: "今年副業で35万円くらい稼いだんだけど確定申告いる？" },
+      {
+        listDatabases: async () => [jpDb, krDb, zhDb, enDb],
+        queryContext: async (_env, input) => {
+          jpCalls.push({ task: input.task, entities: input.entities });
+          return input.task === "確定申告 副業"
+            ? mockContext(input.task, "/Knowledge/jp/side-job-200k/rules.md", "20万円超は確定申告が必要", true)
+            : mockContext(input.task, "/Knowledge/index.md", "# index", false);
+        }
+      }
+    );
+    expect(jpRes.matched).toBe(true);
+    expect(jpRes.results[0]?.context?.nodes[0]?.path).toBe("/Knowledge/jp/side-job-200k/rules.md");
+    expect(jpCalls).toHaveLength(2); // early exit on first retry hit
+    expect(jpCalls[1]).toEqual({ task: "確定申告 副業", entities: ["確定申告", "副業"] });
+
+    // Korean: verifies exact retry task & entities rather than blindly accepting any 2nd call
+    clearHubCatalogCache();
+    const krCalls: Array<{ task: string; entities: string[] }> = [];
+    const krRes = await routeAndQueryHub(
+      {},
+      { question: "고객 개인정보 유출 사고가 발생했는데 언제 신고해야 하나요?" },
+      {
+        listDatabases: async () => [jpDb, krDb, zhDb, enDb],
+        queryContext: async (_env, input) => {
+          krCalls.push({ task: input.task, entities: input.entities });
+          return input.task === "개인정보 유출"
+            ? mockContext(input.task, "/Knowledge/kr/breach.md", "72시간 이내 신고", true)
+            : mockContext(input.task, "/Knowledge/index.md", "# index", false);
+        }
+      }
+    );
+    expect(krRes.matched).toBe(true);
+    expect(krRes.results[0]?.context?.nodes[0]?.path).toBe("/Knowledge/kr/breach.md");
+    expect(krCalls).toHaveLength(2);
+    expect(krCalls[1]).toEqual({ task: "개인정보 유출", entities: ["개인정보", "유출"] });
+
+    // Chinese: collapses nested CJK variants (个人信息保护法 vs 个人信息) so pair uses distinct concepts
+    clearHubCatalogCache();
+    const zhCalls: Array<{ task: string; entities: string[] }> = [];
+    const zhRes = await routeAndQueryHub(
+      {},
+      { question: "企业在处理个人信息保护法相关数据合规时需要注意什么？" },
+      {
+        listDatabases: async () => [jpDb, krDb, zhDb, enDb],
+        queryContext: async (_env, input) => {
+          zhCalls.push({ task: input.task, entities: input.entities });
+          return input.task === "个人信息保护法 数据合规"
+            ? mockContext(input.task, "/Knowledge/zh/pipl.md", "个人信息保护法合规要点", true)
+            : mockContext(input.task, "/Knowledge/index.md", "# index", false);
+        }
+      }
+    );
+    expect(zhRes.matched).toBe(true);
+    expect(zhCalls).toHaveLength(2);
+    expect(zhCalls[1]).toEqual({ task: "个人信息保护法 数据合规", entities: ["个人信息保护法", "数据合规"] });
+
+    // English: verifies exact task/entities and 2-retry cap (max 3 total calls per DB)
+    clearHubCatalogCache();
+    const enCalls: Array<{ task: string; entities: string[] }> = [];
+    const enRes = await routeAndQueryHub(
+      {},
+      { question: "Why do Cloudflare Workers alarms fail under heavy load?" },
+      {
+        listDatabases: async () => [jpDb, krDb, zhDb, enDb],
+        queryContext: async (_env, input) => {
+          enCalls.push({ task: input.task, entities: input.entities });
+          return mockContext(input.task, "/Knowledge/index.md", "# index", false);
+        }
+      }
+    );
+    expect(enRes.matched).toBe(true);
+    expect(enCalls).toHaveLength(3); // initial + 2 retries max
+    expect(enCalls[1]).toEqual({ task: "cloudflare workers", entities: ["cloudflare", "workers"] });
+    expect(enCalls[2]).toEqual({ task: "cloudflare", entities: ["cloudflare"] });
+  });
+
+  it("retains initial fallback context when a retry throws, and continues to the second retry", async () => {
+    const db: DatabaseSummary = {
+      databaseId: "db_tax",
+      name: "確定申告ガイド",
+      description: "副業の確定申告ルール",
+      llmSummary: "",
+      tagsJson: JSON.stringify(["確定申告", "副業"]),
+      status: "active"
+    };
+
+    // First retry throws, second retry succeeds with strongest single keyword
+    const calls1: string[] = [];
+    const recovered = await routeAndQueryHub(
+      {},
+      { question: "副業の確定申告は必要？" },
+      {
+        listDatabases: async () => [db],
+        queryContext: async (_env, input) => {
+          calls1.push(input.task);
+          if (calls1.length === 1) return mockContext(input.task, "/Knowledge/index.md", "# index", false);
+          if (calls1.length === 2) throw new Error("transient network error");
+          return mockContext(input.task, "/Knowledge/tax.md", "確定申告の詳細", true);
+        }
+      }
+    );
+    expect(calls1).toEqual(["副業の確定申告は必要？", "確定申告 副業", "確定申告"]);
+    expect(recovered.matched).toBe(true);
+    expect(recovered.results[0]?.error).toBeNull();
+    expect(recovered.results[0]?.context?.nodes[0]?.path).toBe("/Knowledge/tax.md");
+
+    // Both retries throw -> retains initial index.md context instead of returning context: null
+    clearHubCatalogCache();
+    let attempt = 0;
+    const retained = await routeAndQueryHub(
+      {},
+      { question: "副業の確定申告は必要？" },
+      {
+        listDatabases: async () => [db],
+        queryContext: async (_env, input) => {
+          attempt += 1;
+          if (attempt === 1) return mockContext(input.task, "/Knowledge/index.md", "# index", false);
+          throw new Error("backend busy");
+        }
+      }
+    );
+    expect(attempt).toBe(3);
+    expect(retained.matched).toBe(true);
+    expect(retained.results[0]?.error).toBeNull();
+    expect(retained.results[0]?.context?.nodes[0]?.path).toBe("/Knowledge/index.md");
+  });
+
+  it("triggers search fallback even when canonical pages (index.md + overview.md) are returned with zero searchHits", async () => {
+    const db: DatabaseSummary = {
+      databaseId: "db_canon",
+      name: "日本の税金・確定申告 Pack",
+      description: "確定申告のルール",
+      llmSummary: "",
+      tagsJson: JSON.stringify(["確定申告", "ふるさと納税"]),
+      status: "active"
+    };
+    const canonicalOnly = (task: string): QueryContext => ({
+      task,
+      namespace: "/Knowledge",
+      truncated: false,
+      nodes: [
+        {
+          incomingLinks: [],
+          outgoingLinks: [],
+          node: { path: "/Knowledge/index.md", kind: "file", content: "# Index", contentSize: 7, etag: "e1", createdAt: "1", updatedAt: "1", metadataJson: "{}" }
+        },
+        {
+          incomingLinks: [],
+          outgoingLinks: [],
+          node: { path: "/Knowledge/overview.md", kind: "file", content: "# Overview", contentSize: 10, etag: "e2", createdAt: "1", updatedAt: "1", metadataJson: "{}" }
+        }
+      ],
+      graphLinks: [],
+      searchHits: [],
+      evidence: []
+    });
+
+    // Recovers real search hit despite index.md + overview.md being present on initial response
+    const calls: string[] = [];
+    const res = await routeAndQueryHub(
+      {},
+      { question: "ふるさと納税の確定申告はどうする？" },
+      {
+        listDatabases: async () => [db],
+        queryContext: async (_env, input) => {
+          calls.push(input.task);
+          return calls.length === 1
+            ? canonicalOnly(input.task)
+            : mockContext(input.task, "/Knowledge/furusato.md", "ワンストップ特例と確定申告", true);
+        }
+      }
+    );
+    expect(calls).toEqual(["ふるさと納税の確定申告はどうする？", "確定申告 ふるさと"]);
+    expect(res.matched).toBe(true);
+    expect(res.results[0]?.context?.nodes[0]?.path).toBe("/Knowledge/furusato.md");
+  });
+
+  it("does not let sparse incidental ASCII tokens crowd out the strongest CJK keyword", async () => {
+    const db: DatabaseSummary = {
+      databaseId: "db_mixed",
+      name: "日本の税金・確定申告 Pack",
+      description: "副業の確定申告とEC売上",
+      llmSummary: "",
+      tagsJson: JSON.stringify(["確定申告", "副業", "ec"]),
+      status: "active"
+    };
+    const calls: Array<{ task: string; entities: string[] }> = [];
+    const res = await routeAndQueryHub(
+      {},
+      { question: "ECで20万円くらい副業したんだけど確定申告は必要？" },
+      {
+        listDatabases: async () => [db],
+        queryContext: async (_env, input) => {
+          calls.push({ task: input.task, entities: input.entities });
+          return input.task === "確定申告"
+            ? mockContext(input.task, "/Knowledge/tax.md", "確定申告ルール", true)
+            : mockContext(input.task, "/Knowledge/index.md", "# index", false);
+        }
+      }
+    );
+    expect(res.matched).toBe(true);
+    expect(calls).toEqual([
+      { task: "ECで20万円くらい副業したんだけど確定申告は必要？", entities: ["ec", "20", "万円", "くらい", "副業", "したんだけど", "確定申告", "必要"] },
+      { task: "確定申告 ec", entities: ["確定申告", "ec"] },
+      { task: "確定申告", entities: ["確定申告"] }
+    ]);
+  });
+
   it("hides /hub/mcp under private_required and exposes hubMode instructions + ask_hub only in hubMode", async () => {
     for (const method of ["GET", "POST", "OPTIONS"]) {
       const response = await handleMcpRequest(new Request("https://example.com/hub/mcp", { method }), { MCP_ACCESS_POLICY: "private_required" });
@@ -234,5 +505,90 @@ describe("hub-router", () => {
       await hubClient.close();
       await hubServer.close();
     }
+  });
+
+  it("Property: tokenizeMultilingual enforces NFKC idempotency, katakana prolonged-mark invariants, and deduplication", () => {
+    let seed = 0x20261203;
+    const rand = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const pieces = [
+      "フリーランス", "ﾙｰﾀｰ", "キー", "ーネ", "ーーー", "確定申告", "ふるさと納税",
+      "개인정보", "Hono", "Ｈｏｎｏ", "api-v2", "a", "the", "　", "  ", "？"
+    ];
+    for (let i = 0; i < 200; i++) {
+      const n = 1 + Math.floor(rand() * 6);
+      const input = Array.from({ length: n }, () => pieces[Math.floor(rand() * pieces.length)]!).join("");
+      const tokens = tokenizeMultilingual(input);
+      // Uniqueness, min length >= 2, no leading prolonged sound mark, NFKC idempotent
+      expect(new Set(tokens).size).toBe(tokens.length);
+      for (const t of tokens) {
+        expect(t.length).toBeGreaterThanOrEqual(2);
+        expect(t.startsWith("ー")).toBe(false);
+        expect(t).toBe(t.normalize("NFKC").toLowerCase());
+      }
+      expect(tokenizeMultilingual(tokens.join(" "))).toEqual(tokens);
+    }
+  });
+
+  it("deduplicates fallback retries across full-width and repeated whitespace", async () => {
+    const db: DatabaseSummary = {
+      databaseId: "db_ws",
+      name: "フリーランス 請求書",
+      description: "フリーランスの請求書管理",
+      llmSummary: "",
+      tagsJson: JSON.stringify(["フリーランス", "請求書"]),
+      status: "active"
+    };
+    const calls: string[] = [];
+    await routeAndQueryHub(
+      {},
+      { question: "フリーランス　　請求書" },
+      {
+        listDatabases: async () => [db],
+        queryContext: async (_env, input) => {
+          calls.push(input.task);
+          return mockContext(input.task, "/Knowledge/index.md", "# index", false);
+        }
+      }
+    );
+    // "フリーランス 請求書" must not be retried because it matches the NFKC+whitespace-normalized initial question.
+    expect(calls).toEqual(["フリーランス　　請求書", "フリーランス"]);
+  });
+
+  it("Benchmark: CJK bigram inverted index achieves high speedup over full CJK linear scan on 1,000 DBs", () => {
+    const cjkTerms = [
+      "確定申告", "医療費控除", "社会保険", "所得税法", "労働基準法",
+      "個人情報保護法", "賃貸借契約", "敷金返還", "原状回復", "フリーランス",
+      "請求書未払い", "著作権侵害", "特許出願", "商標登録", "株主総会",
+      "取締役会", "資金決済法", "金融商品取引法", "不動産登記", "相続税対策"
+    ];
+    const dbs: DatabaseSummary[] = Array.from({ length: 1000 }, (_, i) => ({
+      databaseId: `cjk-db-${i}`,
+      name: `ナレッジ${i} ${cjkTerms[i % cjkTerms.length]!}ガイド`,
+      description: `解説${i} ${cjkTerms[(i * 7) % cjkTerms.length]!}と固有語彙${i}に関する資料`,
+      llmSummary: `実務手引き${i}`,
+      tagsJson: JSON.stringify([cjkTerms[(i * 3) % cjkTerms.length]!, `分類${i}`]),
+      status: "active"
+    }));
+    const index = buildHubCatalogIndex(dbs);
+    const queries = ["確定申告 医療費控除", "フリーランス 請求書未払い", "個人情報保護法 ガイド", "賃貸借契約 敷金返還"];
+
+    const tNaive0 = performance.now();
+    for (let i = 0; i < 40; i++) {
+      selectHubCandidates(dbs, queries[i & 3]!);
+    }
+    const naiveMs = performance.now() - tNaive0;
+
+    const tFast0 = performance.now();
+    for (let i = 0; i < 40; i++) {
+      selectHubCandidatesFromIndex(index, queries[i & 3]!);
+    }
+    const fastMs = performance.now() - tFast0;
+
+    const speedup = naiveMs / Math.max(fastMs, 0.001);
+    console.log(JSON.stringify({ event: "hub_router_cjk_benchmark", dbs: 1000, queries: 40, naiveMs: +naiveMs.toFixed(2), fastMs: +fastMs.toFixed(2), speedup: `${speedup.toFixed(1)}x` }));
+    expect(speedup).toBeGreaterThan(20);
   });
 });

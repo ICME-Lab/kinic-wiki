@@ -60,7 +60,8 @@ const STOP_WORDS = new Set([
 const MIN_RELEVANCE_SCORE = 3.5;
 const MAX_HUB_NODE_CONTENT_CHARS = 8_000;
 const PUBLIC_CATALOG_CACHE_TTL_MS = 30_000;
-const CJK_TOKEN = /^[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Hangul}]{2,}$/u;
+const CJK_TOKEN = /^(?:\p{Script=Han}{2,}|\p{Script=Katakana}[\p{Script=Katakana}\u30FC]+|\p{Script=Hiragana}{2,}|\p{Script=Hangul}{2,})$/u;
+const HIRAGANA_ONLY = /^\p{Script=Hiragana}+$/u;
 // Field bitmask: 1 = name (+6), 2 = tags (+5), 4 = body (+2.5)
 const MASK_WEIGHT = [0, 6, 5, 11, 2.5, 8.5, 7.5, 13.5] as const;
 
@@ -68,6 +69,9 @@ export type HubCatalogIndex = {
   entries: Array<{ database: DatabaseSummary; tags: string[] }>;
   postings: Map<string, Int32Array>; // packed (entryIndex << 3) | fieldMask
   cjkTerms: Array<[string, Int32Array]>;
+  cjkAllBigrams: Map<string, Int32Array>; // bigram -> cjkTerms indices containing bigram
+  cjkPrefixBigrams: Map<string, Int32Array>; // term.slice(0,2) -> cjkTerms indices starting with bigram
+  cjkTermSeen: Uint8Array;
   scores: Float64Array;
   tokenMasks: Uint8Array;
 };
@@ -91,9 +95,12 @@ export function parseTags(tagsJson: string): string[] {
   }
 }
 
+const NON_ASCII_RE = /[^\x00-\x7f]/;
+const TOKEN_RE = /[a-z0-9][a-z0-9._-]*|\p{Script=Han}{2,}|\p{Script=Katakana}[\p{Script=Katakana}\u30FC]+|\p{Script=Hiragana}{2,}|\p{Script=Hangul}{2,}/gu;
+
 export function tokenizeMultilingual(text: string): string[] {
-  const normalized = text.normalize("NFKC").toLowerCase();
-  const raw = normalized.match(/[a-z0-9][a-z0-9._-]*|\p{Script=Han}{2,}|\p{Script=Katakana}{2,}|\p{Script=Hiragana}{2,}|\p{Script=Hangul}{2,}/gu) ?? [];
+  const normalized = (NON_ASCII_RE.test(text) ? text.normalize("NFKC") : text).toLowerCase();
+  const raw = normalized.match(TOKEN_RE) ?? [];
   const tokens: string[] = [];
   const seen = new Set<string>();
   const push = (t: string) => {
@@ -103,11 +110,21 @@ export function tokenizeMultilingual(text: string): string[] {
   };
   for (const part of raw) {
     push(part);
-    if (part.includes("-") || part.includes("_") || part.includes(".")) {
-      for (const sub of part.split(/[-_.]+/u)) push(sub);
+    if (part.charCodeAt(0) < 0x80 && (part.includes("-") || part.includes("_") || part.includes("."))) {
+      for (const sub of part.split(/[-_.]+/)) push(sub);
     }
   }
   return tokens;
+}
+
+function isCjkToken(token: string): boolean {
+  return token.charCodeAt(0) >= 0x3000 && CJK_TOKEN.test(token);
+}
+
+function toCompactMap(source: Map<string, number[]>): Map<string, Int32Array> {
+  const compact = new Map<string, Int32Array>();
+  for (const [k, v] of source) compact.set(k, Int32Array.from(v));
+  return compact;
 }
 
 export function buildHubCatalogIndex(databases: DatabaseSummary[]): HubCatalogIndex {
@@ -131,17 +148,42 @@ export function buildHubCatalogIndex(databases: DatabaseSummary[]): HubCatalogIn
 
     for (const [token, mask] of fieldMasks) {
       const packed = (idx << 3) | mask;
-      const target = CJK_TOKEN.test(token) ? cjkPostings : postings;
+      const target = isCjkToken(token) ? cjkPostings : postings;
       const list = target.get(token);
       if (list) list.push(packed);
       else target.set(token, [packed]);
     }
   }
-  const compactPostings = new Map<string, Int32Array>();
-  for (const [k, v] of postings) compactPostings.set(k, Int32Array.from(v));
   const cjkTerms: Array<[string, Int32Array]> = [];
-  for (const [k, v] of cjkPostings) cjkTerms.push([k, Int32Array.from(v)]);
-  return { entries, postings: compactPostings, cjkTerms, scores: new Float64Array(entries.length), tokenMasks: new Uint8Array(entries.length) };
+  const allBigrams = new Map<string, number[]>();
+  const prefixBigrams = new Map<string, number[]>();
+  for (const [term, list] of cjkPostings) {
+    const termIdx = cjkTerms.length;
+    cjkTerms.push([term, Int32Array.from(list)]);
+    const prefix = term.slice(0, 2);
+    const pList = prefixBigrams.get(prefix);
+    if (pList) pList.push(termIdx);
+    else prefixBigrams.set(prefix, [termIdx]);
+    const seenBg = new Set<string>();
+    for (let i = 0; i <= term.length - 2; i++) {
+      const bg = term.slice(i, i + 2);
+      if (seenBg.has(bg)) continue;
+      seenBg.add(bg);
+      const aList = allBigrams.get(bg);
+      if (aList) aList.push(termIdx);
+      else allBigrams.set(bg, [termIdx]);
+    }
+  }
+  return {
+    entries,
+    postings: toCompactMap(postings),
+    cjkTerms,
+    cjkAllBigrams: toCompactMap(allBigrams),
+    cjkPrefixBigrams: toCompactMap(prefixBigrams),
+    cjkTermSeen: new Uint8Array(cjkTerms.length),
+    scores: new Float64Array(entries.length),
+    tokenMasks: new Uint8Array(entries.length)
+  };
 }
 
 function clamp(value: number | undefined, fallback: number, min: number, max: number): number {
@@ -168,22 +210,37 @@ export function selectHubCandidatesFromIndex(
     ? new Set(options.preferredDatabaseIds.map((id) => id.trim()).filter(Boolean))
     : null;
   const maxCandidates = clamp(options.maxCandidates, 5, 1, 10);
-  const { scores, tokenMasks } = index;
+  const { scores, tokenMasks, cjkTermSeen } = index;
   const touched: number[] = [];
   const tokenTouched: number[] = [];
+  const seenCjkTerms: number[] = [];
+
+  const visitCjkList = (token: string, termIds: Int32Array | undefined): void => {
+    if (!termIds) return;
+    for (let k = 0; k < termIds.length; k++) {
+      const t: number = termIds[k]!;
+      if (cjkTermSeen[t]) continue;
+      cjkTermSeen[t] = 1;
+      seenCjkTerms.push(t);
+      const [term, list] = index.cjkTerms[t]!;
+      if (!token.includes(term) && !term.includes(token)) continue;
+      for (let i = 0; i < list.length; i++) {
+        const packed: number = list[i]!;
+        const idx = packed >>> 3;
+        if (tokenMasks[idx] === 0) tokenTouched.push(idx);
+        tokenMasks[idx] = tokenMasks[idx]! | (packed & 7);
+      }
+    }
+  };
 
   for (const token of tokens) {
-    if (CJK_TOKEN.test(token)) {
-      for (let t = 0; t < index.cjkTerms.length; t++) {
-        const [term, list] = index.cjkTerms[t]!;
-        if (!token.includes(term) && !term.includes(token)) continue;
-        for (let i = 0; i < list.length; i++) {
-          const packed = list[i]!;
-          const idx = packed >>> 3;
-          if (tokenMasks[idx] === 0) tokenTouched.push(idx);
-          tokenMasks[idx] = tokenMasks[idx]! | (packed & 7);
-        }
+    if (isCjkToken(token)) {
+      visitCjkList(token, index.cjkAllBigrams.get(token.slice(0, 2)));
+      for (let i = 0; i <= token.length - 2; i++) {
+        visitCjkList(token, index.cjkPrefixBigrams.get(token.slice(i, i + 2)));
       }
+      for (let i = 0; i < seenCjkTerms.length; i++) cjkTermSeen[seenCjkTerms[i]!] = 0;
+      seenCjkTerms.length = 0;
       for (let i = 0; i < tokenTouched.length; i++) {
         const idx = tokenTouched[i]!;
         if (scores[idx] === 0) touched.push(idx);
@@ -261,6 +318,85 @@ async function loadPublicCatalogIndex(env: RuntimeEnv, deps: HubRouterDeps): Pro
   return index;
 }
 
+function extractFallbackKeywords(database: DatabaseSummary, tags: string[], queryTokens: string[]): string[] {
+  const fieldWeights = new Map<string, number>();
+  const addField = (text: string, weight: number, allowHiragana: boolean) => {
+    for (const t of tokenizeMultilingual(text)) {
+      if (!allowHiragana && HIRAGANA_ONLY.test(t)) continue;
+      if (weight > (fieldWeights.get(t) ?? 0)) fieldWeights.set(t, weight);
+    }
+  };
+  addField(database.name, 6, true);
+  addField(tags.join(" "), 5, true);
+  addField(`${database.description} ${database.llmSummary ?? ""}`, 2.5, false);
+
+  const scored = new Map<string, number>();
+  const bump = (term: string, weight: number) => {
+    const score = weight + (term.length >= 3 ? 1.5 : 0);
+    if (score > (scored.get(term) ?? 0)) scored.set(term, score);
+  };
+  for (const qTok of queryTokens) {
+    const exact = fieldWeights.get(qTok);
+    if (exact !== undefined) {
+      bump(qTok, exact);
+      continue;
+    }
+    if (!isCjkToken(qTok) || HIRAGANA_ONLY.test(qTok)) continue;
+    for (const [dbTok, weight] of fieldWeights) {
+      if (!isCjkToken(dbTok) || HIRAGANA_ONLY.test(dbTok)) continue;
+      const candidate = qTok.includes(dbTok) ? dbTok : dbTok.includes(qTok) ? qTok : null;
+      if (candidate) bump(candidate, weight);
+    }
+  }
+
+  const ranked = [...scored.entries()]
+    .sort((a, b) => b[1] - a[1] || b[0].length - a[0].length || a[0].localeCompare(b[0]))
+    .map(([term]) => term);
+
+  const distinct: string[] = [];
+  for (const term of ranked) {
+    if (isCjkToken(term) && distinct.some((kept) => isCjkToken(kept) && (kept.includes(term) || term.includes(kept)))) continue;
+    distinct.push(term);
+  }
+  return distinct;
+}
+
+function normalizeAttemptKey(text: string): string {
+  return text.normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").trim();
+}
+
+function buildFallbackAttempts(
+  question: string,
+  database: DatabaseSummary,
+  tags: string[],
+  tokens: string[],
+  asciiTokens: string[]
+): Array<{ task: string; entities: string[] }> {
+  const attempts: Array<{ task: string; entities: string[] }> = [];
+  const seen = new Set<string>([normalizeAttemptKey(question)]);
+  const add = (words: string[]) => {
+    const clean = words.filter(Boolean);
+    if (!clean.length) return;
+    const task = clean.join(" ");
+    const key = normalizeAttemptKey(task);
+    if (seen.has(key)) return;
+    seen.add(key);
+    attempts.push({ task, entities: clean });
+  };
+
+  const matched = extractFallbackKeywords(database, tags, tokens);
+  const matchedSet = new Set(matched);
+  if (asciiTokens.length >= 2 && asciiTokens.every((t) => matchedSet.has(t))) add(asciiTokens);
+  if (matched.length >= 2) add(matched.slice(0, 2));
+  if (matched.length >= 1) add(matched.slice(0, 1));
+  if (asciiTokens.length > 0) add(asciiTokens);
+  return attempts.slice(0, 2);
+}
+
+function needsSearchFallback(ctx: QueryContext): boolean {
+  return ctx.searchHits.length === 0;
+}
+
 export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps: HubRouterDeps = {}): Promise<AskHubResult> {
   const question = input.question.trim();
   if (!question) {
@@ -290,8 +426,6 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
   const fetchContext = deps.queryContext ?? queryContext;
 
   const asciiTokens = tokens.filter((t) => /^[a-z0-9][a-z0-9._-]*$/iu.test(t)).slice(0, 8);
-  const fallbackTask = asciiTokens.join(" ");
-  const hasAsciiFallback = fallbackTask.length > 0 && fallbackTask.toLowerCase() !== question.toLowerCase();
 
   const summaries: HubRoutedDatasetSummary[] = candidates.map((item) => ({
     database_id: item.database.databaseId,
@@ -312,20 +446,27 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
         includeEvidence: input.include_evidence ?? true,
         depth
       });
-      const onlyIndexFallback =
-        first.searchHits.length === 0 &&
-        (first.nodes.length === 0 || first.nodes.every((n) => n.node.path === "/Knowledge/index.md"));
-      if (!onlyIndexFallback || !hasAsciiFallback) return first;
-      const retried = await fetchContext(env, {
-        databaseId: item.database.databaseId,
-        task: fallbackTask,
-        entities: asciiTokens,
-        namespace: "/Knowledge",
-        budgetTokens: perDbBudget,
-        includeEvidence: input.include_evidence ?? true,
-        depth
-      });
-      return retried.nodes.length > 0 ? retried : first;
+      if (!needsSearchFallback(first)) return first;
+      const fallbackAttempts = buildFallbackAttempts(question, item.database, item.tags, tokens, asciiTokens);
+      let best = first;
+      for (const attempt of fallbackAttempts) {
+        try {
+          const retried = await fetchContext(env, {
+            databaseId: item.database.databaseId,
+            task: attempt.task,
+            entities: attempt.entities,
+            namespace: "/Knowledge",
+            budgetTokens: perDbBudget,
+            includeEvidence: input.include_evidence ?? true,
+            depth
+          });
+          if (!needsSearchFallback(retried)) return retried;
+          if (retried.nodes.length > best.nodes.length) best = retried;
+        } catch {
+          // Optional fallback retry failed; keep best prior result and try remaining attempt
+        }
+      }
+      return best;
     })
   );
 
