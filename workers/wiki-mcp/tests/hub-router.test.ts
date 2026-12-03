@@ -748,8 +748,8 @@ describe("hub-router", () => {
         expect(w).toBeLessThanOrEqual(1.0 + 1e-12);
       }
     }
-    // Monotonicity & exact endpoint values for N >= 3
-    for (const n of [3, 5, 10, 50, 1000]) {
+    // Monotonicity & exact endpoint values for N >= 4
+    for (const n of [4, 5, 10, 50, 1000]) {
       expect(catalogIdfWeight(1, n)).toBe(1);
       expect(catalogIdfWeight(n, n)).toBeCloseTo(0.2, 12);
       expect(catalogIdfWeight(n + 5, n)).toBeCloseTo(0.2, 12);
@@ -761,6 +761,20 @@ describe("hub-router", () => {
       }
     }
 
+    // Small 3-DB catalog with exact name match on all 3 DBs is not dropped below MIN_RELEVANCE_SCORE
+    const threeCloudflare: DatabaseSummary[] = [
+      { databaseId: "cf_workers", name: "Cloudflare Workers", description: "", llmSummary: "", tagsJson: "[]", status: "active" },
+      { databaseId: "cf_pages", name: "Cloudflare Pages", description: "", llmSummary: "", tagsJson: "[]", status: "active" },
+      { databaseId: "cf_r2", name: "Cloudflare R2", description: "", llmSummary: "", tagsJson: "[]", status: "active" }
+    ];
+    expect(selectHubCandidates(threeCloudflare, "Cloudflare")).toHaveLength(3);
+
+    // Hangul Jamo (U+1100 block) substring matching works identically in CJK bigram index
+    const jamoDb: DatabaseSummary[] = [
+      { databaseId: "jamo", name: "\u1100\u1102\u1103", description: "", llmSummary: "", tagsJson: "[]", status: "active" }
+    ];
+    expect(selectHubCandidates(jamoDb, "\u1100\u1102").map((c) => c.database.databaseId)).toEqual(["jamo"]);
+
     // search_terms idempotency: duplicating/case-varying/NFKC-varying search_terms never double-counts scores
     const dbs: DatabaseSummary[] = [
       { databaseId: "a", name: "印紙税 電子契約 ガイド", description: "契約書の印紙税ルール", llmSummary: "", tagsJson: JSON.stringify(["印紙税", "電子契約"]), status: "active" },
@@ -771,5 +785,66 @@ describe("hub-router", () => {
     const once = selectHubCandidatesFromIndex(index, "PDFで契約書を送るとき", { searchTerms: ["印紙税", "電子契約"] });
     const dup = selectHubCandidatesFromIndex(index, "PDFで契約書を送るとき", { searchTerms: ["印紙税", "電子契約", "　印紙税　", "電子契約", "印紙税 電子契約"] });
     expect(dup).toEqual(once);
+  });
+
+  it("preserves strongest catalog keyword fallback when search_terms is provided and prioritizes DB-matched search_terms in entities", async () => {
+    const db: DatabaseSummary = {
+      databaseId: "db_tax_reg",
+      name: "日本の税金・確定申告ガイド",
+      description: "EC副業の確定申告ルール",
+      llmSummary: "",
+      tagsJson: JSON.stringify(["確定申告", "副業", "EC"]),
+      status: "active"
+    };
+    const calls: Array<{ task: string; entities: string[] }> = [];
+    const res = await routeAndQueryHub(
+      {},
+      {
+        question: "ECで20万円くらい副業したんだけど確定申告は必要？",
+        search_terms: ["税務申告"]
+      },
+      {
+        listDatabases: async () => [db],
+        queryContext: async (_env, input) => {
+          calls.push({ task: input.task, entities: input.entities });
+          return input.task === "確定申告"
+            ? mockContext(input.task, "/Knowledge/tax.md", "確定申告ルール", true)
+            : mockContext(input.task, "/Knowledge/index.md", "# index", false);
+        }
+      }
+    );
+    expect(res.matched).toBe(true);
+    expect(calls.map((c) => c.task)).toEqual([
+      "ECで20万円くらい副業したんだけど確定申告は必要？",
+      "税務申告",
+      "確定申告"
+    ]);
+
+    // 9th search_term that matched the selected DB is promoted into entities
+    clearHubCatalogCache();
+    const stampDb: DatabaseSummary = {
+      databaseId: "db_stamp",
+      name: "印紙税ガイド",
+      description: "印紙税の実務",
+      llmSummary: "",
+      tagsJson: JSON.stringify(["印紙税"]),
+      status: "active"
+    };
+    const stampEntities: string[][] = [];
+    await routeAndQueryHub(
+      {},
+      {
+        question: "教えて",
+        search_terms: ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "印紙税"]
+      },
+      {
+        listDatabases: async () => [stampDb],
+        queryContext: async (_env, input) => {
+          stampEntities.push(input.entities);
+          return mockContext(input.task, "/Knowledge/stamp.md", "印紙税", true);
+        }
+      }
+    );
+    expect(stampEntities[0]).toContain("印紙税");
   });
 });

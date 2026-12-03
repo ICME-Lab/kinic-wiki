@@ -119,7 +119,7 @@ export function tokenizeMultilingual(text: string): string[] {
 }
 
 function isCjkToken(token: string): boolean {
-  return token.charCodeAt(0) >= 0x3000 && CJK_TOKEN.test(token);
+  return token.charCodeAt(0) >= 0x1100 && CJK_TOKEN.test(token);
 }
 
 function toCompactMap(source: Map<string, number[]>): Map<string, Int32Array> {
@@ -200,7 +200,7 @@ export function clipText(text: string, maxChars: number): string {
 }
 
 export function catalogIdfWeight(docFreq: number, totalDocs: number): number {
-  if (!Number.isFinite(docFreq) || !Number.isFinite(totalDocs) || totalDocs < 3 || docFreq <= 1) return 1;
+  if (!Number.isFinite(docFreq) || !Number.isFinite(totalDocs) || totalDocs < 4 || docFreq <= 1) return 1;
   const clampedDf = Math.min(docFreq, totalDocs);
   const ratio = (clampedDf - 1) / (totalDocs - 1);
   return 0.2 + 0.8 * Math.sqrt(Math.max(0, 1 - ratio));
@@ -246,7 +246,7 @@ export function selectHubCandidatesFromIndex(
   question: string,
   options: { preferredDatabaseIds?: string[]; maxCandidates?: number; searchTerms?: string[] } = {}
 ): ScoredHubCandidate[] {
-  const tokens = mergeQueryTokens(question, options.searchTerms);
+  const tokens = mergeQueryTokens(question, options.searchTerms).sort();
   const totalDocs = index.entries.length;
   if (!tokens.length || !totalDocs) return [];
 
@@ -433,8 +433,9 @@ function buildFallbackAttempts(
   const cleanSearchTerms = dedupeNormalizedTerms(searchTerms, 2);
   if (asciiTokens.length >= 2 && asciiTokens.every((t) => matchedSet.has(t))) add(asciiTokens);
   if (cleanSearchTerms.length > 0) add(cleanSearchTerms);
-  if (matched.length >= 2) add(matched.slice(0, 2));
   if (cleanSearchTerms.length > 1) add(cleanSearchTerms.slice(0, 1));
+  if (cleanSearchTerms.length > 0 && matched.length >= 1) add(matched.slice(0, 1));
+  if (matched.length >= 2) add(matched.slice(0, 2));
   if (matched.length >= 1) add(matched.slice(0, 1));
   if (asciiTokens.length > 0) add(asciiTokens);
   return attempts.slice(0, 2);
@@ -488,10 +489,16 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
 
   const settled = await Promise.allSettled(
     candidates.map(async (item) => {
+      const dbMatchedSearchTerms = searchTermTokens.length
+        ? extractFallbackKeywords(item.database, item.tags, searchTermTokens)
+        : [];
+      const perDbEntities = dbMatchedSearchTerms.length
+        ? [...new Set([...dbMatchedSearchTerms, ...entities])].slice(0, 8)
+        : entities;
       const first = await fetchContext(env, {
         databaseId: item.database.databaseId,
         task: question,
-        entities,
+        entities: perDbEntities,
         namespace: "/Knowledge",
         budgetTokens: perDbBudget,
         includeEvidence: input.include_evidence ?? true,
