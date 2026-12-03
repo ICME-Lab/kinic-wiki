@@ -17,7 +17,6 @@ Do not use this skill for:
 - answer-only wiki queries; use `kinic-wiki-query`
 - report-only health checks; use `kinic-wiki-lint`
 - evidence source ingestion or new evidence synthesis; use `kinic-wiki-ingest`
-- skill store package lifecycle work; use `kinic-skill-registry`
 
 Core rules:
 

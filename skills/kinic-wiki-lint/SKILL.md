@@ -19,8 +19,6 @@ Do not use this skill for:
 - primary source ingestion
 - ordinary question answering
 - hidden repair runs
-- OKF bundle structure verification; use `kinic-context-pack` and `context-pack verify`
-- skill store package lifecycle work; use `kinic-skill-registry`
 
 Core rules:
 
