@@ -17,6 +17,7 @@
 
 ## Operations
 
+- [knowledge-hub-dataset-playbook.md](operations/knowledge-hub-dataset-playbook.md) — AI Knowledge Hub managed dataset design, FTS5/query_context rules, IC mainnet operations, and Japan 5-Pack roadmap
 - [IAP_PRODUCTION_RUNBOOK.md](IAP_PRODUCTION_RUNBOOK.md) — payment release acceptance and recovery constraints
 
 - [RELEASE.md](RELEASE.md) — Release procedure
