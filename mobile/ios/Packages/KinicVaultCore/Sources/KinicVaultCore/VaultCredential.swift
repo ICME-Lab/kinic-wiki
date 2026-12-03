@@ -1,3 +1,8 @@
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import Foundation
 
 public struct VaultCustomField: Codable, Equatable, Sendable {
@@ -101,6 +106,8 @@ private struct CredentialWirePayload: Codable {
 }
 
 public enum VaultCredentialCodec {
+    public static let maxDomains = 32
+
     private static let blockedSchemes: Set<String> = [
         "javascript", "data", "vbscript", "blob", "file", "about", "mailto", "tel",
     ]
@@ -136,14 +143,102 @@ public enum VaultCredentialCodec {
             return nil
         }
 
+        if host.hasPrefix("[") && host.hasSuffix("]") {
+            return normalizeIPv6Host(host)
+        }
         if host.hasSuffix(".") {
             host.removeLast()
         }
-        guard !host.isEmpty else { return nil }
-        if host != "localhost" && !host.contains(".") && !host.allSatisfy(\.isNumber) {
+        guard !host.isEmpty,
+              !host.hasPrefix("."),
+              !host.hasSuffix("."),
+              !host.contains("..")
+        else {
+            return nil
+        }
+        if endsInNumber(host) {
+            return normalizeIPv4Host(host)
+        }
+        if host != "localhost" && !host.contains(".") {
             return nil
         }
         return host
+    }
+
+    private static func normalizeIPv6Host(_ bracketedHost: String) -> String? {
+        let inner = String(bracketedHost.dropFirst().dropLast())
+        guard !inner.isEmpty else { return nil }
+        var addr = in6_addr()
+        guard inet_pton(AF_INET6, inner, &addr) == 1 else { return nil }
+        var buffer = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+        guard inet_ntop(AF_INET6, &addr, &buffer, socklen_t(buffer.count)) != nil else {
+            return nil
+        }
+        let bytes = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+        let canonical = String(decoding: bytes, as: UTF8.self).lowercased()
+        return "[\(canonical)]"
+    }
+
+    /// WHATWG URL "ends in a number checker".
+    private static func endsInNumber(_ host: String) -> Bool {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard let last = parts.last, !last.isEmpty else { return false }
+        if last.allSatisfy({ $0.isASCII && $0.isNumber }) {
+            return true
+        }
+        if last.count >= 2, (last.hasPrefix("0x") || last.hasPrefix("0X")) {
+            return last.dropFirst(2).allSatisfy { $0.isASCII && $0.isHexDigit }
+        }
+        return false
+    }
+
+    /// WHATWG URL IPv4 parser and serializer.
+    private static func normalizeIPv4Host(_ host: String) -> String? {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard !parts.isEmpty, parts.count <= 4 else { return nil }
+        var numbers: [UInt64] = []
+        numbers.reserveCapacity(parts.count)
+        for part in parts {
+            guard let parsed = parseIPv4Number(part) else { return nil }
+            numbers.append(parsed)
+        }
+        for value in numbers.dropLast() where value > 255 {
+            return nil
+        }
+        let maxLast: UInt64 = 1 << UInt64(8 * (5 - numbers.count))
+        guard let last = numbers.last, last < maxLast else { return nil }
+
+        var ipv4 = last
+        for (index, value) in numbers.dropLast().enumerated() {
+            ipv4 += value << UInt64(8 * (3 - index))
+        }
+        return "\((ipv4 >> 24) & 0xFF).\((ipv4 >> 16) & 0xFF).\((ipv4 >> 8) & 0xFF).\(ipv4 & 0xFF)"
+    }
+
+    private static func parseIPv4Number(_ input: Substring) -> UInt64? {
+        guard !input.isEmpty else { return nil }
+        let radix: Int
+        let digits: Substring
+        if input.count >= 2, (input.hasPrefix("0x") || input.hasPrefix("0X")) {
+            radix = 16
+            digits = input.dropFirst(2)
+            if digits.isEmpty { return 0 }
+        } else if input.count >= 2, input.hasPrefix("0") {
+            radix = 8
+            digits = input.dropFirst(1)
+        } else {
+            radix = 10
+            digits = input
+        }
+        var value: UInt64 = 0
+        for ch in digits {
+            guard ch.isASCII, let digit = ch.hexDigitValue, digit < radix else { return nil }
+            let (mul, overflow1) = value.multipliedReportingOverflow(by: UInt64(radix))
+            let (sum, overflow2) = mul.addingReportingOverflow(UInt64(digit))
+            if overflow1 || overflow2 { return nil }
+            value = sum
+        }
+        return value
     }
 
     public static func extractDomains(_ urls: [String]) -> [String] {
@@ -152,7 +247,7 @@ public enum VaultCredentialCodec {
         for url in urls {
             guard let domain = normalizeDomain(url), seen.insert(domain).inserted else { continue }
             result.append(domain)
-            if result.count >= 32 { break }
+            if result.count >= maxDomains { break }
         }
         return result
     }
@@ -179,7 +274,7 @@ public enum VaultCredentialCodec {
         return parts.count == 4 && parts.allSatisfy { !$0.isEmpty && $0.count <= 3 && $0.allSatisfy(\.isNumber) }
     }
 
-    private static func canMatchAsParentDomain(_ domain: String) -> Bool {
+    fileprivate static func canMatchAsParentDomain(_ domain: String) -> Bool {
         guard domain.contains("."), !isIpOrLocalhost(domain) else { return false }
         return !nonMatchableParentDomains.contains(domain)
     }
@@ -270,3 +365,87 @@ public enum VaultCredentialCodec {
         )
     }
 }
+
+/// Inverted domain index supporting exact and allowed parent-domain suffix matching
+/// in O(labels + matches) instead of O(N * D) linear scan over all credentials.
+public struct VaultDomainIndex<Item> {
+    private let items: [Item]
+    private let exactMap: [String: [Int]]
+    private let parentMap: [String: [Int]]
+
+    public init(items: [Item], domains getDomains: (Item) -> [String]) {
+        self.items = items
+        var exact: [String: [Int]] = [:]
+        var parent: [String: [Int]] = [:]
+
+        for (index, item) in items.enumerated() {
+            let domains = getDomains(item)
+            guard !domains.isEmpty else { continue }
+            var seenExact = Set<String>()
+            var seenParent = Set<String>()
+            for raw in domains {
+                guard let domain = VaultCredentialCodec.normalizeDomain(raw) else { continue }
+                if seenExact.insert(domain).inserted {
+                    exact[domain, default: []].append(index)
+                }
+                if VaultCredentialCodec.canMatchAsParentDomain(domain),
+                   seenParent.insert(domain).inserted
+                {
+                    parent[domain, default: []].append(index)
+                }
+            }
+        }
+
+        self.exactMap = exact
+        self.parentMap = parent
+    }
+
+    public func match(queryHost: String) -> [Item] {
+        match(queryHosts: [queryHost])
+    }
+
+    public func match(queryHosts: [String]) -> [Item] {
+        guard !queryHosts.isEmpty else { return [] }
+        var matchedIndices: [Int] = []
+        var seen: Set<Int>?
+        var needsSort = false
+
+        func collect(_ bucket: [Int]?) {
+            guard let bucket, !bucket.isEmpty else { return }
+            if matchedIndices.isEmpty {
+                matchedIndices = bucket
+                return
+            }
+            if seen == nil {
+                seen = Set(matchedIndices)
+            }
+            for idx in bucket {
+                if seen!.insert(idx).inserted {
+                    matchedIndices.append(idx)
+                    needsSort = true
+                }
+            }
+        }
+
+        for queryHost in queryHosts {
+            guard let target = VaultCredentialCodec.normalizeDomain(queryHost) else { continue }
+            collect(exactMap[target])
+            var searchStart = target.startIndex
+            while let dot = target[searchStart...].firstIndex(of: ".") {
+                let next = target.index(after: dot)
+                guard next < target.endIndex else { break }
+                let suffix = String(target[next...])
+                collect(parentMap[suffix])
+                searchStart = next
+            }
+        }
+
+        guard !matchedIndices.isEmpty else { return [] }
+        if needsSort {
+            matchedIndices.sort()
+        }
+        return matchedIndices.map { items[$0] }
+    }
+}
+
+extension VaultDomainIndex: Sendable where Item: Sendable {}

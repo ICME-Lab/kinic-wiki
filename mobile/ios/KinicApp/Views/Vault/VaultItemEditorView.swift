@@ -167,7 +167,15 @@ final class VaultItemEditorDraft {
     }
 
     var hasUnsavedChanges: Bool { fields != initialFields }
-    var tags: [String] { mode.existingSummary?.tags ?? [] }
+    var tags: [String] {
+        if case .edit(let item) = mode,
+           let bodyTags = item.credential?.tags,
+           !bodyTags.isEmpty
+        {
+            return bodyTags
+        }
+        return mode.existingSummary?.tags ?? []
+    }
 
     var credentialRecord: VaultCredentialRecord {
         let originalCredential: VaultCredentialRecord?
