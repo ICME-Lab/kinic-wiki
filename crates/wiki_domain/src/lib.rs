@@ -24,12 +24,28 @@ impl std::fmt::Display for FrontmatterScalarError {
 impl std::error::Error for FrontmatterScalarError {}
 
 pub fn extract_frontmatter_block(content: &str) -> Option<&str> {
-    let rest = content.strip_prefix("---\n")?;
-    let end = rest.find("\n---\n").or_else(|| {
-        rest.ends_with("\n---")
-            .then_some(rest.len() - "\n---".len())
-    })?;
-    Some(&rest[..end])
+    let rest = content
+        .strip_prefix("---\r\n")
+        .or_else(|| content.strip_prefix("---\n"))?;
+    let mut offset = 0usize;
+    for line in rest.split_inclusive('\n') {
+        let trimmed = line
+            .strip_suffix("\r\n")
+            .or_else(|| line.strip_suffix('\n'))
+            .unwrap_or(line);
+        if trimmed == "---" {
+            let end = if offset == 0 {
+                0
+            } else if rest[..offset].ends_with("\r\n") {
+                offset - 2
+            } else {
+                offset - 1
+            };
+            return Some(&rest[..end]);
+        }
+        offset += line.len();
+    }
+    None
 }
 
 pub fn decode_frontmatter_scalar(value: &str) -> Result<Option<String>, FrontmatterScalarError> {
@@ -184,6 +200,15 @@ mod tests {
         assert_eq!(
             extract_frontmatter_block(content),
             Some("kind: note\nvalue: ---not-a-delimiter")
+        );
+        let crlf = "---\r\nkind: note\r\nvalue: ---not-a-delimiter\r\n---\r\nbody\r\n";
+        assert_eq!(
+            extract_frontmatter_block(crlf),
+            Some("kind: note\r\nvalue: ---not-a-delimiter")
+        );
+        assert_eq!(
+            extract_frontmatter_block("---\r\nkind: note\r\n---"),
+            Some("kind: note")
         );
         assert_eq!(extract_frontmatter_block("---\nkind: note"), None);
     }

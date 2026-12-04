@@ -251,15 +251,31 @@ function frontmatterValue(content: string, key: string): string | null {
   return frontmatterField(content, key)?.value ?? null;
 }
 
+function parseFrontmatterParts(content: string): { eol: string; header: string; lines: string[]; suffix: string } | null {
+  const open = content.match(/^---(\r?\n)/);
+  if (!open) return null;
+  const eol = open[1];
+  const header = open[0];
+  const rest = content.slice(header.length);
+  const end = frontmatterEnd(rest);
+  if (end < 0) return null;
+  return { eol, header, lines: rest.slice(0, end).split(/\r?\n/), suffix: rest.slice(end) };
+}
+
+function requireFrontmatterParts(content: string): { eol: string; header: string; lines: string[]; suffix: string } {
+  if (!/^---\r?\n/.test(content)) throw new Error("manifest.md frontmatter is required.");
+  const parts = parseFrontmatterParts(content);
+  if (!parts) throw new Error("manifest.md frontmatter terminator is missing.");
+  return parts;
+}
+
 function frontmatterField(content: string, key: string): { value: string } | null {
-  if (!content.startsWith("---\n")) return null;
-  const rest = content.slice(4);
-  const start = frontmatterEnd(rest);
-  if (start < 0) return null;
+  const parts = parseFrontmatterParts(content);
+  if (!parts) return null;
   const parent = key.split(".")[0];
   const child = key.split(".")[1];
   let inParent = false;
-  for (const line of rest.slice(0, start).split("\n")) {
+  for (const line of parts.lines) {
     if (!line.startsWith(" ") && !line.startsWith("\t")) {
       inParent = line.startsWith(`${parent}:`);
     }
@@ -273,12 +289,10 @@ function frontmatterField(content: string, key: string): { value: string } | nul
 }
 
 function frontmatterHasListItems(content: string, key: string): boolean {
-  if (!content.startsWith("---\n")) return false;
-  const rest = content.slice(4);
-  const end = frontmatterEnd(rest);
-  if (end < 0) return false;
+  const parts = parseFrontmatterParts(content);
+  if (!parts) return false;
   let inList = false;
-  for (const line of rest.slice(0, end).split("\n")) {
+  for (const line of parts.lines) {
     if (!line.startsWith(" ") && !line.startsWith("\t")) {
       const match = line.match(/^([^:\s][^:]*):/);
       inList = Boolean(match && match[1].trim() === key);
@@ -290,25 +304,17 @@ function frontmatterHasListItems(content: string, key: string): boolean {
 }
 
 function setListFrontmatterField(content: string, key: string, values: string[]): string {
-  if (!content.startsWith("---\n")) throw new Error("manifest.md frontmatter is required.");
-  const rest = content.slice(4);
-  const end = frontmatterEnd(rest);
-  if (end < 0) throw new Error("manifest.md frontmatter terminator is missing.");
-  const lines = rest.slice(0, end).split("\n");
+  const { eol, header, lines, suffix } = requireFrontmatterParts(content);
   const replacement = [key + ":", ...values.map((value) => `  - ${JSON.stringify(value)}`)];
   const index = lines.findIndex((line) => line.match(/^([^:\s][^:]*):/)?.[1].trim() === key);
-  if (index < 0) return `---\n${[...lines, ...replacement].join("\n")}${rest.slice(end)}`;
+  if (index < 0) return `${header}${[...lines, ...replacement].join(eol)}${suffix}`;
   let after = index + 1;
   while (after < lines.length && (lines[after].startsWith(" ") || lines[after].startsWith("\t"))) after += 1;
-  return `---\n${[...lines.slice(0, index), ...replacement, ...lines.slice(after)].join("\n")}${rest.slice(end)}`;
+  return `${header}${[...lines.slice(0, index), ...replacement, ...lines.slice(after)].join(eol)}${suffix}`;
 }
 
 function setNestedFrontmatterField(content: string, parent: string, child: string, value: string): string {
-  if (!content.startsWith("---\n")) throw new Error("manifest.md frontmatter is required.");
-  const rest = content.slice(4);
-  const end = frontmatterEnd(rest);
-  if (end < 0) throw new Error("manifest.md frontmatter terminator is missing.");
-  const lines = rest.slice(0, end).split("\n");
+  const { eol, header, lines, suffix } = requireFrontmatterParts(content);
   let parentIndex = -1;
   let childIndex = -1;
   let inParent = false;
@@ -329,13 +335,13 @@ function setNestedFrontmatterField(content: string, parent: string, child: strin
   if (childIndex >= 0) {
     const next = [...lines];
     next[childIndex] = replacement;
-    return `---\n${next.join("\n")}${rest.slice(end)}`;
+    return `${header}${next.join(eol)}${suffix}`;
   }
   if (parentIndex >= 0) {
     const next = [...lines.slice(0, parentIndex + 1), replacement, ...lines.slice(parentIndex + 1)];
-    return `---\n${next.join("\n")}${rest.slice(end)}`;
+    return `${header}${next.join(eol)}${suffix}`;
   }
-  return `---\n${[...lines, parent + ":", replacement].join("\n")}${rest.slice(end)}`;
+  return `${header}${[...lines, parent + ":", replacement].join(eol)}${suffix}`;
 }
 
 function cleanGitHubPath(value: string): string | null {
@@ -363,17 +369,13 @@ function cleanYaml(value: string): string {
 }
 
 function frontmatterEnd(rest: string): number {
-  const match = rest.match(/\n---(?:\n|$)/);
+  const match = rest.match(/\r?\n---(?:\r?\n|$)/);
   return match?.index ?? -1;
 }
 
 function insertBeforeFrontmatterTerminator(content: string, lines: string[]): string {
-  if (!content.startsWith("---\n")) throw new Error("manifest.md frontmatter is required.");
-  const rest = content.slice(4);
-  const end = frontmatterEnd(rest);
-  if (end < 0) throw new Error("manifest.md frontmatter terminator is missing.");
-  const absoluteEnd = 4 + end;
-  return `${content.slice(0, absoluteEnd)}\n${lines.join("\n")}${content.slice(absoluteEnd)}`;
+  const { eol, header, lines: existing, suffix } = requireFrontmatterParts(content);
+  return `${header}${[...existing, ...lines].join(eol)}${suffix}`;
 }
 
 function markdownLinkTargets(content: string): string[] {
