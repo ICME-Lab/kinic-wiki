@@ -235,6 +235,11 @@ pub(crate) fn excerpt(intent: &str, raw: &str) -> String {
 
     let num_windows = total_u16.div_ceil(WINDOW_STEP);
     let mut masks = [0u16; MAX_WINDOWS];
+    let all_mask: u16 = if terms.len() == 16 {
+        u16::MAX
+    } else {
+        (1u16 << terms.len()) - 1
+    };
     let mut first_byte_mask = [0u16; 256];
     for (term_idx, term) in terms.iter().enumerate() {
         let b = term.as_bytes()[0];
@@ -245,31 +250,48 @@ pub(crate) fn excerpt(intent: &str, raw: &str) -> String {
 
     let mut tracked_byte = 0usize;
     let mut tracked_u16 = 0usize;
+    let mut best_full_w: Option<usize> = None;
     for pos in 0..bytes.len() {
         let mut cand = first_byte_mask[bytes[pos] as usize];
         if cand == 0 {
             continue;
         }
+        let mut match_u16_cached: Option<usize> = None;
         while cand != 0 {
             let term_idx = cand.trailing_zeros() as usize;
             cand &= cand - 1;
             let needle = terms[term_idx].as_bytes();
             let nlen = needle.len();
             if pos + nlen <= bytes.len() && bytes[pos..pos + nlen].eq_ignore_ascii_case(needle) {
-                let match_u16 = if is_ascii {
-                    pos
-                } else {
-                    tracked_u16 += utf16_len_bytes(&bytes[tracked_byte..pos]);
-                    tracked_byte = pos;
-                    tracked_u16
-                };
+                let match_u16 = *match_u16_cached.get_or_insert_with(|| {
+                    if is_ascii {
+                        pos
+                    } else {
+                        tracked_u16 += utf16_len_bytes(&bytes[tracked_byte..pos]);
+                        tracked_byte = pos;
+                        tracked_u16
+                    }
+                });
+                // Once match_u16 passes the end of best_full_w, no earlier window (< best_full_w)
+                // can receive any new match, so best_full_w is guaranteed optimal.
+                if let Some(full_w) = best_full_w
+                    && match_u16 >= full_w * WINDOW_STEP + WINDOW_SIZE
+                {
+                    return slice_utf16_window(body, full_w * WINDOW_STEP, WINDOW_SIZE).to_string();
+                }
                 let w_min = (match_u16 + nlen)
                     .saturating_sub(WINDOW_SIZE)
                     .div_ceil(WINDOW_STEP);
                 let w_max = (match_u16 / WINDOW_STEP).min(num_windows - 1);
                 let bit = 1u16 << term_idx;
-                for mask in &mut masks[w_min..=w_max] {
+                for (w, mask) in masks.iter_mut().enumerate().take(w_max + 1).skip(w_min) {
                     *mask |= bit;
+                    if *mask == all_mask {
+                        if w == 0 {
+                            return slice_utf16_window(body, 0, WINDOW_SIZE).to_string();
+                        }
+                        best_full_w = Some(best_full_w.map_or(w, |prev| prev.min(w)));
+                    }
                 }
             }
         }
@@ -337,38 +359,61 @@ mod tests {
     }
 
     #[test]
-    fn benchmark_excerpt_speedup_over_reference() {
+    fn fast_excerpt_matches_reference_for_head_and_tail_matches() {
         let filler = "The quick brown fox jumps over the lazy dog. 日本語テキスト😀 ";
-        let mut doc = String::with_capacity(40_000);
-        while doc.len() < 35_000 {
-            doc.push_str(filler);
+        let mut tail_doc = String::with_capacity(40_000);
+        while tail_doc.len() < 35_000 {
+            tail_doc.push_str(filler);
         }
-        doc.push_str(" target_alpha target_beta target_gamma ");
+        tail_doc.push_str(" target_alpha target_beta target_gamma ");
+        let head_doc = format!("target_alpha target_beta target_gamma {tail_doc}");
         let intent = "how to use target_alpha target_beta target_gamma";
 
-        // Warmup & equivalence check
-        assert_eq!(excerpt(intent, &doc), excerpt_reference(intent, &doc));
-
-        let iters = 200;
-        let t0 = std::time::Instant::now();
-        for _ in 0..iters {
-            std::hint::black_box(excerpt_reference(intent, &doc));
-        }
-        let ref_ns = t0.elapsed().as_nanos();
-
-        let t1 = std::time::Instant::now();
-        for _ in 0..iters {
-            std::hint::black_box(excerpt(intent, &doc));
-        }
-        let fast_ns = t1.elapsed().as_nanos().max(1);
-        let speedup = ref_ns as f64 / fast_ns as f64;
-        eprintln!(
-            "retrieval_excerpt bench ({iters} iters, {} bytes): ref={:.2}ms fast={:.2}ms speedup={:.1}x",
-            doc.len(),
-            ref_ns as f64 / 1e6,
-            fast_ns as f64 / 1e6,
-            speedup
+        assert_eq!(
+            excerpt(intent, &tail_doc),
+            excerpt_reference(intent, &tail_doc)
         );
+        assert_eq!(
+            excerpt(intent, &head_doc),
+            excerpt_reference(intent, &head_doc)
+        );
+    }
+
+    #[test]
+    #[ignore = "microbenchmark"]
+    fn benchmark_excerpt_speedup_over_reference() {
+        let filler = "The quick brown fox jumps over the lazy dog. 日本語テキスト😀 ";
+        let mut tail_doc = String::with_capacity(40_000);
+        while tail_doc.len() < 35_000 {
+            tail_doc.push_str(filler);
+        }
+        tail_doc.push_str(" target_alpha target_beta target_gamma ");
+        let head_doc = format!("target_alpha target_beta target_gamma {tail_doc}");
+        let intent = "how to use target_alpha target_beta target_gamma";
+
+        for (label, doc) in [("head_match", &head_doc), ("tail_match", &tail_doc)] {
+            assert_eq!(excerpt(intent, doc), excerpt_reference(intent, doc));
+            let iters = 200;
+            let t0 = std::time::Instant::now();
+            for _ in 0..iters {
+                std::hint::black_box(excerpt_reference(intent, doc));
+            }
+            let ref_ns = t0.elapsed().as_nanos();
+
+            let t1 = std::time::Instant::now();
+            for _ in 0..iters {
+                std::hint::black_box(excerpt(intent, doc));
+            }
+            let fast_ns = t1.elapsed().as_nanos().max(1);
+            let speedup = ref_ns as f64 / fast_ns as f64;
+            eprintln!(
+                "retrieval_excerpt [{label}] ({iters} iters, {} bytes): ref={:.2}ms fast={:.2}ms speedup={:.1}x",
+                doc.len(),
+                ref_ns as f64 / 1e6,
+                fast_ns as f64 / 1e6,
+                speedup
+            );
+        }
     }
 
     proptest! {

@@ -1718,6 +1718,7 @@ mod tests {
         }
 
         #[test]
+        #[ignore = "microbenchmark"]
         fn benchmark_content_start_excerpt_and_ascii_anchor() {
             let doc = "The quick brown fox jumps over the lazy dog. 日本語テキスト\n".repeat(4_000);
             let iters = 200;

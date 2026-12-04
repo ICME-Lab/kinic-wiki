@@ -298,33 +298,48 @@ mod tests {
 
         proptest! {
             #[test]
-            fn normalize_wiki_remote_path_enforces_containment_and_idempotence(
-                raw in "[/a-zA-Z0-9._\0-]{0,80}",
+            fn normalize_wiki_remote_path_accepts_valid_and_rejects_traversal_or_nul(
+                segments in prop::collection::vec("[a-zA-Z0-9_-]{1,16}", 0..6),
+                extra_slashes in 1usize..4,
+                bad_seg in prop_oneof![Just(".".to_string()), Just("..".to_string()), Just("a\0b".to_string())],
             ) {
-                if let Ok(norm) = normalize_wiki_remote_path(&raw) {
-                    let wiki_prefix = format!("{WIKI_ROOT_PATH}/");
-                    prop_assert!(norm == WIKI_ROOT_PATH || norm.starts_with(&wiki_prefix));
-                    prop_assert!(!norm.contains('\0'));
-                    prop_assert!(!norm.contains("//"));
-                    prop_assert!(norm.split('/').skip(1).all(|s| !s.is_empty() && s != "." && s != ".."));
-                    // Idempotence
-                    prop_assert_eq!(normalize_wiki_remote_path(&norm), Ok(norm.clone()));
-                    // Compatibility with wiki_relative_path
-                    prop_assert!(wiki_relative_path(&norm).is_ok());
-                }
+                let sep = "/".repeat(extra_slashes);
+                let valid = if segments.is_empty() {
+                    format!("{sep}Knowledge")
+                } else {
+                    format!("{sep}Knowledge{sep}{}", segments.join(&sep))
+                };
+                let norm = normalize_wiki_remote_path(&valid)
+                    .expect("valid /Knowledge path must succeed");
+                let expected = if segments.is_empty() {
+                    WIKI_ROOT_PATH.to_string()
+                } else {
+                    format!("{WIKI_ROOT_PATH}/{}", segments.join("/"))
+                };
+                prop_assert_eq!(&norm, &expected);
+                // Idempotence & compatibility with wiki_relative_path
+                prop_assert_eq!(normalize_wiki_remote_path(&norm), Ok(norm.clone()));
+                prop_assert!(wiki_relative_path(&norm).is_ok());
+
+                // Inserting '.', '..', or NUL must always be rejected
+                let mut poisoned = segments.clone();
+                poisoned.push(bad_seg);
+                let bad_path = format!("{WIKI_ROOT_PATH}/{}", poisoned.join("/"));
+                prop_assert!(normalize_wiki_remote_path(&bad_path).is_err());
             }
 
             #[test]
-            fn validate_knowledge_source_path_rejects_traversal_and_nul(
-                raw in "[/a-zA-Z0-9._\0-]{0,80}",
+            fn validate_knowledge_source_path_accepts_valid_and_rejects_traversal_or_nul(
+                segments in prop::collection::vec("[a-zA-Z0-9_-]{1,16}", 1..6),
+                bad_seg in prop_oneof![Just(".".to_string()), Just("..".to_string()), Just("".to_string()), Just("a\0b".to_string())],
             ) {
-                if validate_knowledge_source_path(&raw).is_ok() {
-                    prop_assert!(raw.starts_with("/Sources/"));
-                    prop_assert!(!raw.contains('\0'));
-                    prop_assert!(raw["/Sources/".len()..]
-                        .split('/')
-                        .all(|s| !s.is_empty() && s != "." && s != ".."));
-                }
+                let valid = format!("/Sources/{}", segments.join("/"));
+                prop_assert!(validate_knowledge_source_path(&valid).is_ok());
+
+                let mut poisoned = segments;
+                poisoned.push(bad_seg);
+                let bad_path = format!("/Sources/{}", poisoned.join("/"));
+                prop_assert!(validate_knowledge_source_path(&bad_path).is_err());
             }
 
             #[test]

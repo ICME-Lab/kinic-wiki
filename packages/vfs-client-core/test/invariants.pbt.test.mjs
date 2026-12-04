@@ -79,21 +79,52 @@ test("PBT: PKCS#8 secp256k1 DER round-trip and negative 32-bit length hardening"
     assert.throws(() => secretKeyFromPkcs8Der(der.subarray(0, cut)));
   }
 
+  // Reject non-secp256k1 curve (P-256), missing curve parameter, and raw OID bytes smuggled inside another field
+  const sampleSecret = new Uint8Array(32).fill(0x42);
+  const ecInner = derWrap(0x30, concatBytes(Uint8Array.from([0x02, 0x01, 0x01]), derWrap(0x04, sampleSecret)));
+  const pkOctet = derWrap(0x04, ecInner);
+  const version = Uint8Array.from([0x02, 0x01, 0x00]);
+  const p256Alg = derWrap(
+    0x30,
+    Uint8Array.from([
+      0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01,
+      0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07
+    ])
+  );
+  const missingCurveAlg = derWrap(
+    0x30,
+    Uint8Array.from([0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01])
+  );
+  const smuggledOidAlg = derWrap(
+    0x30,
+    concatBytes(
+      Uint8Array.from([0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01]),
+      derWrap(0x04, Uint8Array.from([0x06, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x0a]))
+    )
+  );
+  for (const badAlg of [p256Alg, missingCurveAlg, smuggledOidAlg]) {
+    const badDer = derWrap(0x30, concatBytes(version, badAlg, pkOctet));
+    assert.throws(() => secretKeyFromPkcs8Der(badDer), /must use secp256k1/);
+  }
+
   // Arbitrary fuzz bytes must never hang or return a non-32-byte key
   for (let i = 0; i < 300; i += 1) {
     const len = Math.floor(rng() * 96);
     const bytes = new Uint8Array(len);
     for (let j = 0; j < len; j += 1) bytes[j] = Math.floor(rng() * 256);
+    let key = null;
     try {
-      const key = secretKeyFromPkcs8Der(bytes);
-      assert.equal(key.length, 32);
+      key = secretKeyFromPkcs8Der(bytes);
     } catch (err) {
       assert.ok(err instanceof Error);
+    }
+    if (key !== null) {
+      assert.equal(key.length, 32);
     }
   }
 });
 
-test("PBT: splitMarkdownFrontmatter preserves single-char quotes and CRLF", () => {
+test("PBT: splitMarkdownFrontmatter preserves single-char quotes, CRLF, and exact body slice", () => {
   // Explicit counterexample #3: single-character quote values and CRLF line endings
   const singleQuoteDoc = "---\r\na: '\r\nb: \"\r\nc: 'it''s'\r\n---\r\nHello\r\n";
   const parsed = splitMarkdownFrontmatter(singleQuoteDoc);
@@ -103,7 +134,17 @@ test("PBT: splitMarkdownFrontmatter preserves single-char quotes and CRLF", () =
     { key: "b", value: "\"" },
     { key: "c", value: "it's" }
   ]);
-  assert.equal(parsed.body, "Hello\n");
+  assert.equal(parsed.body, "Hello\r\n");
+  assert.ok(singleQuoteDoc.endsWith(parsed.body));
+
+  // Regression: CRLF frontmatter + unclosed code fence preserves exact suffix offset (draft.length - body.length)
+  const crlfFenceDoc = "---\r\ntitle: Draft\r\n---\r\n\r\nIntro\r\n```ts\r\nconst x = 1;\r\n";
+  const fenceParsed = splitMarkdownFrontmatter(crlfFenceDoc);
+  assert.ok(fenceParsed);
+  assert.ok(crlfFenceDoc.endsWith(fenceParsed.body));
+  const fenceLineStart = fenceParsed.body.indexOf("```ts");
+  const insertOffset = crlfFenceDoc.length - fenceParsed.body.length + fenceLineStart;
+  assert.equal(crlfFenceDoc.slice(insertOffset, insertOffset + 5), "```ts");
 
   const rng = makeRng(0xbeefcafe);
   const alphabet = "abcXYZ012_- '日本語";
@@ -115,11 +156,13 @@ test("PBT: splitMarkdownFrontmatter preserves single-char quotes and CRLF", () =
     }
     const eol = rng() < 0.5 ? "\n" : "\r\n";
     const quoted = `'${rawVal.replace(/'/g, "''")}'`;
-    const doc = `---${eol}title: ${quoted}${eol}---${eol}body-${i}`;
+    const body = `line1-${i}${eol}line2-${i}${eol}`;
+    const doc = `---${eol}title: ${quoted}${eol}---${eol}${body}`;
     const res = splitMarkdownFrontmatter(doc);
     assert.ok(res);
     assert.equal(res.fields.find((f) => f.key === "title")?.value, rawVal);
-    assert.equal(res.body, `body-${i}`);
+    assert.equal(res.body, body);
+    assert.ok(doc.endsWith(res.body));
   }
 });
 
