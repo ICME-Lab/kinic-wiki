@@ -333,7 +333,11 @@ fn collect_source_refs_from_path_cached(
     seen: &mut BTreeSet<(String, String, String)>,
     cache: &mut SourceEvidenceCache,
 ) -> Result<(), String> {
-    if !cache.outgoing_links.contains_key(path) {
+    let SourceEvidenceCache {
+        outgoing_links,
+        source_meta,
+    } = cache;
+    if !outgoing_links.contains_key(path) {
         let edges = if load_node(conn, path)?.is_some() {
             Some(load_outgoing_links(
                 conn,
@@ -343,12 +347,11 @@ fn collect_source_refs_from_path_cached(
         } else {
             None
         };
-        cache.outgoing_links.insert(path.to_string(), edges);
+        outgoing_links.insert(path.to_string(), edges);
     }
-    let Some(edges) = cache.outgoing_links.get(path).and_then(Option::as_ref) else {
+    let Some(edges) = outgoing_links.get(path).and_then(Option::as_ref) else {
         return Ok(());
     };
-    let edges = edges.clone();
     for edge in edges {
         if !edge.target_path.starts_with("/Sources/") {
             continue;
@@ -359,23 +362,20 @@ fn collect_source_refs_from_path_cached(
             edge.raw_href.clone(),
         );
         if seen.insert(key) {
-            if !cache.source_meta.contains_key(&edge.target_path) {
+            if !source_meta.contains_key(&edge.target_path) {
                 let meta = load_node(conn, &edge.target_path)?.map(|node| CachedSourceMeta {
                     etag: node.etag,
                     updated_at: node.updated_at,
                     content_hash: sha256_hex(&node.content),
                 });
-                cache.source_meta.insert(edge.target_path.clone(), meta);
+                source_meta.insert(edge.target_path.clone(), meta);
             }
-            let meta = cache
-                .source_meta
-                .get(&edge.target_path)
-                .and_then(Option::as_ref);
+            let meta = source_meta.get(&edge.target_path).and_then(Option::as_ref);
             refs.push(SourceEvidenceRef {
-                source_path: edge.target_path,
-                via_path: edge.source_path,
-                raw_href: edge.raw_href,
-                link_text: edge.link_text,
+                source_path: edge.target_path.clone(),
+                via_path: edge.source_path.clone(),
+                raw_href: edge.raw_href.clone(),
+                link_text: edge.link_text.clone(),
                 source_etag: meta.map(|m| m.etag.clone()),
                 source_updated_at: meta.map(|m| m.updated_at),
                 source_content_hash: meta.map(|m| m.content_hash.clone()),

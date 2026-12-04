@@ -6,7 +6,8 @@ import type { Secp256k1KeyIdentity } from "@icp-sdk/core/identity/secp256k1";
 
 const EC_PRIVATE_KEY_HEADER = "-----BEGIN EC PRIVATE KEY-----";
 const PKCS8_PRIVATE_KEY_HEADER = "-----BEGIN PRIVATE KEY-----";
-const SECP256K1_OID_DER = Uint8Array.from([0x06, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x0a]);
+const ID_EC_PUBLIC_KEY_OID_VALUE = Uint8Array.from([0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01]);
+const SECP256K1_OID_VALUE = Uint8Array.from([0x2b, 0x81, 0x04, 0x00, 0x0a]);
 
 type DerNode = {
   tag: number;
@@ -36,7 +37,7 @@ function secretKeyFromPkcs8Pem(identityPem: string): Uint8Array {
   const rootChildren = readDerChildren(der, root);
   const algorithm = rootChildren[1];
   const privateKey = rootChildren[2];
-  if (!algorithm || algorithm.tag !== 0x30 || !containsBytes(der, algorithm, SECP256K1_OID_DER)) {
+  if (!algorithm || algorithm.tag !== 0x30 || !isSecp256k1AlgorithmIdentifier(der, algorithm)) {
     throw new Error("PKCS#8 identity PEM must use secp256k1");
   }
   if (!privateKey || privateKey.tag !== 0x04) {
@@ -101,9 +102,19 @@ function readDerChildren(bytes: Uint8Array, parent: DerNode): DerNode[] {
   return children;
 }
 
-function containsBytes(bytes: Uint8Array, node: DerNode, needle: Uint8Array): boolean {
-  for (let offset = node.valueStart; offset <= node.valueEnd - needle.length; offset += 1) {
-    if (needle.every((value, index) => bytes[offset + index] === value)) return true;
+function isSecp256k1AlgorithmIdentifier(bytes: Uint8Array, algorithm: DerNode): boolean {
+  const children = readDerChildren(bytes, algorithm);
+  if (children.length !== 2) return false;
+  return (
+    isOidNode(bytes, children[0], ID_EC_PUBLIC_KEY_OID_VALUE) &&
+    isOidNode(bytes, children[1], SECP256K1_OID_VALUE)
+  );
+}
+
+function isOidNode(bytes: Uint8Array, node: DerNode | undefined, expectedValue: Uint8Array): boolean {
+  if (!node || node.tag !== 0x06 || node.valueEnd - node.valueStart !== expectedValue.length) return false;
+  for (let index = 0; index < expectedValue.length; index += 1) {
+    if (bytes[node.valueStart + index] !== expectedValue[index]) return false;
   }
-  return false;
+  return true;
 }

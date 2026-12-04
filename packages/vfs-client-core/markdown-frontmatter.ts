@@ -8,6 +8,8 @@ export type MarkdownFrontmatter = {
   body: string;
 };
 
+// Intentionally accepts both LF and CRLF delimiters for browser preview/editor rendering
+// while returning `body` as an exact suffix of `content` so editor offset math stays intact.
 export function splitMarkdownFrontmatter(content: string): MarkdownFrontmatter | null {
   const open = content.match(/^---\r?\n/);
   if (!open) return null;

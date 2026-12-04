@@ -115,16 +115,14 @@ fn scan_utf16_and_special(bytes: &[u8]) -> (usize, bool) {
             units += 1;
             i += 1;
         } else if b < 0xE0 {
-            // 2-byte UTF-8: check İ (C4 B0) and ſ (C5 BF)
-            if (b == 0xC4 && i + 1 < len && bytes[i + 1] == 0xB0)
-                || (b == 0xC5 && i + 1 < len && bytes[i + 1] == 0xBF)
-            {
+            // 2-byte UTF-8: only U+0130 ('İ' = C4 B0 -> "i\u{307}") lowers into an ASCII byte.
+            if b == 0xC4 && i + 1 < len && bytes[i + 1] == 0xB0 {
                 has_special = true;
             }
             units += 1;
             i += 2;
         } else if b < 0xF0 {
-            // 3-byte UTF-8: check K (E2 84 AA)
+            // 3-byte UTF-8: only U+212A ('K' = E2 84 AA -> "k") lowers into an ASCII byte.
             if b == 0xE2 && i + 2 < len && bytes[i + 1] == 0x84 && bytes[i + 2] == 0xAA {
                 has_special = true;
             }
@@ -441,8 +439,40 @@ mod tests {
         }
     }
 
+    #[test]
+    fn stop_words_are_strictly_sorted_for_binary_search() {
+        assert!(STOP_WORDS.windows(2).all(|w| w[0] < w[1]));
+    }
+
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(256))]
+
+        #[test]
+        fn fast_excerpt_matches_reference_when_terms_are_embedded_across_boundaries(
+            picked_terms in prop::collection::vec("[a-z][a-z0-9_.-]{1,10}", 1..18),
+            placements in prop::collection::vec((0usize..18, 0usize..12, any::<bool>()), 1..20),
+            pad_kind in 0u8..3,
+        ) {
+            let intent = picked_terms.join(" ");
+            let pad = match pad_kind {
+                0 => "x".repeat(120),
+                1 => "日本語テスト😀".repeat(20),
+                _ => "éa😀 ".repeat(35),
+            };
+            let mut segments: Vec<String> = (0..12).map(|_| pad.clone()).collect();
+            for (term_idx, slot, upper) in placements {
+                let term = &picked_terms[term_idx % picked_terms.len()];
+                let rendered = if upper { term.to_ascii_uppercase() } else { term.clone() };
+                let seg_idx = slot % segments.len();
+                segments[seg_idx].push_str(&rendered);
+                segments[seg_idx].push(' ');
+            }
+            let raw = segments.concat();
+            let actual = excerpt(&intent, &raw);
+            let expected = excerpt_reference(&intent, &raw);
+            prop_assert_eq!(&actual, &expected);
+            prop_assert!(actual.encode_utf16().count() <= WINDOW_SIZE);
+        }
 
         #[test]
         fn fast_excerpt_matches_reference_and_enforces_invariants(

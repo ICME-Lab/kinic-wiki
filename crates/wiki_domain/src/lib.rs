@@ -60,7 +60,7 @@ pub fn wiki_relative_path(path: &str) -> Result<&str, String> {
 
 pub fn normalize_wiki_remote_path(path: &str) -> Result<String, String> {
     if path.contains('\0') {
-        return Err(format!("wiki path contains NUL byte: {path}"));
+        return Err(format!("wiki path contains NUL byte: {path:?}"));
     }
     let segments = path
         .split('/')
@@ -86,7 +86,7 @@ pub fn wiki_child_path(segment: &str) -> String {
 
 pub fn validate_knowledge_source_path(path: &str) -> Result<(), String> {
     if path.contains('\0') {
-        return Err(format!("source path contains NUL byte: {path}"));
+        return Err(format!("source path contains NUL byte: {path:?}"));
     }
     let relative = path
         .strip_prefix(&format!("{KNOWLEDGE_SOURCES_PREFIX}/"))
