@@ -8,15 +8,18 @@ export type MarkdownFrontmatter = {
   body: string;
 };
 
+// Intentionally accepts both LF and CRLF delimiters for browser preview/editor rendering
+// while returning `body` as an exact suffix of `content` so editor offset math stays intact.
 export function splitMarkdownFrontmatter(content: string): MarkdownFrontmatter | null {
-  if (!content.startsWith("---\n")) return null;
-  const rest = content.slice(4);
-  const match = rest.match(/\n---(?:\n|$)/);
+  const open = content.match(/^---\r?\n/);
+  if (!open) return null;
+  const rest = content.slice(open[0].length);
+  const match = rest.match(/\r?\n---(?:\r?\n|$)/);
   const end = match?.index ?? -1;
   if (end < 0) return null;
   const frontmatter = rest.slice(0, end);
   const bodyStart = end + match![0].length;
-  const body = rest.slice(bodyStart).replace(/^\n+/, "");
+  const body = rest.slice(bodyStart).replace(/^(?:\r?\n)+/, "");
   return {
     fields: flattenFrontmatter(frontmatter),
     body
@@ -26,7 +29,7 @@ export function splitMarkdownFrontmatter(content: string): MarkdownFrontmatter |
 function flattenFrontmatter(frontmatter: string): FrontmatterField[] {
   const fields: FrontmatterField[] = [];
   let parent: string | null = null;
-  for (const line of frontmatter.split("\n")) {
+  for (const line of frontmatter.split(/\r?\n/)) {
     if (!line.trim()) continue;
     if (line.startsWith("  ") && parent) {
       const nested = line.trim().match(/^([^:]+):(.*)$/);
@@ -51,7 +54,7 @@ function flattenFrontmatter(frontmatter: string): FrontmatterField[] {
 
 function cleanValue(value: string): string {
   const trimmed = value.trim();
-  if (trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
+  if (trimmed.length >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
     try {
       const parsed: unknown = JSON.parse(trimmed);
       return typeof parsed === "string" ? parsed : "";
@@ -59,6 +62,8 @@ function cleanValue(value: string): string {
       return "";
     }
   }
-  if (trimmed.startsWith("'") && trimmed.endsWith("'")) return trimmed.slice(1, -1).replace(/''/g, "'");
+  if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
+    return trimmed.slice(1, -1).replace(/''/g, "'");
+  }
   return trimmed;
 }

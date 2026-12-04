@@ -24,12 +24,28 @@ impl std::fmt::Display for FrontmatterScalarError {
 impl std::error::Error for FrontmatterScalarError {}
 
 pub fn extract_frontmatter_block(content: &str) -> Option<&str> {
-    let rest = content.strip_prefix("---\n")?;
-    let end = rest.find("\n---\n").or_else(|| {
-        rest.ends_with("\n---")
-            .then_some(rest.len() - "\n---".len())
-    })?;
-    Some(&rest[..end])
+    let rest = content
+        .strip_prefix("---\r\n")
+        .or_else(|| content.strip_prefix("---\n"))?;
+    let mut offset = 0usize;
+    for line in rest.split_inclusive('\n') {
+        let trimmed = line
+            .strip_suffix("\r\n")
+            .or_else(|| line.strip_suffix('\n'))
+            .unwrap_or(line);
+        if trimmed == "---" {
+            let end = if offset == 0 {
+                0
+            } else if rest[..offset].ends_with("\r\n") {
+                offset - 2
+            } else {
+                offset - 1
+            };
+            return Some(&rest[..end]);
+        }
+        offset += line.len();
+    }
+    None
 }
 
 pub fn decode_frontmatter_scalar(value: &str) -> Result<Option<String>, FrontmatterScalarError> {
@@ -59,6 +75,9 @@ pub fn wiki_relative_path(path: &str) -> Result<&str, String> {
 }
 
 pub fn normalize_wiki_remote_path(path: &str) -> Result<String, String> {
+    if path.contains('\0') {
+        return Err(format!("wiki path contains NUL byte: {path:?}"));
+    }
     let segments = path
         .split('/')
         .filter(|segment| !segment.is_empty())
@@ -68,6 +87,12 @@ pub fn normalize_wiki_remote_path(path: &str) -> Result<String, String> {
             "unsupported remote path outside {WIKI_ROOT_PATH}: {path}"
         ));
     }
+    if segments
+        .iter()
+        .any(|segment| *segment == "." || *segment == "..")
+    {
+        return Err(format!("wiki path contains unsafe segment: {path}"));
+    }
     Ok(format!("/{}", segments.join("/")))
 }
 
@@ -76,6 +101,9 @@ pub fn wiki_child_path(segment: &str) -> String {
 }
 
 pub fn validate_knowledge_source_path(path: &str) -> Result<(), String> {
+    if path.contains('\0') {
+        return Err(format!("source path contains NUL byte: {path:?}"));
+    }
     let relative = path
         .strip_prefix(&format!("{KNOWLEDGE_SOURCES_PREFIX}/"))
         .ok_or_else(|| format!("source path must stay under {KNOWLEDGE_SOURCES_PREFIX}: {path}"))?;
@@ -173,6 +201,15 @@ mod tests {
             extract_frontmatter_block(content),
             Some("kind: note\nvalue: ---not-a-delimiter")
         );
+        let crlf = "---\r\nkind: note\r\nvalue: ---not-a-delimiter\r\n---\r\nbody\r\n";
+        assert_eq!(
+            extract_frontmatter_block(crlf),
+            Some("kind: note\r\nvalue: ---not-a-delimiter")
+        );
+        assert_eq!(
+            extract_frontmatter_block("---\r\nkind: note\r\n---"),
+            Some("kind: note")
+        );
         assert_eq!(extract_frontmatter_block("---\nkind: note"), None);
     }
 
@@ -263,5 +300,80 @@ mod tests {
         let error = normalize_wiki_remote_path("/Sources/chatgpt/file.md")
             .expect_err("non-wiki path should fail");
         assert!(error.contains(WIKI_ROOT_PATH));
+    }
+
+    #[test]
+    fn normalize_wiki_remote_path_rejects_traversal_and_nul() {
+        for bad in [
+            "/Knowledge/../Sources/secret.md",
+            "/Knowledge/./file.md",
+            "/Knowledge/a/../b.md",
+            "/Knowledge/file\0.md",
+        ] {
+            assert!(
+                normalize_wiki_remote_path(bad).is_err(),
+                "expected rejection for {bad:?}"
+            );
+        }
+    }
+
+    mod pbt {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn normalize_wiki_remote_path_accepts_valid_and_rejects_traversal_or_nul(
+                segments in prop::collection::vec("[a-zA-Z0-9_-]{1,16}", 0..6),
+                extra_slashes in 1usize..4,
+                bad_seg in prop_oneof![Just(".".to_string()), Just("..".to_string()), Just("a\0b".to_string())],
+            ) {
+                let sep = "/".repeat(extra_slashes);
+                let valid = if segments.is_empty() {
+                    format!("{sep}Knowledge")
+                } else {
+                    format!("{sep}Knowledge{sep}{}", segments.join(&sep))
+                };
+                let norm = normalize_wiki_remote_path(&valid)
+                    .expect("valid /Knowledge path must succeed");
+                let expected = if segments.is_empty() {
+                    WIKI_ROOT_PATH.to_string()
+                } else {
+                    format!("{WIKI_ROOT_PATH}/{}", segments.join("/"))
+                };
+                prop_assert_eq!(&norm, &expected);
+                // Idempotence & compatibility with wiki_relative_path
+                prop_assert_eq!(normalize_wiki_remote_path(&norm), Ok(norm.clone()));
+                prop_assert!(wiki_relative_path(&norm).is_ok());
+
+                // Inserting '.', '..', or NUL must always be rejected
+                let mut poisoned = segments.clone();
+                poisoned.push(bad_seg);
+                let bad_path = format!("{WIKI_ROOT_PATH}/{}", poisoned.join("/"));
+                prop_assert!(normalize_wiki_remote_path(&bad_path).is_err());
+            }
+
+            #[test]
+            fn validate_knowledge_source_path_accepts_valid_and_rejects_traversal_or_nul(
+                segments in prop::collection::vec("[a-zA-Z0-9_-]{1,16}", 1..6),
+                bad_seg in prop_oneof![Just(".".to_string()), Just("..".to_string()), Just("".to_string()), Just("a\0b".to_string())],
+            ) {
+                let valid = format!("/Sources/{}", segments.join("/"));
+                prop_assert!(validate_knowledge_source_path(&valid).is_ok());
+
+                let mut poisoned = segments;
+                poisoned.push(bad_seg);
+                let bad_path = format!("/Sources/{}", poisoned.join("/"));
+                prop_assert!(validate_knowledge_source_path(&bad_path).is_err());
+            }
+
+            #[test]
+            fn decode_frontmatter_scalar_roundtrips_single_quoted_strings(
+                s in "[^\\r\\n]{0,60}",
+            ) {
+                let encoded = format!("'{}'", s.replace('\'', "''"));
+                prop_assert_eq!(decode_frontmatter_scalar(&encoded), Ok(Some(s)));
+            }
+        }
     }
 }

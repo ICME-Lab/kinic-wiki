@@ -459,4 +459,76 @@ mod tests {
             );
         }
     }
+
+    mod pbt {
+        use super::*;
+        use clap::Parser;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn scoped_grant_enforces_destination_and_command_boundaries(
+                same_host in any::<bool>(),
+                trailing_slashes in 0usize..4,
+                same_canister in any::<bool>(),
+                db_state in 0u8..4, // 0=same, 1=other_implicit, 2=other_explicit, 3=none
+                cmd_kind in 0u8..6, // 0=write-node, 1=agent recall, 2=database list, 3=database link other, 4=market, 5=read-public-node
+                secret_token in "[a-z0-9]{8,16}",
+            ) {
+                let g = grant();
+                let host = if same_host {
+                    format!("{}{}", g.replica_host, "/".repeat(trailing_slashes))
+                } else {
+                    format!("https://user:{secret_token}@evil.example?tok={secret_token}")
+                };
+                let canister = if same_canister {
+                    g.canister_id.clone()
+                } else {
+                    "foreign-canister".to_string()
+                };
+                let (database_id, database_id_source) = match db_state {
+                    0 => (Some(g.database_id.clone()), Some(".kinic/config.toml".to_string())),
+                    1 => (Some("foreign-db".to_string()), Some(".kinic/config.toml".to_string())),
+                    2 => (Some("foreign-db".to_string()), Some("--database-id".to_string())),
+                    _ => (None, None),
+                };
+                let conn = ResolvedConnection {
+                    replica_host: host,
+                    canister_id: canister,
+                    database_id,
+                    replica_host_source: "test".into(),
+                    canister_id_source: "test".into(),
+                    database_id_source,
+                };
+                let args: Vec<&str> = match cmd_kind {
+                    0 => vec!["kinic", "write-node", "--path", "/index.md", "--input", "n.md"],
+                    1 => vec!["kinic", "agent", "recall", "--task", "check"],
+                    2 => vec!["kinic", "database", "list"],
+                    3 => vec!["kinic", "database", "link", "foreign-db"],
+                    4 => vec!["kinic", "market", "entitlements"],
+                    _ => vec!["kinic", "read-public-node", "--public-id", "pub-1"],
+                };
+                let parsed = crate::cli::Cli::try_parse_from(args).unwrap();
+
+                let cmd_res = g.check_command(&parsed.command);
+                let expected_cmd_ok = !matches!(cmd_kind, 3 | 4);
+                prop_assert_eq!(cmd_res.is_ok(), expected_cmd_ok);
+
+                let target_res = g.check_target_for_command(&conn, Some(&parsed.command));
+                let db_ok = match db_state {
+                    0 => true,
+                    1 => false,
+                    2 => !requires_pinned_database(&parsed.command),
+                    _ => allows_unspecified_database(&parsed.command),
+                };
+                let expected_target_ok = same_host && same_canister && db_ok;
+                prop_assert_eq!(target_res.is_ok(), expected_target_ok);
+                if let Err(err) = target_res {
+                    let msg = err.to_string();
+                    prop_assert!(!msg.contains(&secret_token));
+                    prop_assert!(!msg.contains(&g.database_id));
+                }
+            }
+        }
+    }
 }

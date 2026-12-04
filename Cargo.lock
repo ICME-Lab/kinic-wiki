@@ -2120,6 +2120,7 @@ name = "kinic-cycle-grants"
 version = "0.1.0"
 dependencies = [
  "kinic-sqlite-compat",
+ "proptest",
 ]
 
 [[package]]
@@ -2207,6 +2208,9 @@ dependencies = [
 [[package]]
 name = "kinic-wiki-domain"
 version = "0.1.0"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "lazy_static"

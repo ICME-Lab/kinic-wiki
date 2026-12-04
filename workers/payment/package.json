@@ -21,7 +21,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@icp-sdk/core": "^5.4.0"
+    "@icp-sdk/core": "^5.4.0",
+    "@kinic/vfs-client-core": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24.10.1",
