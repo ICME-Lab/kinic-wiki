@@ -251,7 +251,12 @@ pub(crate) fn excerpt(intent: &str, raw: &str) -> String {
     let mut tracked_byte = 0usize;
     let mut tracked_u16 = 0usize;
     let mut best_full_w: Option<usize> = None;
+    let mut early_stop_byte = bytes.len();
     for pos in 0..bytes.len() {
+        if pos >= early_stop_byte {
+            let full_w = best_full_w.expect("early_stop_byte set with best_full_w");
+            return slice_utf16_window(body, full_w * WINDOW_STEP, WINDOW_SIZE).to_string();
+        }
         let mut cand = first_byte_mask[bytes[pos] as usize];
         if cand == 0 {
             continue;
@@ -272,13 +277,6 @@ pub(crate) fn excerpt(intent: &str, raw: &str) -> String {
                         tracked_u16
                     }
                 });
-                // Once match_u16 passes the end of best_full_w, no earlier window (< best_full_w)
-                // can receive any new match, so best_full_w is guaranteed optimal.
-                if let Some(full_w) = best_full_w
-                    && match_u16 >= full_w * WINDOW_STEP + WINDOW_SIZE
-                {
-                    return slice_utf16_window(body, full_w * WINDOW_STEP, WINDOW_SIZE).to_string();
-                }
                 let w_min = (match_u16 + nlen)
                     .saturating_sub(WINDOW_SIZE)
                     .div_ceil(WINDOW_STEP);
@@ -290,7 +288,18 @@ pub(crate) fn excerpt(intent: &str, raw: &str) -> String {
                         if w == 0 {
                             return slice_utf16_window(body, 0, WINDOW_SIZE).to_string();
                         }
-                        best_full_w = Some(best_full_w.map_or(w, |prev| prev.min(w)));
+                        if best_full_w.is_none_or(|prev| w < prev) {
+                            best_full_w = Some(w);
+                            // Once scanning reaches utf16 offset `w * WINDOW_STEP + WINDOW_SIZE`,
+                            // no earlier window (< w) can receive any new match.
+                            let target_u16 = w * WINDOW_STEP + WINDOW_SIZE;
+                            early_stop_byte = if is_ascii {
+                                target_u16.min(bytes.len())
+                            } else {
+                                let remaining_u16 = target_u16.saturating_sub(match_u16);
+                                pos + prefix(&body[pos..], remaining_u16).len()
+                            };
+                        }
                     }
                 }
             }
@@ -359,7 +368,7 @@ mod tests {
     }
 
     #[test]
-    fn fast_excerpt_matches_reference_for_head_and_tail_matches() {
+    fn fast_excerpt_matches_reference_for_head_mid_and_tail_matches() {
         let filler = "The quick brown fox jumps over the lazy dog. 日本語テキスト😀 ";
         let mut tail_doc = String::with_capacity(40_000);
         while tail_doc.len() < 35_000 {
@@ -367,6 +376,9 @@ mod tests {
         }
         tail_doc.push_str(" target_alpha target_beta target_gamma ");
         let head_doc = format!("target_alpha target_beta target_gamma {tail_doc}");
+        let mid_prefix = filler.repeat(30);
+        let mid_suffix = filler.repeat(400);
+        let mid_doc = format!("{mid_prefix} target_alpha target_beta target_gamma {mid_suffix}");
         let intent = "how to use target_alpha target_beta target_gamma";
 
         assert_eq!(
@@ -376,6 +388,10 @@ mod tests {
         assert_eq!(
             excerpt(intent, &head_doc),
             excerpt_reference(intent, &head_doc)
+        );
+        assert_eq!(
+            excerpt(intent, &mid_doc),
+            excerpt_reference(intent, &mid_doc)
         );
     }
 
@@ -389,9 +405,18 @@ mod tests {
         }
         tail_doc.push_str(" target_alpha target_beta target_gamma ");
         let head_doc = format!("target_alpha target_beta target_gamma {tail_doc}");
+        let mid_doc = format!(
+            "{} target_alpha target_beta target_gamma {}",
+            filler.repeat(30),
+            filler.repeat(400)
+        );
         let intent = "how to use target_alpha target_beta target_gamma";
 
-        for (label, doc) in [("head_match", &head_doc), ("tail_match", &tail_doc)] {
+        for (label, doc) in [
+            ("head_match", &head_doc),
+            ("mid_match_no_tail", &mid_doc),
+            ("tail_match", &tail_doc),
+        ] {
             assert_eq!(excerpt(intent, doc), excerpt_reference(intent, doc));
             let iters = 200;
             let t0 = std::time::Instant::now();
