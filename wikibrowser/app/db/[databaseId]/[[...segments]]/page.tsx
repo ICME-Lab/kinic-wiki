@@ -3,6 +3,7 @@
 // Why: Crawlers and OGP consumers cannot see VFS content fetched only by the client WikiBrowser shell.
 
 import { canonicalDatabaseId, hrefForPath } from "@/lib/paths";
+import { PUBLIC_HUB_MCP_URL } from "@/lib/public-hub";
 import { databaseRouteBase } from "@/lib/share-links";
 import type { ChildNode } from "@/lib/types";
 import { fetchPublicSeoPayload } from "@/lib/public-seo-http";
@@ -123,6 +124,18 @@ export function WikiDatabaseDocument({ data }: { data: WikiDatabasePageData }) {
             {childrenTruncated ? <p>Showing the first {children.length} entries. Open this folder in the Wiki browser to see all entries.</p> : null}
           </nav>
         ) : null}
+        <aside className="mt-10 rounded-xl border border-line bg-paper p-5">
+          <p className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-accentText">Connect via Free MCP</p>
+          <p className="mt-2 text-sm leading-6 text-muted">
+            Query this public Knowledge Hub directly from Claude Code, Cursor, or Codex with zero auth at{" "}
+            <code className="rounded bg-white px-1.5 py-0.5 text-xs font-semibold text-ink">{PUBLIC_HUB_MCP_URL}</code>.
+          </p>
+          <p className="mt-3 text-sm">
+            <a className="font-semibold text-accentText underline underline-offset-4" href="/#knowledge-hub">
+              1-click MCP setup &amp; live demo →
+            </a>
+          </p>
+        </aside>
       </div>
     </article>
   );

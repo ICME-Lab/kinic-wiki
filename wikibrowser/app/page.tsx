@@ -2,6 +2,7 @@
 // What: Lightweight public landing page for the production Worker root route.
 // Why: Cloudflare cold renders of the full marketing page can exceed Worker CPU on browser document requests.
 import { AppLink as Link } from "@/components/app-link";
+import { PublicHubShowcase } from "@/components/public-hub-showcase";
 import type { ReactNode } from "react";
 
 const APP_STORE_URL = "https://apps.apple.com/us/app/kinicwiki-ai-memory/id6785718977";
@@ -86,6 +87,9 @@ export default function HomePage() {
             <span>Kinic Wiki</span>
           </Link>
           <div className="flex flex-wrap items-center gap-2">
+            <a className={`inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-muted no-underline hover:bg-paper hover:text-accentText ${focusRing}`} href="#knowledge-hub">
+              Knowledge Hub
+            </a>
             <Link className={`inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-muted no-underline hover:bg-paper hover:text-accentText ${focusRing}`} href="/docs">
               Docs
             </Link>
@@ -116,6 +120,9 @@ export default function HomePage() {
                 <Link className={`inline-flex min-h-12 items-center justify-center rounded-xl border border-action bg-action px-5 text-sm font-bold text-onAction no-underline hover:border-actionHover hover:bg-actionHover ${focusRing}`} href="/dashboard">
                   Open Dashboard
                 </Link>
+                <a className={`inline-flex min-h-12 items-center justify-center rounded-xl border border-accentLine bg-accentSoft px-5 text-sm font-bold text-accentText no-underline hover:border-accent ${focusRing}`} href="#knowledge-hub">
+                  Try Free MCP Hub
+                </a>
                 <a className={`inline-flex min-h-12 items-center justify-center rounded-xl border border-line bg-white px-5 text-sm font-bold text-ink no-underline hover:border-accent hover:bg-accentSoft ${focusRing}`} href="#memory-flow">
                   See how it works
                 </a>
@@ -126,6 +133,8 @@ export default function HomePage() {
           <MemoryMap />
         </div>
       </section>
+
+      <PublicHubShowcase />
 
       <section className="bg-paper px-4 py-16 sm:px-6 sm:py-20" id="memory-flow">
         <div className="mx-auto max-w-[1180px]">
@@ -231,6 +240,7 @@ export default function HomePage() {
             <Link className={`text-muted underline-offset-4 hover:text-accent hover:underline ${focusRing}`} href="/support">Support</Link>
             {/* Metrics is a public read-only page, so it is reachable from the marketing footer rather than the console sidebar. */}
             <Link className={`text-muted underline-offset-4 hover:text-accent hover:underline ${focusRing}`} href="/metrics">Metrics</Link>
+            <a className={`text-muted underline-offset-4 hover:text-accent hover:underline ${focusRing}`} href="/llms.txt">llms.txt</a>
             <Link className={`text-muted underline-offset-4 hover:text-accent hover:underline ${focusRing}`} href="/privacy-policy">Privacy Policy</Link>
           </div>
         </nav>

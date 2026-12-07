@@ -17,6 +17,7 @@ import { Route as FaviconDoticoRouteImport } from './routes/favicon[.]ico'
 import { Route as IosRouteImport } from './routes/ios'
 import { Route as IosAuthCallbackRouteImport } from './routes/ios-auth-callback'
 import { Route as IosShareRouteImport } from './routes/ios-share'
+import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as MarketplaceRouteImport } from './routes/marketplace'
 import { Route as MetricsRouteImport } from './routes/metrics'
 import { Route as PrivacyPolicyRouteImport } from './routes/privacy-policy'
@@ -90,6 +91,11 @@ const IosAuthCallbackRoute = IosAuthCallbackRouteImport.update({
 const IosShareRoute = IosShareRouteImport.update({
   id: '/ios-share',
   path: '/ios-share',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LlmsDottxtRoute = LlmsDottxtRouteImport.update({
+  id: '/llms.txt',
+  path: '/llms.txt',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MarketplaceRoute = MarketplaceRouteImport.update({
@@ -278,6 +284,7 @@ export interface FileRoutesByFullPath {
   '/ios': typeof IosRoute
   '/ios-auth-callback': typeof IosAuthCallbackRoute
   '/ios-share': typeof IosShareRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/marketplace': typeof MarketplaceRouteWithChildren
   '/metrics': typeof MetricsRoute
   '/privacy-policy': typeof PrivacyPolicyRoute
@@ -320,6 +327,7 @@ export interface FileRoutesByTo {
   '/ios': typeof IosRoute
   '/ios-auth-callback': typeof IosAuthCallbackRoute
   '/ios-share': typeof IosShareRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/metrics': typeof MetricsRoute
   '/privacy-policy': typeof PrivacyPolicyRoute
   '/profile': typeof ProfileRoute
@@ -362,6 +370,7 @@ export interface FileRoutesById {
   '/ios': typeof IosRoute
   '/ios-auth-callback': typeof IosAuthCallbackRoute
   '/ios-share': typeof IosShareRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/marketplace': typeof MarketplaceRouteWithChildren
   '/metrics': typeof MetricsRoute
   '/privacy-policy': typeof PrivacyPolicyRoute
@@ -408,6 +417,7 @@ export interface FileRouteTypes {
     | '/ios'
     | '/ios-auth-callback'
     | '/ios-share'
+    | '/llms.txt'
     | '/marketplace'
     | '/metrics'
     | '/privacy-policy'
@@ -450,6 +460,7 @@ export interface FileRouteTypes {
     | '/ios'
     | '/ios-auth-callback'
     | '/ios-share'
+    | '/llms.txt'
     | '/metrics'
     | '/privacy-policy'
     | '/profile'
@@ -491,6 +502,7 @@ export interface FileRouteTypes {
     | '/ios'
     | '/ios-auth-callback'
     | '/ios-share'
+    | '/llms.txt'
     | '/marketplace'
     | '/metrics'
     | '/privacy-policy'
@@ -536,6 +548,7 @@ export interface RootRouteChildren {
   IosRoute: typeof IosRoute
   IosAuthCallbackRoute: typeof IosAuthCallbackRoute
   IosShareRoute: typeof IosShareRoute
+  LlmsDottxtRoute: typeof LlmsDottxtRoute
   MarketplaceRoute: typeof MarketplaceRouteWithChildren
   MetricsRoute: typeof MetricsRoute
   PrivacyPolicyRoute: typeof PrivacyPolicyRoute
@@ -611,6 +624,13 @@ declare module '@tanstack/react-router' {
       path: '/ios-share'
       fullPath: '/ios-share'
       preLoaderRoute: typeof IosShareRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/llms.txt': {
+      id: '/llms.txt'
+      path: '/llms.txt'
+      fullPath: '/llms.txt'
+      preLoaderRoute: typeof LlmsDottxtRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/marketplace': {
@@ -945,6 +965,7 @@ const rootRouteChildren: RootRouteChildren = {
   IosRoute: IosRoute,
   IosAuthCallbackRoute: IosAuthCallbackRoute,
   IosShareRoute: IosShareRoute,
+  LlmsDottxtRoute: LlmsDottxtRoute,
   MarketplaceRoute: MarketplaceRouteWithChildren,
   MetricsRoute: MetricsRoute,
   PrivacyPolicyRoute: PrivacyPolicyRoute,
