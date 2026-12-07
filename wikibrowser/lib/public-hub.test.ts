@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   buildCursorMcpInstallUrl,
   CLAUDE_MCP_ADD_COMMAND,
+  escapeLlmsMarkdownText,
   extractKnowledgePathsFromIndex,
   formatLlmsTxt,
-  PUBLIC_HUB_MCP_URL
+  parseMcpJsonRpcResponse,
+  PUBLIC_HUB_MCP_URL,
+  safePublicHubNodeHref
 } from "./public-hub";
 
 describe("public-hub helpers", () => {
@@ -31,15 +34,45 @@ describe("public-hub helpers", () => {
     ]);
   });
 
-  it("formats /llms.txt with MCP instructions and only active public databases", () => {
+  it("encodes path segments safely for demo links and rejects traversal", () => {
+    expect(safePublicHubNodeHref("db_demo", "/Knowledge/c#/faq?v=1.md")).toBe(
+      "/db/db_demo/Knowledge/c%23/faq%3Fv%3D1.md"
+    );
+    expect(safePublicHubNodeHref("db_demo", "/Knowledge/../secret.md")).toBeNull();
+    expect(safePublicHubNodeHref("db_demo", "relative/path.md")).toBeNull();
+  });
+
+  it("parses multi-event and multi-line SSE JSON-RPC responses by matching request id", () => {
+    const sse = [
+      "event: message",
+      'data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":1}}',
+      "",
+      "event: message",
+      'data: {"jsonrpc":"2.0",',
+      'data: "id":2,"result":{"content":[{"text":"ok"}]}}',
+      ""
+    ].join("\n");
+    const parsed = parseMcpJsonRpcResponse(sse, 2);
+    expect(parsed.id).toBe(2);
+    expect(parsed.result?.content?.[0]?.text).toBe("ok");
+  });
+
+  it("escapes markdown link syntax in /llms.txt database metadata and excludes inactive DBs", () => {
+    expect(escapeLlmsMarkdownText("Evil [link](https://evil.example) `code`")).toBe(
+      "Evil \\[link\\]\\(https://evil.example\\) \\`code\\`"
+    );
     const out = formatLlmsTxt([
-      { databaseId: "db_active", name: "EU Digital Regulation Pack", description: "EU AI Act & CRA", status: "active" },
+      {
+        databaseId: "db_active",
+        name: "EU [Digital] Pack",
+        description: "See [fake](https://evil.example)",
+        status: "active"
+      },
       { databaseId: "db_paused", name: "Suspended Pack", description: "Hidden", status: "suspended" }
     ]);
     expect(out).toContain(PUBLIC_HUB_MCP_URL);
     expect(out).toContain(CLAUDE_MCP_ADD_COMMAND);
-    expect(out).toContain("https://wiki.kinic.xyz/db/db_active");
-    expect(out).toContain("EU Digital Regulation Pack");
+    expect(out).toContain("- [EU \\[Digital\\] Pack](https://wiki.kinic.xyz/db/db_active/Knowledge): See \\[fake\\]\\(https://evil.example\\)");
     expect(out).not.toContain("db_paused");
   });
 });

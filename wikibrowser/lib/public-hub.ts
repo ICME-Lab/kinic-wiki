@@ -1,7 +1,8 @@
 // Where: wikibrowser/lib/public-hub.ts
-// What: Shared public Knowledge Hub MCP metadata, llms.txt builder, sitemap link extractor, and demo presets.
+// What: Shared public Knowledge Hub MCP metadata, llms.txt builder, sitemap link extractor, SSE parser, and demo presets.
 // Why: Keep discovery endpoints (/llms.txt, /sitemap.xml) and landing-page MCP onboarding aligned without duplicating constants.
 
+import { hrefForPath } from "@/lib/paths";
 import { publicDatabasePath } from "@/lib/share-links";
 
 export const SITE_ORIGIN = "https://wiki.kinic.xyz";
@@ -126,6 +127,73 @@ export function extractKnowledgePathsFromIndex(content: string, limit = 40): str
   return out;
 }
 
+export function safePublicHubNodeHref(databaseId: string, nodePath: string): string | null {
+  const trimmed = nodePath.trim();
+  if (!trimmed.startsWith("/")) return null;
+  const segments = trimmed.split("/").filter(Boolean);
+  if (segments.length === 0 || segments.some((seg) => seg === "." || seg === "..")) {
+    return null;
+  }
+  return hrefForPath("", databaseId, `/${segments.join("/")}`);
+}
+
+export type JsonRpcResponseEnvelope = {
+  id?: number | string | null;
+  result?: { content?: Array<{ text?: string }> };
+  error?: { message?: string };
+};
+
+export function parseMcpJsonRpcResponse(rawText: string, expectedId: number): JsonRpcResponseEnvelope {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    throw new Error("Empty MCP response");
+  }
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    const parsed = JSON.parse(trimmed) as JsonRpcResponseEnvelope | JsonRpcResponseEnvelope[];
+    if (Array.isArray(parsed)) {
+      const matched = parsed.find((item) => item && item.id === expectedId);
+      if (matched) return matched;
+      throw new Error("No matching JSON-RPC response id");
+    }
+    return parsed;
+  }
+
+  // SSE stream: split events by blank line, concatenate multi-line `data:` fields per event.
+  const events = rawText.replace(/\r\n/gu, "\n").split(/\n\n+/u);
+  let fallback: JsonRpcResponseEnvelope | null = null;
+  for (const eventBlock of events) {
+    const dataLines: string[] = [];
+    for (const line of eventBlock.split("\n")) {
+      if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).replace(/^ /u, ""));
+      }
+    }
+    if (dataLines.length === 0) continue;
+    const payload = dataLines.join("\n").trim();
+    if (!payload) continue;
+    try {
+      const parsed = JSON.parse(payload) as JsonRpcResponseEnvelope;
+      if (parsed && typeof parsed === "object") {
+        if (parsed.id === expectedId) return parsed;
+        if (!fallback && (parsed.result !== undefined || parsed.error !== undefined)) {
+          fallback = parsed;
+        }
+      }
+    } catch {
+      // Skip non-JSON SSE event data
+    }
+  }
+  if (fallback) return fallback;
+  throw new Error("No JSON-RPC payload found in MCP stream");
+}
+
+export function escapeLlmsMarkdownText(value: string): string {
+  return value
+    .replace(/\s+/gu, " ")
+    .trim()
+    .replace(/([\\[\]()<>`])/gu, "\\$1");
+}
+
 export type LlmsDatabaseItem = {
   databaseId: string;
   name: string;
@@ -163,8 +231,8 @@ export function formatLlmsTxt(databases: readonly LlmsDatabaseItem[], origin = S
     lines.push(`## Public Knowledge Hub Datasets (${active.length} active)`, "");
     for (const db of active) {
       const url = new URL(publicDatabasePath(db.databaseId), origin).toString();
-      const cleanName = db.name.replace(/\s+/g, " ").trim() || db.databaseId;
-      const cleanDesc = db.description.replace(/\s+/g, " ").trim();
+      const cleanName = escapeLlmsMarkdownText(db.name) || escapeLlmsMarkdownText(db.databaseId);
+      const cleanDesc = escapeLlmsMarkdownText(db.description);
       lines.push(cleanDesc ? `- [${cleanName}](${url}): ${cleanDesc}` : `- [${cleanName}](${url})`);
     }
     lines.push("");

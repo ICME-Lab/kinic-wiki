@@ -9,6 +9,7 @@ import type { Identity } from "@icp-sdk/core/agent";
 import { FileCode, FileText, Folder, Loader2, Route } from "lucide-react";
 import { toast } from "@/components/ui/toast";
 import { hrefForPath, hrefForSearch } from "@/lib/paths";
+import { PUBLIC_HUB_MCP_URL } from "@/lib/public-hub";
 import { splitMarkdownPreviewSections } from "@/lib/markdown-sections";
 import type { ChildNode, DatabaseRole, WikiNode } from "@/lib/types";
 import { isDatabaseNotFoundErrorCode, isKnowledgeSourcePath, type LoadState, type PathLoadState, type ViewMode } from "@/lib/wiki-helpers";
@@ -422,6 +423,20 @@ function NodeDocument({
       ) : (
         <div className="markdown-body mx-auto max-w-3xl">
           <MarkdownPreview canisterId={canisterId} databaseId={databaseId} nodePath={node.path} content={node.content} />
+          {!writeIdentity ? (
+            <aside className="mt-10 rounded-xl border border-line bg-paper p-5 not-prose">
+              <p className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-accentText">Connect via Free MCP</p>
+              <p className="mt-2 text-sm leading-6 text-muted">
+                Query this public Knowledge Hub directly from Claude Code, Cursor, or Codex with zero auth at{" "}
+                <code className="rounded bg-white px-1.5 py-0.5 text-xs font-semibold text-ink">{PUBLIC_HUB_MCP_URL}</code>.
+              </p>
+              <p className="mt-3 text-sm">
+                <a className="font-semibold text-accentText underline underline-offset-4" href="/#knowledge-hub">
+                  1-click MCP setup &amp; live demo →
+                </a>
+              </p>
+            </aside>
+          ) : null}
         </div>
       )}
     </article>

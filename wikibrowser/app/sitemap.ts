@@ -1,10 +1,10 @@
 // Where: wikibrowser/app/sitemap.ts
-// What: Expose public discovery URLs (static pages, active public DBs, and indexed Knowledge topic pages) for search engines.
-// Why: Crawlers need explicit entry points for both DB roots and high-value /Knowledge topic articles.
+// What: Expose public discovery URLs (static pages, all active public DB roots, and indexed Knowledge topic pages) for search engines.
+// Why: Crawlers need explicit entry points for both DB roots and high-value /Knowledge topic articles without slowing down sitemap responses.
 
 import { hrefForPath } from "@/lib/paths";
 import { extractKnowledgePathsFromIndex, SITE_ORIGIN } from "@/lib/public-hub";
-import { fetchPublicSeoPayload } from "@/lib/public-seo-http";
+import { fetchPublicSeoPayload, type PublicSeoPayload } from "@/lib/public-seo-http";
 import { publicDatabasePath } from "@/lib/share-links";
 
 const STATIC_PATHS = [
@@ -26,8 +26,9 @@ const STATIC_PATHS = [
   "/support"
 ];
 
-const MAX_SITEMAP_DATABASES = 40;
+const MAX_SITEMAP_INDEX_FETCHES = 40;
 const MAX_SITEMAP_TOPIC_URLS = 500;
+const SITEMAP_INDEX_BUDGET_MS = 4_000;
 
 export const dynamic = "force-dynamic";
 
@@ -41,28 +42,53 @@ export default async function sitemap(): Promise<SitemapEntry[]> {
     // the sitemap itself is requested, not when serving an article's SEO HTML.
     const { listDatabasesPublic } = await import("@/lib/vfs-client");
     const databases = await listDatabasesPublic(canisterId);
-    const activeDatabases = databases
-      .filter((database) => database.status === "active")
-      .slice(0, MAX_SITEMAP_DATABASES);
+    const activeDatabases = databases.filter((database) => database.status === "active");
 
+    // Always include every active database root URL in the sitemap.
     const databaseEntries = activeDatabases.map((database) =>
       sitemapEntry(publicDatabasePath(database.databaseId), now, "daily", 0.8)
     );
 
-    // Fetch each active DB's /Knowledge/index.md via the lightweight HTTP SEO gateway
-    // so Google & AI search crawlers discover individual topic pages directly.
-    const indexPayloads = await Promise.allSettled(
-      activeDatabases.map((database) => fetchPublicSeoPayload(canisterId, database.databaseId, "/Knowledge/index.md"))
-    );
+    // Fetch /Knowledge/index.md for up to MAX_SITEMAP_INDEX_FETCHES DBs with a bounded
+    // overall wall-clock budget so slow gateway calls never stall sitemap generation.
+    const indexedDatabases = activeDatabases.slice(0, MAX_SITEMAP_INDEX_FETCHES);
+    const resolvedPayloads: Array<PublicSeoPayload | null> = Array.from({ length: indexedDatabases.length }, () => null);
+    await new Promise<void>((resolve) => {
+      if (indexedDatabases.length === 0) {
+        resolve();
+        return;
+      }
+      let settled = 0;
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(finish, SITEMAP_INDEX_BUDGET_MS);
+      indexedDatabases.forEach((database, index) => {
+        fetchPublicSeoPayload(canisterId, database.databaseId, "/Knowledge/index.md")
+          .then((payload) => {
+            resolvedPayloads[index] = payload;
+          })
+          .catch(() => {
+            resolvedPayloads[index] = null;
+          })
+          .finally(() => {
+            settled += 1;
+            if (settled === indexedDatabases.length) finish();
+          });
+      });
+    });
+
     const seen = new Set<string>([...staticEntries, ...databaseEntries].map((entry) => entry.url));
     const topicEntries: SitemapEntry[] = [];
-    for (let i = 0; i < activeDatabases.length; i += 1) {
+    for (let i = 0; i < indexedDatabases.length; i += 1) {
       if (topicEntries.length >= MAX_SITEMAP_TOPIC_URLS) break;
-      const result = indexPayloads[i];
-      const database = activeDatabases[i];
-      if (!result || result.status !== "fulfilled" || !database) continue;
-      const indexContent = result.value?.node?.content;
-      if (!indexContent) continue;
+      const database = indexedDatabases[i];
+      const indexContent = resolvedPayloads[i]?.node?.content;
+      if (!database || !indexContent) continue;
       for (const nodePath of extractKnowledgePathsFromIndex(indexContent)) {
         const entry = sitemapEntry(hrefForPath(canisterId, database.databaseId, nodePath), now, "weekly", 0.7);
         if (seen.has(entry.url)) continue;

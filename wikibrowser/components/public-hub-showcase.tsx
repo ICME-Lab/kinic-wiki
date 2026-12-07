@@ -2,7 +2,7 @@
 // What: Zero-auth Public Knowledge Hub MCP onboarding, 1-click client links, live ask_hub demo, and featured dataset links.
 // Why: Let developers experience primary-source grounded MCP retrieval in seconds without signing in first.
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { AppLink as Link } from "@/components/app-link";
 import {
   buildCursorMcpInstallUrl,
@@ -10,12 +10,15 @@ import {
   CODEX_MCP_ADD_COMMAND,
   FEATURED_HUB_PACKS,
   HUB_DEMO_PRESETS,
-  PUBLIC_HUB_MCP_URL
+  parseMcpJsonRpcResponse,
+  PUBLIC_HUB_MCP_URL,
+  safePublicHubNodeHref
 } from "@/lib/public-hub";
 import { databaseRouteBase } from "@/lib/share-links";
 
 type DemoNode = {
   path: string;
+  href: string;
   content: string;
 };
 
@@ -28,15 +31,6 @@ type DemoResult = {
 
 const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2";
 const CURSOR_INSTALL_URL = buildCursorMcpInstallUrl();
-
-function parseMcpJsonRpcResponse(rawText: string): unknown {
-  for (const line of rawText.split("\n")) {
-    if (line.startsWith("data: ")) {
-      return JSON.parse(line.slice(6));
-    }
-  }
-  return JSON.parse(rawText);
-}
 
 function summarizeNodeExcerpt(content: string): string {
   const cleaned = content
@@ -53,6 +47,8 @@ export function PublicHubShowcase() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [demoResult, setDemoResult] = useState<DemoResult | null>(null);
+  const requestSeqRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   async function copyText(key: string, value: string) {
     try {
@@ -69,6 +65,12 @@ export function PublicHubShowcase() {
   async function runDemo(queryText: string) {
     const trimmed = queryText.trim();
     if (!trimmed) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const seq = requestSeqRef.current + 1;
+    requestSeqRef.current = seq;
+
     setQuestion(trimmed);
     setLoading(true);
     setError(null);
@@ -76,13 +78,14 @@ export function PublicHubShowcase() {
     try {
       const response = await fetch(PUBLIC_HUB_MCP_URL, {
         method: "POST",
+        signal: controller.signal,
         headers: {
           "content-type": "application/json",
           accept: "application/json, text/event-stream"
         },
         body: JSON.stringify({
           jsonrpc: "2.0",
-          id: 1,
+          id: seq,
           method: "tools/call",
           params: {
             name: "ask_hub",
@@ -98,10 +101,8 @@ export function PublicHubShowcase() {
         throw new Error(`Hub MCP returned HTTP ${response.status}`);
       }
       const raw = await response.text();
-      const parsed = parseMcpJsonRpcResponse(raw) as {
-        result?: { content?: Array<{ text?: string }> };
-        error?: { message?: string };
-      };
+      if (requestSeqRef.current !== seq) return;
+      const parsed = parseMcpJsonRpcResponse(raw, seq);
       if (parsed.error?.message) {
         throw new Error(parsed.error.message);
       }
@@ -117,16 +118,22 @@ export function PublicHubShowcase() {
         }>;
       };
       const first = payload.results?.[0];
-      const nodes = (first?.context?.nodes ?? [])
-        .filter((node) => node.kind !== "folder" && node.path && node.path !== "/Knowledge/index.md" && node.content)
-        .slice(0, 3)
-        .map((node) => ({
-          path: node.path!,
-          content: summarizeNodeExcerpt(node.content!)
-        }));
       if (!first?.database_id) {
         throw new Error("No matching public dataset found for that query.");
       }
+      const nodes: DemoNode[] = [];
+      for (const node of first.context?.nodes ?? []) {
+        if (node.kind === "folder" || !node.path || node.path === "/Knowledge/index.md" || !node.content) continue;
+        const href = safePublicHubNodeHref(first.database_id, node.path);
+        if (!href) continue;
+        nodes.push({
+          path: node.path,
+          href,
+          content: summarizeNodeExcerpt(node.content)
+        });
+        if (nodes.length >= 3) break;
+      }
+      if (requestSeqRef.current !== seq) return;
       setDemoResult({
         databaseId: first.database_id,
         databaseName: first.name || first.database_id,
@@ -134,10 +141,14 @@ export function PublicHubShowcase() {
         elapsedMs: Math.round(performance.now() - startedAt)
       });
     } catch (err) {
+      if (requestSeqRef.current !== seq) return;
+      if (err instanceof DOMException && err.name === "AbortError") return;
       setDemoResult(null);
       setError(err instanceof Error ? err.message : "Failed to query Knowledge Hub");
     } finally {
-      setLoading(false);
+      if (requestSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }
 
@@ -217,7 +228,8 @@ export function PublicHubShowcase() {
               {HUB_DEMO_PRESETS.map((preset) => (
                 <button
                   key={preset.id}
-                  className={`rounded-lg border border-line bg-paper px-3 py-1.5 text-xs font-semibold text-ink hover:border-accent hover:bg-accentSoft ${focusRing}`}
+                  className={`rounded-lg border border-line bg-paper px-3 py-1.5 text-xs font-semibold text-ink hover:border-accent hover:bg-accentSoft disabled:opacity-60 ${focusRing}`}
+                  disabled={loading}
                   onClick={() => void runDemo(preset.question)}
                   type="button"
                 >
@@ -270,7 +282,7 @@ export function PublicHubShowcase() {
                       <li key={node.path} className="rounded-lg border border-line bg-white p-3">
                         <a
                           className={`font-mono text-xs font-semibold text-ink underline-offset-4 hover:text-accentText hover:underline ${focusRing}`}
-                          href={`${databaseRouteBase(demoResult.databaseId)}${node.path}`}
+                          href={node.href}
                         >
                           {node.path}
                         </a>

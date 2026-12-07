@@ -20,6 +20,7 @@ export const Route = createFileRoute("/llms.txt")({
         }
 
         let databases: LlmsDatabaseItem[] = [];
+        let fetchFailed = false;
         const canisterId = import.meta.env.VITE_KINIC_WIKI_CANISTER_ID ?? "";
         if (canisterId) {
           try {
@@ -33,13 +34,14 @@ export const Route = createFileRoute("/llms.txt")({
             }));
           } catch {
             databases = [];
+            fetchFailed = true;
           }
         }
 
         return new Response(formatLlmsTxt(databases), {
           headers: {
             "content-type": "text/plain; charset=utf-8",
-            "cache-control": "public, max-age=3600"
+            "cache-control": fetchFailed ? "no-store" : "public, max-age=3600"
           }
         });
       }
