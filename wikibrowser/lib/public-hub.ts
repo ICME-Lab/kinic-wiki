@@ -155,12 +155,14 @@ export function parseMcpJsonRpcResponse(rawText: string, expectedId: number): Js
       if (matched) return matched;
       throw new Error("No matching JSON-RPC response id");
     }
-    return parsed;
+    if (parsed && typeof parsed === "object" && parsed.id === expectedId) {
+      return parsed;
+    }
+    throw new Error("No matching JSON-RPC response id");
   }
 
   // SSE stream: split events by blank line, concatenate multi-line `data:` fields per event.
   const events = rawText.replace(/\r\n/gu, "\n").split(/\n\n+/u);
-  let fallback: JsonRpcResponseEnvelope | null = null;
   for (const eventBlock of events) {
     const dataLines: string[] = [];
     for (const line of eventBlock.split("\n")) {
@@ -173,18 +175,14 @@ export function parseMcpJsonRpcResponse(rawText: string, expectedId: number): Js
     if (!payload) continue;
     try {
       const parsed = JSON.parse(payload) as JsonRpcResponseEnvelope;
-      if (parsed && typeof parsed === "object") {
-        if (parsed.id === expectedId) return parsed;
-        if (!fallback && (parsed.result !== undefined || parsed.error !== undefined)) {
-          fallback = parsed;
-        }
+      if (parsed && typeof parsed === "object" && parsed.id === expectedId) {
+        return parsed;
       }
     } catch {
       // Skip non-JSON SSE event data
     }
   }
-  if (fallback) return fallback;
-  throw new Error("No JSON-RPC payload found in MCP stream");
+  throw new Error("No matching JSON-RPC payload found in MCP stream");
 }
 
 export function escapeLlmsMarkdownText(value: string): string {

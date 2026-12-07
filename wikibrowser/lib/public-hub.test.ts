@@ -55,6 +55,8 @@ describe("public-hub helpers", () => {
     const parsed = parseMcpJsonRpcResponse(sse, 2);
     expect(parsed.id).toBe(2);
     expect(parsed.result?.content?.[0]?.text).toBe("ok");
+    expect(() => parseMcpJsonRpcResponse(sse, 99)).toThrow(/No matching JSON-RPC/);
+    expect(() => parseMcpJsonRpcResponse('{"jsonrpc":"2.0","id":1,"result":{}}', 2)).toThrow(/No matching JSON-RPC/);
   });
 
   it("escapes markdown link syntax in /llms.txt database metadata and excludes inactive DBs", () => {

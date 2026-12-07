@@ -33,10 +33,15 @@ const SITEMAP_INDEX_BUDGET_MS = 4_000;
 export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<SitemapEntry[]> {
+  const { entries } = await sitemapWithStatus();
+  return entries;
+}
+
+export async function sitemapWithStatus(): Promise<{ entries: SitemapEntry[]; degraded: boolean }> {
   const now = new Date();
   const staticEntries = STATIC_PATHS.map((path) => sitemapEntry(path, now, "weekly"));
   const canisterId = import.meta.env.VITE_KINIC_WIKI_CANISTER_ID ?? "";
-  if (!canisterId) return staticEntries;
+  if (!canisterId) return { entries: staticEntries, degraded: false };
   try {
     // The router imports this handler for every request. Load the SDK only when
     // the sitemap itself is requested, not when serving an article's SEO HTML.
@@ -98,9 +103,9 @@ export default async function sitemap(): Promise<SitemapEntry[]> {
       }
     }
 
-    return [...staticEntries, ...databaseEntries, ...topicEntries];
+    return { entries: [...staticEntries, ...databaseEntries, ...topicEntries], degraded: false };
   } catch {
-    return staticEntries;
+    return { entries: staticEntries, degraded: true };
   }
 }
 
