@@ -907,4 +907,54 @@ describe("hub-router", () => {
     expect(res.results[0]?.context?.nodes.map((n) => n.path)).toEqual(["/Knowledge/eu/eu-cyber-resilience-act/rules.md"]);
     expect(res.results[0]?.context?.evidence.map((e) => e.node_path)).toEqual(["/Knowledge/eu/eu-cyber-resilience-act/rules.md"]);
   });
+
+  it("continues fallback retries when an attempt returns only searchHits without non-canonical file bodies, and preserves DID as a searchable token", async () => {
+    const db: DatabaseSummary = {
+      databaseId: "db_did",
+      name: "Decentralized Identity (DID) & eIDAS Pack",
+      description: "W3C DID and verifiable credentials",
+      llmSummary: "",
+      tagsJson: JSON.stringify(["DID", "eidas"]),
+      status: "active"
+    };
+    expect(tokenizeMultilingual("What is DID?")).toContain("did");
+    expect(selectHubCandidates([db], "What is DID?").map((c) => c.database.databaseId)).toEqual(["db_did"]);
+
+    let callCount = 0;
+    const res = await routeAndQueryHub(
+      {},
+      { question: "Explain DID and eIDAS wallet verification", max_databases: 1 },
+      {
+        listDatabases: async () => [db],
+        queryContext: async (_env, input) => {
+          callCount += 1;
+          if (callCount === 1) {
+            return mockContext(input.task, "/Knowledge/index.md", "# Index", false);
+          }
+          if (callCount === 2) {
+            // Budget-excluded body: searchHits has a real file hit, but nodes only contains index.md.
+            return {
+              task: input.task,
+              namespace: "/Knowledge",
+              truncated: true,
+              nodes: [
+                {
+                  incomingLinks: [],
+                  outgoingLinks: [],
+                  node: { path: "/Knowledge/index.md", kind: "file", content: "# Index", contentSize: 7, etag: "e0", createdAt: "1", updatedAt: "1", metadataJson: "{}" }
+                }
+              ],
+              graphLinks: [],
+              searchHits: [{ path: "/Knowledge/eu/eidas-did/rules.md", kind: "file", score: 10, snippet: "DID", preview: null, matchReasons: ["body"] }],
+              evidence: []
+            };
+          }
+          return mockContext(input.task, "/Knowledge/eu/eidas-did/rules.md", "eIDAS 2.0 DID rules", true);
+        }
+      }
+    );
+
+    expect(callCount).toBe(3);
+    expect(res.results[0]?.context?.nodes.map((n) => n.path)).toEqual(["/Knowledge/eu/eidas-did/rules.md"]);
+  });
 });

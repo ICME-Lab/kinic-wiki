@@ -53,7 +53,7 @@ export type HubRouterDeps = {
 };
 
 const STOP_WORDS = new Set([
-  "a", "all", "an", "and", "are", "as", "at", "be", "by", "can", "could", "did", "do", "does", "for", "from",
+  "a", "all", "an", "and", "are", "as", "at", "be", "by", "can", "could", "do", "does", "for", "from",
   "had", "has", "have", "how", "i", "in", "into", "is", "it", "me", "my", "need", "of", "on", "or", "our",
   "please", "should", "tell", "that", "the", "their", "they", "this", "to", "use", "using", "want", "we",
   "what", "when", "where", "which", "who", "why", "with", "would", "you", "your",
@@ -471,12 +471,8 @@ function countRetrievedContentNodes(ctx: QueryContext): number {
   return ctx.nodes.filter(({ node }) => node.kind !== "folder" && !isCanonicalNamespaceNode(ctx.namespace, node.path)).length;
 }
 
-function hasSubstantiveSearchHit(ctx: QueryContext): boolean {
-  return ctx.searchHits.some((hit) => hit.kind !== "folder" && !isCanonicalNamespaceNode(ctx.namespace, hit.path));
-}
-
 function needsSearchFallback(ctx: QueryContext): boolean {
-  return countRetrievedContentNodes(ctx) === 0 && !hasSubstantiveSearchHit(ctx);
+  return countRetrievedContentNodes(ctx) === 0;
 }
 
 export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps: HubRouterDeps = {}): Promise<AskHubResult> {
@@ -547,11 +543,7 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
             depth
           });
           if (!needsSearchFallback(retried)) return retried;
-          const retriedContent = countRetrievedContentNodes(retried);
-          const bestContent = countRetrievedContentNodes(best);
-          if (retriedContent > bestContent || (retriedContent === bestContent && countNonFolderNodes(retried) > countNonFolderNodes(best))) {
-            best = retried;
-          }
+          if (countNonFolderNodes(retried) > countNonFolderNodes(best)) best = retried;
         } catch {
           // Optional fallback retry failed; keep best prior result and try remaining attempt
         }
