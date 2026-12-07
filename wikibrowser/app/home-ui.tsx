@@ -188,8 +188,16 @@ export function DatabaseBody({
   }
   return (
     <div className="grid gap-5">
-      <DatabaseSection action={createDatabaseAction} cyclesConfig={cyclesConfig} emptyMessage="No databases are linked to this principal." mode="member" rows={myDatabases} title="My databases" />
-      <DatabaseSection cyclesConfig={cyclesConfig} emptyMessage="No purchased databases are linked to this principal." mode="member" rows={purchasedDatabases} title="Purchased databases" />
+      <DatabaseSection
+        action={createDatabaseAction}
+        cyclesConfig={cyclesConfig}
+        description="Your personal AI memories and team workspaces."
+        emptyMessage="You don't have a personal memory yet. Use the quick start above or Create database to start one."
+        mode="member"
+        rows={myDatabases}
+        title="My memories"
+      />
+      <DatabaseSection cyclesConfig={cyclesConfig} emptyMessage="No purchased databases are linked to this account yet." mode="member" rows={purchasedDatabases} title="Purchased memories" />
       <DatabaseSection cyclesConfig={cyclesConfig} emptyMessage="No public databases are available." mode="public" publicError={publicError} rows={publicDatabases} title="Public databases" />
     </div>
   );

@@ -3,7 +3,7 @@
 import type { Identity } from "@icp-sdk/core/agent";
 import type { FormEvent, ReactNode } from "react";
 import { useState } from "react";
-import { AlertTriangle, Database, Link2, LoaderCircle, MessageSquareText, Search, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Database, Link2, LoaderCircle, MessageSquareText, Pencil, Search, ShieldCheck } from "lucide-react";
 import { createSourceCaptureRequest } from "@/lib/source-capture";
 import { collectLintHints, type LintHint } from "@/lib/lint-hints";
 import { classifyQueryInput, type QueryAction } from "@/lib/query-actions";
@@ -15,6 +15,11 @@ import type { SearchNodeHit, WikiNode } from "@/lib/types";
 import { authorizeQueryAnswerSession, queryDatabaseSqlJson, readNode, searchNodes } from "@/lib/vfs-client";
 
 const SQL_QUERY_LIMIT = 100;
+const QUICK_ASK_PROMPTS = [
+  "What are my current preferences and background?",
+  "Summarize the notes I saved recently?",
+  "What open questions or next steps are in my notes?"
+] as const;
 
 type QueryResult =
   | { kind: "message"; text: string; tone: "info" | "error" }
@@ -194,12 +199,26 @@ export function QueryPanel({
       <form className="border-b border-line p-3" onSubmit={submit}>
         <div className="flex items-center justify-between gap-2">
           <label className="text-xs font-semibold uppercase tracking-[0.12em] text-muted" htmlFor="query-command">Query</label>
+          <span className="text-[11px] text-muted">Ask AI, search, or save URL</span>
+        </div>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {QUICK_ASK_PROMPTS.map((prompt) => (
+            <button
+              key={prompt}
+              className="rounded-full border border-line bg-paper px-2.5 py-1 text-[11px] font-medium text-muted hover:border-accentLine hover:bg-accentSoft hover:text-accentText disabled:opacity-60"
+              disabled={busy}
+              type="button"
+              onClick={() => setInput(prompt)}
+            >
+              {prompt}
+            </button>
+          ))}
         </div>
         <div className="mt-2 grid gap-2">
           <textarea
             id="query-command"
             className="min-h-[112px] w-full resize-none rounded-lg border border-line bg-white px-3 py-2.5 text-sm leading-5 outline-none placeholder:text-muted focus:border-accent"
-            placeholder="Search keywords, or type: sql: SELECT json_object('path', path) FROM fs_nodes LIMIT 20"
+            placeholder="Ask a question about your memory, search keywords, paste a URL to save, or run sql: ..."
             rows={4}
             value={input}
             onChange={(event) => setInput(event.target.value)}
@@ -211,7 +230,7 @@ export function QueryPanel({
         </div>
       </form>
       {previewAction ? <ActionPreview action={previewAction} busy={busy} onConfirm={pendingAction ? () => void confirmQueueUrl(pendingAction) : null} /> : null}
-      <QueryResultView canisterId={canisterId} databaseId={databaseId} result={result} />
+      <QueryResultView canEdit={Boolean(writeIdentity)} canisterId={canisterId} databaseId={databaseId} result={result} />
     </div>
   );
 }
@@ -255,7 +274,17 @@ function MetaBadge({ children }: { children: ReactNode }) {
   return <span className="rounded border border-line bg-white px-1.5 py-0.5 font-mono text-[10px] uppercase text-muted">{children}</span>;
 }
 
-function QueryResultView({ canisterId, databaseId, result }: { canisterId: string; databaseId: string; result: QueryResult | null }) {
+function QueryResultView({
+  canEdit,
+  canisterId,
+  databaseId,
+  result
+}: {
+  canEdit: boolean;
+  canisterId: string;
+  databaseId: string;
+  result: QueryResult | null;
+}) {
   if (!result) return null;
   if (result.kind === "message") {
     return <div className={`m-3 rounded-lg border px-3 py-2 text-xs leading-5 ${result.tone === "error" ? "border-red-200 bg-red-50 text-red-900" : "border-line bg-white text-ink"}`}>{result.text}</div>;
@@ -266,12 +295,24 @@ function QueryResultView({ canisterId, databaseId, result }: { canisterId: strin
         <p className="whitespace-pre-wrap leading-6 text-ink">{result.answer}</p>
         {result.abstained ? <p className="text-yellow-800">This answer has insufficient evidence.</p> : null}
         {result.citations.length > 0 ? (
-          <div className="space-y-1">
-            <p className="text-xs font-semibold text-muted">Citations</p>
+          <div className="space-y-1.5 border-t border-line pt-2.5">
+            <p className="text-xs font-semibold text-muted">Sources used (open or fix in one click)</p>
             {result.citations.map((path) => (
-              <a key={path} className="block truncate font-mono text-accent no-underline hover:underline" href={hrefForPath(canisterId, databaseId, path, undefined, "query")}>
-                {path}
-              </a>
+              <div key={path} className="flex items-center justify-between gap-2 rounded-md border border-line bg-paper px-2 py-1.5 text-xs">
+                <a className="min-w-0 flex-1 truncate font-mono text-accent no-underline hover:underline" href={hrefForPath(canisterId, databaseId, path, undefined, "query")}>
+                  {path}
+                </a>
+                {canEdit ? (
+                  <a
+                    className="inline-flex shrink-0 items-center gap-1 rounded border border-line bg-white px-2 py-0.5 text-[11px] font-semibold text-ink no-underline hover:border-accent hover:text-accentText"
+                    href={hrefForPath(canisterId, databaseId, path, "edit", "query")}
+                    title={`Edit ${path}`}
+                  >
+                    <Pencil aria-hidden size={11} />
+                    <span>Fix note</span>
+                  </a>
+                ) : null}
+              </div>
             ))}
           </div>
         ) : null}

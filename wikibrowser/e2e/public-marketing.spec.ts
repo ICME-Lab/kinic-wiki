@@ -10,10 +10,10 @@ const MOBILE_VIEWPORTS = [
 test("renders the home calls to action and follows internal routes", async ({ page }) => {
   await page.goto("/");
 
-  await expect(page.getByRole("heading", { level: 1, name: "AI memory that keeps its sources." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "One memory across every AI you use." })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Every answer has a route back to evidence." })).toBeVisible();
   const memoryMap = page.getByRole("figure", { name: "Every answer has a route back to evidence." });
-  for (const stage of ["iOS", "Clipper", "CLI", "/Sources", "/Knowledge", "cited answer", "Dashboard"]) {
+  for (const stage of ["iOS", "Clipper", "Notes", "/Sources", "/Knowledge", "Any AI + citations", "Auto-sorted"]) {
     await expect(memoryMap).toContainText(stage);
   }
 
@@ -22,7 +22,7 @@ test("renders the home calls to action and follows internal routes", async ({ pa
 
   const memoryFlow = page.getByRole("link", { name: "See how it works" });
   await followInternalLink(page, memoryFlow, "#memory-flow", /\/#memory-flow$/);
-  await expect(page.getByRole("heading", { name: "Capture the context. Maintain the knowledge. Check the answer." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Save the context. Let it organize. Reuse it anywhere." })).toBeVisible();
 
   await expectExternalLink(page.getByRole("link", { name: "Get the iOS app" }), APP_STORE_URL);
   await expectExternalLink(page.getByRole("link", { name: "Install Clipper" }), CLIPPER_STORE_URL);
