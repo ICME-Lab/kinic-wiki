@@ -98,7 +98,7 @@ export function PublicHubShowcase() {
         })
       });
       if (!response.ok) {
-        throw new Error(`Hub MCP returned HTTP ${response.status}`);
+        throw new Error("The Public Knowledge Hub is temporarily unavailable. Please try again in a moment.");
       }
       const raw = await response.text();
       if (requestSeqRef.current !== seq) return;
