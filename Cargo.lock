@@ -1728,13 +1728,14 @@ dependencies = [
 
 [[package]]
 name = "ic-sqlite-vfs"
-version = "2.0.0"
-source = "git+https://github.com/humandebri/ic-sqlite-vfs?rev=a3a454ff749c5be59b00725ced7ede5ac200496f#a3a454ff749c5be59b00725ced7ede5ac200496f"
+version = "2.2.0"
+source = "git+https://github.com/humandebri/ic-sqlite-vfs?rev=61bdac62b3fba1afa28c5d8085bcf374b5c63772#61bdac62b3fba1afa28c5d8085bcf374b5c63772"
 dependencies = [
  "candid",
  "cc",
  "ic-cdk 0.20.1",
  "serde",
+ "sha2 0.10.9",
  "thiserror 2.0.18",
 ]
 
@@ -2659,7 +2660,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3400,6 +3401,7 @@ dependencies = [
  "cfg-if",
  "libc",
  "psm",
+ "windows-sys 0.52.0",
  "windows-sys 0.59.0",
 ]
 
