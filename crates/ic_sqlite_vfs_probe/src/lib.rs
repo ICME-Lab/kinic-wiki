@@ -69,7 +69,8 @@ mod tests {
             .expect("probe test lock should acquire");
         let manager = WideMemoryManager::init_strict(DefaultMemoryImpl::default())
             .expect("test memory should initialize");
-        let first = init_probe(manager.get(WideMemoryId::new(120))).expect("first handle initializes");
+        let first =
+            init_probe(manager.get(WideMemoryId::new(120))).expect("first handle initializes");
         let second =
             init_probe(manager.get(WideMemoryId::new(121))).expect("second handle initializes");
 
@@ -126,7 +127,8 @@ mod tests {
     }
 
     fn init_handles(manager: &WideMemoryManager<DefaultMemoryImpl>) -> (DbHandle, DbHandle) {
-        let first = init_probe(manager.get(WideMemoryId::new(120))).expect("first handle initializes");
+        let first =
+            init_probe(manager.get(WideMemoryId::new(120))).expect("first handle initializes");
         let second =
             init_probe(manager.get(WideMemoryId::new(121))).expect("second handle initializes");
         (first, second)
