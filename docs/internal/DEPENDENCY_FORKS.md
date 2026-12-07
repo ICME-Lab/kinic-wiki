@@ -4,7 +4,7 @@ This project patches selected IC stable-memory crates while multi-database canis
 
 ## Current patches
 
-- `ic-sqlite-vfs`: `https://github.com/humandebri/ic-sqlite-vfs`, branch `feat/u16-memory-id-v2.2`, rev `e2e1840d2d5ebe51cd6fe29cf6ce64cc723a20e2` (rebased `u16` `MemoryId` layout commit `7396b88` onto upstream `v2.2.0` + safe `AllocationRollback` & incremental grow header writes)
+- `ic-sqlite-vfs`: now uses upstream crates.io `2.3.0` (`WideMemoryManager` / `WideMemoryId`); git fork is no longer needed. Legacy `MGR` v2 headers are migrated in-place to `MGW` v1 via `kinic_sqlite_compat::open_wide_memory_manager`.
 - `ic-stable-structures`: `https://github.com/humandebri/stable-structures`, rev `a24a7d7572e36eda104abd8280946aeb7ac4e060`
 - `ic-agent`: local source in `vendor/ic-agent`, based on published 0.49.2 at
   `5053d3585eb829eb8e75ad1099ad8a4a19721099`. Its RustCrypto dependencies and

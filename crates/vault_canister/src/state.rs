@@ -12,7 +12,7 @@ pub fn reset_for_test() -> Result<()> {
 }
 #[cfg(target_arch = "wasm32")]
 thread_local! {
- static MEMORY:std::cell::RefCell<ic_sqlite_vfs::MemoryManager<ic_sqlite_vfs::DefaultMemoryImpl>>=std::cell::RefCell::new(ic_sqlite_vfs::MemoryManager::init_strict(ic_sqlite_vfs::DefaultMemoryImpl::default()).expect("Vault memory manager"));
+ static MEMORY:std::cell::RefCell<ic_sqlite_vfs::WideMemoryManager<ic_sqlite_vfs::DefaultMemoryImpl>>=std::cell::RefCell::new(kinic_sqlite_compat::open_wide_memory_manager(ic_sqlite_vfs::DefaultMemoryImpl::default()).expect("Vault memory manager"));
  static DB:std::cell::Cell<Option<ic_sqlite_vfs::DbHandle>>=const{std::cell::Cell::new(None)};
 }
 pub fn initialize() -> Result<()> {
@@ -20,7 +20,7 @@ pub fn initialize() -> Result<()> {
     DB.with(|db| {
         let handle = MEMORY
             .with(|m| {
-                ic_sqlite_vfs::DbHandle::init(m.borrow().get(ic_sqlite_vfs::MemoryId::new(0)))
+                ic_sqlite_vfs::DbHandle::init(m.borrow().get(ic_sqlite_vfs::WideMemoryId::new(0)))
             })
             .map_err(|_| Error::Storage)?;
         db.set(Some(handle));

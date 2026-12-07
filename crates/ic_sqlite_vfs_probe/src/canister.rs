@@ -6,10 +6,10 @@ use std::cell::RefCell;
 use ic_cdk::{init, post_upgrade, query, update};
 
 use crate::{get, init_probe, params, put};
-use ic_sqlite_vfs::{DbError, DbHandle, DefaultMemoryImpl, MemoryId, MemoryManager};
+use ic_sqlite_vfs::{DbError, DbHandle, DefaultMemoryImpl, WideMemoryId, WideMemoryManager};
 
-const FIRST_SLOT_MEMORY_ID: MemoryId = MemoryId::new(120);
-const SECOND_SLOT_MEMORY_ID: MemoryId = MemoryId::new(121);
+const FIRST_SLOT_MEMORY_ID: WideMemoryId = WideMemoryId::new(120);
+const SECOND_SLOT_MEMORY_ID: WideMemoryId = WideMemoryId::new(121);
 
 #[derive(Clone, Copy)]
 struct Handles {
@@ -18,9 +18,9 @@ struct Handles {
 }
 
 thread_local! {
-    static MEMORY_MANAGER: RefCell<MemoryManager<DefaultMemoryImpl>> =
+    static MEMORY_MANAGER: RefCell<WideMemoryManager<DefaultMemoryImpl>> =
         RefCell::new(
-            MemoryManager::init_strict(DefaultMemoryImpl::default())
+            kinic_sqlite_compat::open_wide_memory_manager(DefaultMemoryImpl::default())
                 .expect("stable memory must be empty or contain an ic-sqlite-vfs image"),
         );
     static HANDLES: RefCell<Option<Handles>> = const { RefCell::new(None) };

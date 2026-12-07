@@ -22,7 +22,7 @@ exclude = ["vendor/ic-agent"]
 
 [workspace.dependencies]
 # See docs/internal/DEPENDENCY_FORKS.md for fork scope and update policy.
-ic-sqlite-vfs = { git = "https://github.com/humandebri/ic-sqlite-vfs", rev = "e2e1840d2d5ebe51cd6fe29cf6ce64cc723a20e2", default-features = false }
+ic-sqlite-vfs = { version = "2.3.0", default-features = false }
 
 [patch.crates-io]
 ic-agent = { path = "vendor/ic-agent" }

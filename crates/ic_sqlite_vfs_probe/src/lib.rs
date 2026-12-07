@@ -46,7 +46,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::Mutex;
 
-    use ic_sqlite_vfs::{DefaultMemoryImpl, MemoryId, MemoryManager};
+    use ic_sqlite_vfs::{DefaultMemoryImpl, WideMemoryId, WideMemoryManager};
     use proptest::prelude::*;
     use proptest::test_runner::{Config as ProptestConfig, FileFailurePersistence};
 
@@ -67,11 +67,11 @@ mod tests {
         let _guard = PROBE_TEST_LOCK
             .lock()
             .expect("probe test lock should acquire");
-        let manager = MemoryManager::init_strict(DefaultMemoryImpl::default())
+        let manager = WideMemoryManager::init_strict(DefaultMemoryImpl::default())
             .expect("test memory should initialize");
-        let first = init_probe(manager.get(MemoryId::new(120))).expect("first handle initializes");
+        let first = init_probe(manager.get(WideMemoryId::new(120))).expect("first handle initializes");
         let second =
-            init_probe(manager.get(MemoryId::new(121))).expect("second handle initializes");
+            init_probe(manager.get(WideMemoryId::new(121))).expect("second handle initializes");
 
         put(first, "shared-key", "first-value").expect("first write succeeds");
         put(second, "shared-key", "second-value").expect("second write succeeds");
@@ -125,10 +125,10 @@ mod tests {
         }
     }
 
-    fn init_handles(manager: &MemoryManager<DefaultMemoryImpl>) -> (DbHandle, DbHandle) {
-        let first = init_probe(manager.get(MemoryId::new(120))).expect("first handle initializes");
+    fn init_handles(manager: &WideMemoryManager<DefaultMemoryImpl>) -> (DbHandle, DbHandle) {
+        let first = init_probe(manager.get(WideMemoryId::new(120))).expect("first handle initializes");
         let second =
-            init_probe(manager.get(MemoryId::new(121))).expect("second handle initializes");
+            init_probe(manager.get(WideMemoryId::new(121))).expect("second handle initializes");
         (first, second)
     }
 
@@ -176,7 +176,7 @@ mod tests {
             operations in prop::collection::vec(operation_strategy(), 1..80),
         ) {
             let _guard = PROBE_TEST_LOCK.lock().expect("probe test lock should acquire");
-            let manager = MemoryManager::init_strict(DefaultMemoryImpl::default())
+            let manager = WideMemoryManager::init_strict(DefaultMemoryImpl::default())
                 .expect("test memory should initialize");
             let (mut first, mut second) = init_handles(&manager);
             let mut model = BTreeMap::<(u8, String), String>::new();
