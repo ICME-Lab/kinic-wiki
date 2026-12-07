@@ -957,4 +957,33 @@ describe("hub-router", () => {
     expect(callCount).toBe(3);
     expect(res.results[0]?.context?.nodes.map((n) => n.path)).toEqual(["/Knowledge/eu/eidas-did/rules.md"]);
   });
+
+  it("continues fallback retries when a non-canonical file node has empty or whitespace-only content", async () => {
+    const db: DatabaseSummary = {
+      databaseId: "db_empty_body",
+      name: "Cloudflare Workers Pack",
+      description: "Workers limits and Durable Objects",
+      llmSummary: "",
+      tagsJson: JSON.stringify(["cloudflare", "workers"]),
+      status: "active"
+    };
+    let callCount = 0;
+    const res = await routeAndQueryHub(
+      {},
+      { question: "Explain Cloudflare Workers limits in detail", max_databases: 1 },
+      {
+        listDatabases: async () => [db],
+        queryContext: async (_env, input) => {
+          callCount += 1;
+          if (callCount === 1) {
+            return mockContext(input.task, "/Knowledge/cf-workers/limits.md", "   \n  ", true);
+          }
+          return mockContext(input.task, "/Knowledge/cf-workers/workers-runtime-and-limits/rules.md", "128 MB isolate memory limit", true);
+        }
+      }
+    );
+
+    expect(callCount).toBe(2);
+    expect(res.results[0]?.context?.nodes.map((n) => n.path)).toEqual(["/Knowledge/cf-workers/workers-runtime-and-limits/rules.md"]);
+  });
 });

@@ -468,7 +468,9 @@ function countNonFolderNodes(ctx: QueryContext): number {
 }
 
 function countRetrievedContentNodes(ctx: QueryContext): number {
-  return ctx.nodes.filter(({ node }) => node.kind !== "folder" && !isCanonicalNamespaceNode(ctx.namespace, node.path)).length;
+  return ctx.nodes.filter(
+    ({ node }) => node.kind !== "folder" && node.content.trim().length > 0 && !isCanonicalNamespaceNode(ctx.namespace, node.path)
+  ).length;
 }
 
 function needsSearchFallback(ctx: QueryContext): boolean {
