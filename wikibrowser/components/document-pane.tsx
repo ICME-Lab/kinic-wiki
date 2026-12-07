@@ -423,7 +423,7 @@ function NodeDocument({
       ) : (
         <div className="markdown-body mx-auto max-w-3xl">
           <MarkdownPreview canisterId={canisterId} databaseId={databaseId} nodePath={node.path} content={node.content} />
-          {!writeIdentity ? (
+          {authReady && !writeIdentity ? (
             <aside className="mt-10 rounded-xl border border-line bg-paper p-5 not-prose">
               <p className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-accentText">Connect via Free MCP</p>
               <p className="mt-2 text-sm leading-6 text-muted">

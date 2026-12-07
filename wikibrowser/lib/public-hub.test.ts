@@ -7,7 +7,9 @@ import {
   escapeLlmsMarkdownText,
   extractKnowledgePathsFromIndex,
   formatLlmsTxt,
+  hasHubDatasetTag,
   HUB_CLIP_STORAGE_KEY,
+  HUB_DATASET_TAG,
   hubClipTargetPath,
   parseAskHubToolResult,
   parseMcpJsonRpcResponse,
@@ -25,12 +27,13 @@ describe("public-hub helpers", () => {
     expect(decoded.url).toBe(PUBLIC_HUB_MCP_URL);
   });
 
-  it("extracts unique safe /Knowledge/*.md paths from index markdown and ignores traversal or duplicates", () => {
+  it("extracts unique safe /Knowledge/*.md paths from index markdown and ignores traversal, duplicates, and multi-line broken links", () => {
     const md = [
       "# Index",
       "- [[/Knowledge/eu/eu-ai-act/rules.md]] — AI Act",
       "- [[/Knowledge/eu/eu-ai-act/rules.md|Duplicate]]",
       "- [[/Knowledge/eu/eu-cra/rules.md#section]] — CRA",
+      "- [[/Knowledge/broken\n/line.md]]",
       "- [[/Knowledge/../Sources/secret.md]]",
       "- [[/Sources/eu-oj.md]]"
     ].join("\n");
@@ -40,15 +43,16 @@ describe("public-hub helpers", () => {
     ]);
   });
 
-  it("encodes path segments safely for demo links and rejects traversal", () => {
+  it("encodes path segments safely for demo links and rejects traversal or invalid db ids", () => {
     expect(safePublicHubNodeHref("db_demo", "/Knowledge/c#/faq?v=1.md")).toBe(
       "/db/db_demo/Knowledge/c%23/faq%3Fv%3D1.md"
     );
     expect(safePublicHubNodeHref("db_demo", "/Knowledge/../secret.md")).toBeNull();
     expect(safePublicHubNodeHref("db_demo", "relative/path.md")).toBeNull();
+    expect(safePublicHubNodeHref("   ", "/Knowledge/a.md")).toBeNull();
   });
 
-  it("parses multi-event and multi-line SSE JSON-RPC responses by matching request id", () => {
+  it("parses multi-event and multi-line SSE JSON-RPC responses by strictly matching request id", () => {
     const sse = [
       "event: message",
       'data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":1}}',
@@ -65,23 +69,56 @@ describe("public-hub helpers", () => {
     expect(() => parseMcpJsonRpcResponse('{"jsonrpc":"2.0","id":1,"result":{}}', 2)).toThrow(/No matching JSON-RPC/);
   });
 
-  it("escapes markdown link syntax in /llms.txt database metadata and excludes inactive DBs", () => {
-    expect(escapeLlmsMarkdownText("Evil [link](https://evil.example) `code`")).toBe(
-      "Evil \\[link\\]\\(https://evil.example\\) \\`code\\`"
+  it("escapes markdown/URLs, clips length, skips unroutable ids, and filters curated Hub datasets in /llms.txt", () => {
+    expect(hasHubDatasetTag(JSON.stringify([HUB_DATASET_TAG]))).toBe(true);
+    expect(hasHubDatasetTag(JSON.stringify(["other"]))).toBe(false);
+    expect(hasHubDatasetTag("{bad")).toBe(false);
+
+    expect(escapeLlmsMarkdownText("Evil [link](https://evil.example) https://bare.example `code` *bold*")).toBe(
+      "Evil \\[link\\]\\(\\) \\`code\\` \\*bold\\*"
     );
-    const out = formatLlmsTxt([
-      {
-        databaseId: "db_active",
-        name: "EU [Digital] Pack",
-        description: "See [fake](https://evil.example)",
-        status: "active"
-      },
-      { databaseId: "db_paused", name: "Suspended Pack", description: "Hidden", status: "suspended" }
-    ]);
+    expect(escapeLlmsMarkdownText("a".repeat(250), 200).length).toBeLessThanOrEqual(200);
+
+    const out = formatLlmsTxt(
+      [
+        {
+          databaseId: "db_active",
+          name: "EU [Digital] Pack",
+          description: "See [fake](https://evil.example) https://spam.example",
+          status: "active",
+          tagsJson: JSON.stringify([HUB_DATASET_TAG])
+        },
+        {
+          databaseId: "   ",
+          name: "Broken ID",
+          description: "Must not throw",
+          status: "active",
+          tagsJson: JSON.stringify([HUB_DATASET_TAG])
+        },
+        {
+          databaseId: "db_uncurated",
+          name: "Random User DB",
+          description: "Should be hidden when curatedOnly",
+          status: "active",
+          tagsJson: JSON.stringify(["personal"])
+        },
+        {
+          databaseId: "db_paused",
+          name: "Suspended Pack",
+          description: "Hidden",
+          status: "suspended",
+          tagsJson: JSON.stringify([HUB_DATASET_TAG])
+        }
+      ],
+      undefined,
+      { curatedOnly: true }
+    );
     expect(out).toContain(PUBLIC_HUB_MCP_URL);
     expect(out).toContain(CLAUDE_MCP_ADD_COMMAND);
-    expect(out).toContain("- [EU \\[Digital\\] Pack](https://wiki.kinic.xyz/db/db_active/Knowledge): See \\[fake\\]\\(https://evil.example\\)");
+    expect(out).toContain("- [EU \\[Digital\\] Pack](https://wiki.kinic.xyz/db/db_active/Knowledge): See \\[fake\\]\\(\\)");
+    expect(out).not.toContain("db_uncurated");
     expect(out).not.toContain("db_paused");
+    expect(out).not.toContain("spam.example");
   });
 
   it("builds a grounded AI prompt and hub clip markdown with primary-source citations", () => {
