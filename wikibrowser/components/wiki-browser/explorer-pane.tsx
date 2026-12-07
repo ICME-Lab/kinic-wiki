@@ -73,6 +73,16 @@ export function LeftPane({
         databaseId={databaseId}
         readIdentity={readIdentity}
         databaseCyclesError={databaseCyclesError}
+        onPathMutated={(paths) => {
+          for (const mutatedPath of paths) {
+            const parent = parentPath(mutatedPath);
+            if (parent) childNodesCache.current.delete(parent);
+            const segments = mutatedPath.split("/").filter(Boolean);
+            if (segments.length > 0) {
+              childNodesCache.current.delete(`/${segments[0]}`);
+            }
+          }
+        }}
       />
     );
   }

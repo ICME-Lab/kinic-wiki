@@ -5,7 +5,7 @@
 
 import type { Identity } from "@icp-sdk/core/agent";
 import type { FormEvent } from "react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Archive, FileText, LoaderCircle, Sparkles, UserRound, Wrench } from "lucide-react";
 import { toast } from "@/components/ui/toast";
 import {
@@ -13,16 +13,19 @@ import {
   buildMemoryDigestMarkdown,
   buildStarterProfileMarkdown,
   classifyInboxCapture,
+  parentFolderChain,
+  parseStarterProfileMarkdown,
   retargetInboxCapture,
   STARTER_PROFILE_PATH,
   storeLabelForKind,
+  withUniquePathSuffix,
   type MemoryHealthReport,
   type NoteStoreKind
 } from "@/lib/memory-activation";
 import { hrefForPath } from "@/lib/paths";
 import { createSourceCaptureRequest } from "@/lib/source-capture";
 import type { ChildNode } from "@/lib/types";
-import { listChildren, moveNodeAuthenticated, readNode, writeNodeAuthenticated } from "@/lib/vfs-client";
+import { listChildren, mkdirNodeAuthenticated, moveNodeAuthenticated, readNode, writeNodeAuthenticated } from "@/lib/vfs-client";
 
 type PanelSection = "capture" | "profile" | "tools";
 
@@ -36,12 +39,14 @@ export function SourceCapturePanel({
   canisterId,
   databaseId,
   readIdentity,
-  databaseCyclesError
+  databaseCyclesError,
+  onPathMutated
 }: {
   canisterId: string;
   databaseId: string;
   readIdentity: Identity | null;
   databaseCyclesError: string | null;
+  onPathMutated?: (paths: string[]) => void;
 }) {
   const [section, setSection] = useState<PanelSection>("capture");
   const [inboxText, setInboxText] = useState("");
@@ -52,13 +57,42 @@ export function SourceCapturePanel({
   const [profileRole, setProfileRole] = useState("");
   const [profileFocus, setProfileFocus] = useState("");
   const [profileStyle, setProfileStyle] = useState("");
+  const [profileLoading, setProfileLoading] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
+  const loadedProfileKeyRef = useRef<string | null>(null);
 
   const [digestBusy, setDigestBusy] = useState(false);
   const [lastDigestPath, setLastDigestPath] = useState<string | null>(null);
   const [curatorBusy, setCuratorBusy] = useState(false);
   const [archivingPath, setArchivingPath] = useState<string | null>(null);
   const [healthReport, setHealthReport] = useState<MemoryHealthReport | null>(null);
+
+  useEffect(() => {
+    if (section !== "profile" || !readIdentity) return;
+    const key = `${canisterId}:${databaseId}:${readIdentity.getPrincipal().toText()}`;
+    if (loadedProfileKeyRef.current === key) return;
+    let cancelled = false;
+    setProfileLoading(true);
+    void readNode(canisterId, databaseId, STARTER_PROFILE_PATH, readIdentity)
+      .then((node) => {
+        if (cancelled) return;
+        loadedProfileKeyRef.current = key;
+        if (!node) return;
+        const parsed = parseStarterProfileMarkdown(node.content);
+        setProfileRole(parsed.role);
+        setProfileFocus(parsed.focus);
+        setProfileStyle(parsed.style);
+      })
+      .catch(() => {
+        // Leave inputs editable if profile does not exist yet or cannot be read.
+      })
+      .finally(() => {
+        if (!cancelled) setProfileLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canisterId, databaseId, readIdentity, section]);
 
   const classified = useMemo(() => {
     const base = classifyInboxCapture(inboxText);
@@ -73,6 +107,24 @@ export function SourceCapturePanel({
     } catch {
       return [];
     }
+  }
+
+  async function ensureParentFolders(identity: Identity, filePath: string): Promise<void> {
+    for (const folderPath of parentFolderChain(filePath)) {
+      await mkdirNodeAuthenticated(canisterId, identity, {
+        databaseId,
+        path: folderPath
+      });
+    }
+  }
+
+  async function resolveUniqueFilePath(identity: Identity, preferredPath: string): Promise<string> {
+    for (let attempt = 1; attempt <= 20; attempt += 1) {
+      const candidate = withUniquePathSuffix(preferredPath, attempt);
+      const existing = await readNode(canisterId, databaseId, candidate, identity).catch(() => null);
+      if (!existing) return candidate;
+    }
+    return withUniquePathSuffix(preferredPath, Date.now());
   }
 
   async function submitCapture(event: FormEvent<HTMLFormElement>) {
@@ -92,18 +144,21 @@ export function SourceCapturePanel({
           toast.error(`Queued ${created.requestPath}. ${created.triggerError}`);
         }
         setLastSavedPath(created.requestPath);
+        onPathMutated?.([created.requestPath]);
       } else {
-        const existing = await readNode(canisterId, databaseId, classified.targetPath, readIdentity).catch(() => null);
+        const uniquePath = await resolveUniqueFilePath(readIdentity, classified.targetPath);
+        await ensureParentFolders(readIdentity, uniquePath);
         await writeNodeAuthenticated(canisterId, readIdentity, {
           databaseId,
-          path: classified.targetPath,
+          path: uniquePath,
           kind: "file",
           content: classified.markdown,
           metadataJson: JSON.stringify({ captured_via: "quick-inbox", store: classified.kind }),
-          expectedEtag: existing?.etag ?? null
+          expectedEtag: null
         });
-        toast.success(`Saved to ${classified.targetPath}`);
-        setLastSavedPath(classified.targetPath);
+        toast.success(`Saved to ${uniquePath}`);
+        setLastSavedPath(uniquePath);
+        onPathMutated?.([uniquePath]);
       }
       setInboxText("");
       setOverrideKind(null);
@@ -129,6 +184,7 @@ export function SourceCapturePanel({
         focus: profileFocus,
         style: profileStyle
       });
+      await ensureParentFolders(readIdentity, STARTER_PROFILE_PATH);
       const existing = await readNode(canisterId, databaseId, STARTER_PROFILE_PATH, readIdentity).catch(() => null);
       await writeNodeAuthenticated(canisterId, readIdentity, {
         databaseId,
@@ -140,6 +196,7 @@ export function SourceCapturePanel({
       });
       toast.success(`Saved your profile to ${STARTER_PROFILE_PATH}`);
       setLastSavedPath(STARTER_PROFILE_PATH);
+      onPathMutated?.([STARTER_PROFILE_PATH]);
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : "Failed to save profile.");
     } finally {
@@ -166,6 +223,7 @@ export function SourceCapturePanel({
         knowledgeNodes,
         sourceNodes
       });
+      await ensureParentFolders(readIdentity, path);
       const existing = await readNode(canisterId, databaseId, path, readIdentity).catch(() => null);
       await writeNodeAuthenticated(canisterId, readIdentity, {
         databaseId,
@@ -176,6 +234,7 @@ export function SourceCapturePanel({
         expectedEtag: existing?.etag ?? null
       });
       setLastDigestPath(path);
+      onPathMutated?.([path]);
       toast.success(`Generated weekly digest at ${path}`);
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : "Failed to generate digest.");
@@ -200,7 +259,7 @@ export function SourceCapturePanel({
     }
   }
 
-  async function archiveStaleNote(fromPath: string, toPath: string) {
+  async function archiveStaleNote(fromPath: string, preferredToPath: string) {
     if (!readIdentity) return;
     if (databaseCyclesError) {
       toast.error(databaseCyclesError);
@@ -208,6 +267,8 @@ export function SourceCapturePanel({
     }
     setArchivingPath(fromPath);
     try {
+      const toPath = await resolveUniqueFilePath(readIdentity, preferredToPath);
+      await ensureParentFolders(readIdentity, toPath);
       const existing = await readNode(canisterId, databaseId, fromPath, readIdentity).catch(() => null);
       await moveNodeAuthenticated(canisterId, readIdentity, {
         databaseId,
@@ -218,6 +279,7 @@ export function SourceCapturePanel({
         overwrite: false
       });
       toast.success(`Archived ${fromPath} to ${toPath}`);
+      onPathMutated?.([fromPath, toPath]);
       setHealthReport((current) =>
         current
           ? {
@@ -245,7 +307,7 @@ export function SourceCapturePanel({
 
   const submitDisabled = busy || !classified || Boolean(databaseCyclesError);
   const profileSubmitDisabled =
-    profileBusy || (!profileRole.trim() && !profileFocus.trim() && !profileStyle.trim()) || Boolean(databaseCyclesError);
+    profileLoading || profileBusy || (!profileRole.trim() && !profileFocus.trim() && !profileStyle.trim()) || Boolean(databaseCyclesError);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3.5 text-sm">
@@ -365,6 +427,12 @@ export function SourceCapturePanel({
           <p className="text-xs leading-5 text-muted">
             Tell every AI who you are once. Saved to <code className="rounded bg-paper px-1">{STARTER_PROFILE_PATH}</code> so Claude, ChatGPT, and Ask AI can recall it automatically.
           </p>
+          {profileLoading ? (
+            <p className="inline-flex items-center gap-1.5 text-xs text-muted">
+              <LoaderCircle aria-hidden className="animate-spin" size={12} />
+              <span>Loading existing profile...</span>
+            </p>
+          ) : null}
           <div>
             <label className="text-xs font-semibold text-ink" htmlFor="starter-profile-role">
               1. Your role &amp; background

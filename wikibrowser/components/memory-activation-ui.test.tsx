@@ -10,6 +10,7 @@ import { SourceCapturePanel } from "@/components/source-capture-panel";
 const mocks = vi.hoisted(() => ({
   createSourceCaptureRequest: vi.fn(),
   listChildren: vi.fn(),
+  mkdirNodeAuthenticated: vi.fn(),
   moveNodeAuthenticated: vi.fn(),
   readNode: vi.fn(),
   toastError: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock("@/lib/source-capture", () => ({
 
 vi.mock("@/lib/vfs-client", () => ({
   listChildren: mocks.listChildren,
+  mkdirNodeAuthenticated: mocks.mkdirNodeAuthenticated,
   moveNodeAuthenticated: mocks.moveNodeAuthenticated,
   readNode: mocks.readNode,
   writeNodeAuthenticated: mocks.writeNodeAuthenticated
@@ -42,6 +44,7 @@ const FAKE_IDENTITY = {
 beforeEach(() => {
   mocks.createSourceCaptureRequest.mockReset();
   mocks.listChildren.mockReset().mockResolvedValue([]);
+  mocks.mkdirNodeAuthenticated.mockReset().mockResolvedValue({ created: true, path: "" });
   mocks.moveNodeAuthenticated.mockReset().mockResolvedValue({});
   mocks.readNode.mockReset().mockResolvedValue(null);
   mocks.toastError.mockReset();
@@ -114,6 +117,7 @@ describe("SourceCapturePanel memory activation flows", () => {
     );
 
     fireEvent.click(screen.getByRole("tab", { name: "Profile" }));
+    await waitFor(() => expect(screen.queryByText("Loading existing profile...")).toBeNull());
     fireEvent.change(screen.getByLabelText(/Your role/), { target: { value: "Founder" } });
     fireEvent.change(screen.getByLabelText(/Preferred tone/), { target: { value: "Direct and clear" } });
     fireEvent.click(screen.getByRole("button", { name: "Save 3-line profile" }));
@@ -161,9 +165,71 @@ describe("SourceCapturePanel memory activation flows", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Archive" }));
     await waitFor(() => expect(mocks.moveNodeAuthenticated).toHaveBeenCalledTimes(1));
+    expect(mocks.mkdirNodeAuthenticated).toHaveBeenCalledWith("aaaaa-aa", FAKE_IDENTITY, {
+      databaseId: "db_1",
+      path: "/Knowledge/digests"
+    });
+    expect(mocks.mkdirNodeAuthenticated).toHaveBeenCalledWith("aaaaa-aa", FAKE_IDENTITY, {
+      databaseId: "db_1",
+      path: "/Knowledge/archive"
+    });
     expect(mocks.moveNodeAuthenticated.mock.calls[0]?.[2]).toMatchObject({
       fromPath: "/Memory/old-note.md",
-      toPath: "/Knowledge/archive/old-note.md"
+      toPath: "/Knowledge/archive/memory-old-note.md"
     });
+  });
+
+  it("avoids silent overwrite on Inbox collision and creates parent folders for workflows", async () => {
+    mocks.readNode.mockImplementation(async (_canisterId: string, _dbId: string, path: string) => {
+      if (path === "/Skills/weekly-checklist/SKILL.md") {
+        return { path, etag: "existing-etag", content: "old" };
+      }
+      return null;
+    });
+
+    render(
+      <SourceCapturePanel
+        canisterId="aaaaa-aa"
+        databaseCyclesError={null}
+        databaseId="db_1"
+        readIdentity={FAKE_IDENTITY}
+      />
+    );
+
+    const textarea = screen.getByLabelText(/Drop a URL, preference, note, or workflow/);
+    fireEvent.change(textarea, { target: { value: "Weekly checklist\nStep 1: Review notes" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save to Reusable Workflow/ }));
+
+    await waitFor(() => expect(mocks.writeNodeAuthenticated).toHaveBeenCalledTimes(1));
+    expect(mocks.mkdirNodeAuthenticated).toHaveBeenCalledWith("aaaaa-aa", FAKE_IDENTITY, {
+      databaseId: "db_1",
+      path: "/Skills/weekly-checklist-2"
+    });
+    expect(mocks.writeNodeAuthenticated.mock.calls[0]?.[2]).toMatchObject({
+      path: "/Skills/weekly-checklist-2/SKILL.md",
+      expectedEtag: null
+    });
+  });
+
+  it("prefills existing starter profile when switching to Profile tab", async () => {
+    mocks.readNode.mockResolvedValue({
+      path: "/Memory/profile.md",
+      etag: "etag-profile",
+      content: "## Role & Background\n\nDesigner\n\n## Current Focus\n\nMobile UX\n\n## Preferred Style & Rules\n\nShort answers\n"
+    });
+
+    render(
+      <SourceCapturePanel
+        canisterId="aaaaa-aa"
+        databaseCyclesError={null}
+        databaseId="db_1"
+        readIdentity={FAKE_IDENTITY}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "Profile" }));
+    await waitFor(() => expect((screen.getByLabelText(/Your role/) as HTMLInputElement).value).toBe("Designer"));
+    expect((screen.getByLabelText(/What you are working on/) as HTMLInputElement).value).toBe("Mobile UX");
+    expect((screen.getByLabelText(/Preferred tone/) as HTMLInputElement).value).toBe("Short answers");
   });
 });

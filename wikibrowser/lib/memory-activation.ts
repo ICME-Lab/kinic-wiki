@@ -103,6 +103,37 @@ function isoDate(now: Date): string {
   return now.toISOString().slice(0, 10);
 }
 
+function isoDateTimeCompact(now: Date): string {
+  return now.toISOString().replace(/[-:]/g, "").slice(0, 15).replace("T", "-");
+}
+
+const STORE_ROOTS = new Set(["/Memory", "/Knowledge", "/Skills", "/Sources", "/Sessions"]);
+
+export function parentFolderChain(filePath: string): string[] {
+  const segments = filePath.split("/").filter(Boolean);
+  if (segments.length <= 2) return [];
+  const folders: string[] = [];
+  for (let index = 2; index < segments.length; index += 1) {
+    const folderPath = `/${segments.slice(0, index).join("/")}`;
+    if (!STORE_ROOTS.has(folderPath)) {
+      folders.push(folderPath);
+    }
+  }
+  return folders;
+}
+
+export function withUniquePathSuffix(filePath: string, attempt: number): string {
+  if (attempt <= 1) return filePath;
+  const skillMatch = filePath.match(/^(\/Skills\/[^/]+)(\/SKILL\.md)$/u);
+  if (skillMatch) {
+    return `${skillMatch[1]}-${attempt}${skillMatch[2]}`;
+  }
+  if (filePath.endsWith(".md")) {
+    return `${filePath.slice(0, -3)}-${attempt}.md`;
+  }
+  return `${filePath}-${attempt}`;
+}
+
 function extractTitleFromText(trimmed: string, fallback: string): string {
   const firstLine = trimmed
     .split(/\r?\n/u)
@@ -119,8 +150,8 @@ function yamlQuoted(value: string): string {
 }
 
 export function targetPathForNoteKind(kind: NoteStoreKind, title: string, now: Date = new Date()): string {
-  const datePrefix = isoDate(now);
-  const slug = slugifyMemoryTitle(title, `${kind}-${datePrefix}`);
+  const fallbackSlug = `${kind}-${isoDateTimeCompact(now)}`;
+  const slug = slugifyMemoryTitle(title, fallbackSlug);
   if (kind === "memory") return `/Memory/${slug}.md`;
   if (kind === "skill") return `/Skills/${slug}/SKILL.md`;
   return `/Knowledge/${slug}.md`;
@@ -246,6 +277,19 @@ export function buildStarterProfileMarkdown(profile: StarterProfileInput, now: D
   return sections.join("\n");
 }
 
+export function parseStarterProfileMarkdown(markdown: string): StarterProfileInput {
+  const extractSection = (heading: string): string => {
+    const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const match = markdown.match(new RegExp(`^##\\s+${escaped}\\s*\\r?\\n+([\\s\\S]*?)(?=^##\\s+|$)`, "mu"));
+    return match?.[1]?.trim() ?? "";
+  };
+  return {
+    role: extractSection("Role & Background"),
+    focus: extractSection("Current Focus"),
+    style: extractSection("Preferred Style & Rules")
+  };
+}
+
 export function parseNodeTimestampMs(updatedAt: string | null): number | null {
   if (!updatedAt || !/^\d+$/.test(updatedAt.trim())) return null;
   const raw = BigInt(updatedAt.trim());
@@ -364,11 +408,12 @@ export function analyzeMemoryHealth({
     if (updatedMs !== null && nowMs - updatedMs >= staleThresholdMs) {
       const daysOld = Math.floor((nowMs - updatedMs) / (24 * 60 * 60 * 1000));
       const fileName = node.name || node.path.split("/").pop() || "note.md";
+      const storePrefix = node.path.startsWith("/Memory/") ? "memory-" : "knowledge-";
       staleCandidates.push({
         path: node.path,
         name: fileName,
         daysOld,
-        archivePath: `/Knowledge/archive/${fileName}`
+        archivePath: `/Knowledge/archive/${storePrefix}${fileName}`
       });
     }
 

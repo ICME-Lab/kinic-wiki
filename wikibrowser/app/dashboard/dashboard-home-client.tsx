@@ -439,7 +439,7 @@ export function DashboardHomeClient() {
                 onQuickCreateFreeMemory={() => void quickCreateFreeMemory()}
               />
             ) : null}
-            <ConnectAiCard />
+            <ConnectAiCard defaultCollapsed={myDatabases.length > 0} key={myDatabases.length > 0 ? "has-memories" : "no-memories"} />
             <DatabaseBody
               createDatabaseAction={createDatabaseAction}
               cyclesConfig={cyclesConfig}

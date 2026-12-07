@@ -4,8 +4,11 @@ import {
   buildMemoryDigestMarkdown,
   buildStarterProfileMarkdown,
   classifyInboxCapture,
+  parentFolderChain,
   parseNodeTimestampMs,
-  retargetInboxCapture
+  parseStarterProfileMarkdown,
+  retargetInboxCapture,
+  withUniquePathSuffix
 } from "@/lib/memory-activation";
 import type { ChildNode, NodeEntryKind } from "@/lib/types";
 
@@ -119,12 +122,34 @@ describe("memory-activation", () => {
     expect(report.hasProfile).toBe(false);
     expect(report.totalNotes).toBe(3);
     expect(report.staleCandidates.map((item) => item.path)).toEqual(["/Memory/old-goal.md", "/Knowledge/trip-plan-2026-10-01.md"]);
-    expect(report.staleCandidates[0]?.archivePath).toBe("/Knowledge/archive/old-goal.md");
+    expect(report.staleCandidates[0]?.archivePath).toBe("/Knowledge/archive/memory-old-goal.md");
+    expect(report.staleCandidates[1]?.archivePath).toBe("/Knowledge/archive/knowledge-trip-plan-2026-10-01.md");
     expect(report.duplicateGroups).toEqual([
       {
         key: "trip-plan",
         paths: ["/Knowledge/trip-plan-2026-10-01.md", "/Knowledge/trip-plan-draft.md"]
       }
     ]);
+  });
+
+  it("computes parent folders, unique path suffixes, and round-trips starter profile", () => {
+    expect(parentFolderChain("/Memory/profile.md")).toEqual([]);
+    expect(parentFolderChain("/Skills/weekly-review/SKILL.md")).toEqual(["/Skills/weekly-review"]);
+    expect(parentFolderChain("/Knowledge/digests/weekly-2026-12-07.md")).toEqual(["/Knowledge/digests"]);
+    expect(parentFolderChain("/Knowledge/archive/memory-old.md")).toEqual(["/Knowledge/archive"]);
+
+    expect(withUniquePathSuffix("/Memory/note.md", 1)).toBe("/Memory/note.md");
+    expect(withUniquePathSuffix("/Memory/note.md", 2)).toBe("/Memory/note-2.md");
+    expect(withUniquePathSuffix("/Skills/review/SKILL.md", 3)).toBe("/Skills/review-3/SKILL.md");
+
+    const md = buildStarterProfileMarkdown(
+      { role: "Engineer", focus: "Kinic Wiki", style: "Concise Japanese" },
+      fixedDate
+    );
+    expect(parseStarterProfileMarkdown(md)).toEqual({
+      role: "Engineer",
+      focus: "Kinic Wiki",
+      style: "Concise Japanese"
+    });
   });
 });
