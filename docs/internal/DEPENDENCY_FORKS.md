@@ -1,25 +1,17 @@
 # Dependency Forks
 
-This project patches selected IC stable-memory crates while multi-database canister storage depends on widened memory IDs.
+This document tracks remaining vendored/patched dependencies and upstream migration status.
 
 ## Current patches
 
-- `ic-sqlite-vfs`: now uses upstream crates.io `2.3.0` (`WideMemoryManager` / `WideMemoryId`); git fork is no longer needed. Legacy `MGR` v2 headers are migrated in-place to `MGW` v1 via `kinic_sqlite_compat::open_wide_memory_manager`. Once migrated to `MGW` v1, downgrading directly to an older Wasm is not supported; roll back via a pre-upgrade canister snapshot instead.
-- `ic-stable-structures`: `https://github.com/humandebri/stable-structures`, rev `a24a7d7572e36eda104abd8280946aeb7ac4e060`
 - `ic-agent`: local source in `vendor/ic-agent`, based on published 0.49.2 at
   `5053d3585eb829eb8e75ad1099ad8a4a19721099`. Its RustCrypto dependencies and
   identity API adapters are updated to remove RUSTSEC-2026-0387. See
   `vendor/ic-agent/UPSTREAM.md` for provenance, exact scope, verification and removal.
 
-## Reason
+## Upstreamed dependencies (no longer forked)
 
-The multi-database VFS canister needs one index DB plus many per-database SQLite memories. The upstream memory ID shape is too small for the target layout. This fork widens memory IDs from `u8` to `u16`, allowing user DB memory IDs `11..=32767`.
-
-## Mainline requirement
-
-Before merging this dependency strategy into a long-lived mainline branch, move the forks under the ICME-Lab organization or replace them with upstream releases that contain the mount ID widening.
-
-Track upstream PRs for the widening and keep each pinned revision tied to a reviewed diff. Do not update these revisions mechanically.
+- `ic-sqlite-vfs`: now uses upstream crates.io `2.3.0` (`WideMemoryManager` / `WideMemoryId`, allowing user DB memory IDs `11..=32767`). Legacy forked `MGR` v2 headers are migrated in-place to `MGW` v1 via `kinic_sqlite_compat::open_wide_memory_manager`. Once migrated to `MGW` v1, downgrading directly to an older Wasm is not supported; roll back via a pre-upgrade canister snapshot instead.
 
 ## WASI audit
 
