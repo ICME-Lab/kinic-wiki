@@ -50,7 +50,7 @@ use ic_http_certification::{
     HttpResponse as CertifiedHttpResponse, utils::add_v2_certificate_header,
 };
 #[cfg(target_arch = "wasm32")]
-use ic_sqlite_vfs::{Db, DbHandle, DefaultMemoryImpl, MemoryId, MemoryManager};
+use ic_sqlite_vfs::{Db, DbHandle, DefaultMemoryImpl, WideMemoryId, WideMemoryManager};
 #[cfg(target_arch = "wasm32")]
 use vfs_runtime::STORAGE_BILLING_INTERVAL_MS;
 use vfs_runtime::{
@@ -136,9 +136,9 @@ struct HttpResponse {
 
 thread_local! {
     #[cfg(target_arch = "wasm32")]
-    static MEMORY_MANAGER: RefCell<MemoryManager<DefaultMemoryImpl>> =
+    static MEMORY_MANAGER: RefCell<WideMemoryManager<DefaultMemoryImpl>> =
         RefCell::new(
-            MemoryManager::init_strict(DefaultMemoryImpl::default())
+            kinic_sqlite_compat::open_wide_memory_manager(DefaultMemoryImpl::default())
                 .expect("stable memory must be empty or contain an ic-sqlite-vfs image"),
         );
     static SERVICE: RefCell<Option<VfsService>> = const { RefCell::new(None) };
@@ -1732,7 +1732,7 @@ fn initialize_sqlite_storage() -> Result<(), String> {
 fn initialize_sqlite_storage() -> Result<(), String> {
     MEMORY_MANAGER.with(|manager| {
         let manager = manager.borrow();
-        let memory = manager.get(MemoryId::new(INDEX_DB_MEMORY_ID));
+        let memory = manager.get(WideMemoryId::new(INDEX_DB_MEMORY_ID));
         Db::init(memory).map_err(|error| error.to_string())
     })
 }
@@ -1744,7 +1744,7 @@ fn database_handle(mount_id: u16) -> Result<DbHandle, String> {
             return Ok(handle);
         }
         let handle = MEMORY_MANAGER.with(|manager| {
-            let memory = manager.borrow().get(MemoryId::new(mount_id));
+            let memory = manager.borrow().get(WideMemoryId::new(mount_id));
             DbHandle::init(memory).map_err(|error| error.to_string())
         })?;
         handles.borrow_mut().insert(mount_id, handle);

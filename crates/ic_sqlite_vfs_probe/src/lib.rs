@@ -46,7 +46,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::Mutex;
 
-    use ic_sqlite_vfs::{DefaultMemoryImpl, MemoryId, MemoryManager};
+    use ic_sqlite_vfs::{DefaultMemoryImpl, WideMemoryId, WideMemoryManager};
     use proptest::prelude::*;
     use proptest::test_runner::{Config as ProptestConfig, FileFailurePersistence};
 
@@ -67,11 +67,12 @@ mod tests {
         let _guard = PROBE_TEST_LOCK
             .lock()
             .expect("probe test lock should acquire");
-        let manager = MemoryManager::init_strict(DefaultMemoryImpl::default())
+        let manager = WideMemoryManager::init_strict(DefaultMemoryImpl::default())
             .expect("test memory should initialize");
-        let first = init_probe(manager.get(MemoryId::new(120))).expect("first handle initializes");
+        let first =
+            init_probe(manager.get(WideMemoryId::new(120))).expect("first handle initializes");
         let second =
-            init_probe(manager.get(MemoryId::new(121))).expect("second handle initializes");
+            init_probe(manager.get(WideMemoryId::new(121))).expect("second handle initializes");
 
         put(first, "shared-key", "first-value").expect("first write succeeds");
         put(second, "shared-key", "second-value").expect("second write succeeds");
@@ -125,10 +126,11 @@ mod tests {
         }
     }
 
-    fn init_handles(manager: &MemoryManager<DefaultMemoryImpl>) -> (DbHandle, DbHandle) {
-        let first = init_probe(manager.get(MemoryId::new(120))).expect("first handle initializes");
+    fn init_handles(manager: &WideMemoryManager<DefaultMemoryImpl>) -> (DbHandle, DbHandle) {
+        let first =
+            init_probe(manager.get(WideMemoryId::new(120))).expect("first handle initializes");
         let second =
-            init_probe(manager.get(MemoryId::new(121))).expect("second handle initializes");
+            init_probe(manager.get(WideMemoryId::new(121))).expect("second handle initializes");
         (first, second)
     }
 
@@ -176,7 +178,7 @@ mod tests {
             operations in prop::collection::vec(operation_strategy(), 1..80),
         ) {
             let _guard = PROBE_TEST_LOCK.lock().expect("probe test lock should acquire");
-            let manager = MemoryManager::init_strict(DefaultMemoryImpl::default())
+            let manager = WideMemoryManager::init_strict(DefaultMemoryImpl::default())
                 .expect("test memory should initialize");
             let (mut first, mut second) = init_handles(&manager);
             let mut model = BTreeMap::<(u8, String), String>::new();
@@ -207,5 +209,69 @@ mod tests {
             (first, second) = init_handles(&manager);
             assert_slot_matches_model(first, second, &model);
         }
+    }
+
+    #[test]
+    fn mgr_v2_header_migrates_to_mgw_v1_and_restores_on_error() {
+        use ic_sqlite_vfs::Memory;
+
+        fn migrate_and_open<M: Memory + Clone>(
+            memory: M,
+        ) -> Result<WideMemoryManager<M>, ic_sqlite_vfs::MemoryManagerInitError> {
+            let mut migrated = false;
+            if memory.size() > 0 {
+                let mut magic_ver = [0_u8; 4];
+                memory.read(0, &mut magic_ver);
+                if magic_ver == [b'M', b'G', b'R', 2] {
+                    memory.write(0, &[b'M', b'G', b'W', 1]);
+                    migrated = true;
+                }
+            }
+            match WideMemoryManager::init_strict(memory.clone()) {
+                Ok(manager) => Ok(manager),
+                Err(err) => {
+                    if migrated {
+                        memory.write(0, &[b'M', b'G', b'R', 2]);
+                    }
+                    Err(err)
+                }
+            }
+        }
+
+        // 1. Valid wide image written as legacy MGR v2 migrates to MGW v1 and preserves data above ID 255.
+        let backing = DefaultMemoryImpl::default();
+        let manager = WideMemoryManager::init_strict(backing.clone()).expect("init wide manager");
+        let high_mem = manager.get(WideMemoryId::new(300));
+        assert!(high_mem.grow(1) >= 0);
+        high_mem.write(0, b"hello-wide-300");
+
+        // Simulate legacy forked MGR v2 header.
+        backing.write(0, &[b'M', b'G', b'R', 2]);
+        let migrated = migrate_and_open(backing.clone()).expect("MGR v2 should migrate to MGW v1");
+        let mut header = [0_u8; 4];
+        backing.read(0, &mut header);
+        assert_eq!(header, [b'M', b'G', b'W', 1]);
+
+        let mut buf = [0_u8; 14];
+        migrated.get(WideMemoryId::new(300)).read(0, &mut buf);
+        assert_eq!(&buf, b"hello-wide-300");
+
+        // 2. Corrupt MGR v2 image returns Err and restores the original 4-byte header.
+        let corrupt = DefaultMemoryImpl::default();
+        assert!(corrupt.grow(1) >= 0);
+        corrupt.write(0, &[b'M', b'G', b'R', 2]);
+        assert!(migrate_and_open(corrupt.clone()).is_err());
+        let mut restored = [0_u8; 4];
+        corrupt.read(0, &mut restored);
+        assert_eq!(restored, [b'M', b'G', b'R', 2]);
+
+        // 3. Legacy MGR v1 (u8) image is left untouched and rejected.
+        let v1 = DefaultMemoryImpl::default();
+        assert!(v1.grow(1) >= 0);
+        v1.write(0, &[b'M', b'G', b'R', 1]);
+        assert!(migrate_and_open(v1.clone()).is_err());
+        let mut untouched = [0_u8; 4];
+        v1.read(0, &mut untouched);
+        assert_eq!(untouched, [b'M', b'G', b'R', 1]);
     }
 }

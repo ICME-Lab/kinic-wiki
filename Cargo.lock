@@ -1728,13 +1728,15 @@ dependencies = [
 
 [[package]]
 name = "ic-sqlite-vfs"
-version = "2.0.0"
-source = "git+https://github.com/humandebri/ic-sqlite-vfs?rev=a3a454ff749c5be59b00725ced7ede5ac200496f#a3a454ff749c5be59b00725ced7ede5ac200496f"
+version = "2.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "619619706c4bbc83844fd65ecd162c8304eb89be898f72ecdd48b8fcb48094b2"
 dependencies = [
  "candid",
  "cc",
  "ic-cdk 0.20.1",
  "serde",
+ "sha2 0.10.9",
  "thiserror 2.0.18",
 ]
 
@@ -3967,6 +3969,7 @@ dependencies = [
  "ic-cdk-timers",
  "ic-http-certification",
  "ic-sqlite-vfs",
+ "kinic-sqlite-compat",
  "kinic-vfs-types",
  "proptest",
  "serde",

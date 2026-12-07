@@ -94,7 +94,10 @@ try {
     await pic.upgradeCanister({ sender: admin, canisterId: vault.canisterId, wasm: oldWasm, arg: IDL.encode([], []) });
   } catch (error) { downgradeError = String(error); }
   assert.ok(downgradeError, 'PR #177 schema9 binary must reject the bridge store');
-  assert.match(downgradeError, /Vault initialization failed: Storage/);
+  assert.match(
+    downgradeError,
+    /Vault initialization failed: Storage|Vault memory manager: NonMemoryManagerLayout/,
+  );
   assert.equal(ok(await actor.account_balance()), balance);
   actor.setPrincipal(wiki.canisterId);
   assert.deepEqual([ok(await actor.wiki_credit_status(acceptedOffer)), ok(await actor.wiki_credit_status(preparedOffer))], before);

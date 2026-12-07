@@ -632,6 +632,35 @@ pub fn params_from_i64s(values: &[i64]) -> Vec<&dyn ToSql> {
     values.iter().map(|value| value as &dyn ToSql).collect()
 }
 
+/// Open `WideMemoryManager` in strict mode, migrating the legacy forked `MGR` v2
+/// header (`b"MGR\x02"`) in-place to the upstream 2.3.0 `MGW` v1 header (`b"MGW\x01"`).
+/// Both layouts are byte-for-byte identical after offset 4. If `init_strict` fails,
+/// the original 4-byte header is restored before returning `Err`.
+#[cfg(target_arch = "wasm32")]
+pub fn open_wide_memory_manager<M: ic_sqlite_vfs::Memory + Clone>(
+    memory: M,
+) -> std::result::Result<ic_sqlite_vfs::WideMemoryManager<M>, ic_sqlite_vfs::MemoryManagerInitError>
+{
+    let mut migrated = false;
+    if memory.size() > 0 {
+        let mut magic_ver = [0_u8; 4];
+        memory.read(0, &mut magic_ver);
+        if magic_ver == [b'M', b'G', b'R', 2] {
+            memory.write(0, &[b'M', b'G', b'W', 1]);
+            migrated = true;
+        }
+    }
+    match ic_sqlite_vfs::WideMemoryManager::init_strict(memory.clone()) {
+        Ok(manager) => Ok(manager),
+        Err(err) => {
+            if migrated {
+                memory.write(0, &[b'M', b'G', b'R', 2]);
+            }
+            Err(err)
+        }
+    }
+}
+
 // SQLite reports database=None for an unqualified table read that references
 // no columns. Permit that form only on a verified main-only connection: temp
 // shadows and attached databases would make resolution ambiguous.
