@@ -4,7 +4,7 @@
 
 import { hrefForPath } from "@/lib/paths";
 import { extractKnowledgePathsFromIndex, SITE_ORIGIN } from "@/lib/public-hub";
-import { fetchPublicSeoPayload, type PublicSeoPayload } from "@/lib/public-seo-http";
+import { fetchPublicSeoPayloadWithStatus, type PublicSeoPayload } from "@/lib/public-seo-http";
 import { publicDatabasePath } from "@/lib/share-links";
 
 const STATIC_PATHS = [
@@ -58,6 +58,7 @@ export async function sitemapWithStatus(): Promise<{ entries: SitemapEntry[]; de
     // overall wall-clock budget so slow gateway calls never stall sitemap generation.
     const indexedDatabases = activeDatabases.slice(0, MAX_SITEMAP_INDEX_FETCHES);
     const resolvedPayloads: Array<PublicSeoPayload | null> = Array.from({ length: indexedDatabases.length }, () => null);
+    let degraded = false;
     await new Promise<void>((resolve) => {
       if (indexedDatabases.length === 0) {
         resolve();
@@ -65,24 +66,29 @@ export async function sitemapWithStatus(): Promise<{ entries: SitemapEntry[]; de
       }
       let settled = 0;
       let done = false;
-      const finish = () => {
+      const finish = (timedOut: boolean) => {
         if (done) return;
         done = true;
+        if (timedOut) degraded = true;
         clearTimeout(timer);
         resolve();
       };
-      const timer = setTimeout(finish, SITEMAP_INDEX_BUDGET_MS);
+      const timer = setTimeout(() => finish(true), SITEMAP_INDEX_BUDGET_MS);
       indexedDatabases.forEach((database, index) => {
-        fetchPublicSeoPayload(canisterId, database.databaseId, "/Knowledge/index.md")
-          .then((payload) => {
-            resolvedPayloads[index] = payload;
+        fetchPublicSeoPayloadWithStatus(canisterId, database.databaseId, "/Knowledge/index.md")
+          .then((result) => {
+            if (result.status === "ok") {
+              resolvedPayloads[index] = result.payload;
+            } else if (result.status === "error") {
+              degraded = true;
+            }
           })
           .catch(() => {
-            resolvedPayloads[index] = null;
+            degraded = true;
           })
           .finally(() => {
             settled += 1;
-            if (settled === indexedDatabases.length) finish();
+            if (settled === indexedDatabases.length) finish(false);
           });
       });
     });
@@ -103,7 +109,7 @@ export async function sitemapWithStatus(): Promise<{ entries: SitemapEntry[]; de
       }
     }
 
-    return { entries: [...staticEntries, ...databaseEntries, ...topicEntries], degraded: false };
+    return { entries: [...staticEntries, ...databaseEntries, ...topicEntries], degraded };
   } catch {
     return { entries: staticEntries, degraded: true };
   }

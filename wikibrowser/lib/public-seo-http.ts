@@ -8,12 +8,26 @@ export type PublicSeoPayload = {
   hasContent: boolean;
 };
 
+export type PublicSeoFetchResult =
+  | { status: "ok"; payload: PublicSeoPayload }
+  | { status: "not_found" }
+  | { status: "error" };
+
 export async function fetchPublicSeoPayload(
   canisterId: string,
   databaseId: string,
   nodePath: string,
 ): Promise<PublicSeoPayload | null> {
-  if (!/^[a-z0-9-]+-cai$/.test(canisterId)) return null;
+  const result = await fetchPublicSeoPayloadWithStatus(canisterId, databaseId, nodePath);
+  return result.status === "ok" ? result.payload : null;
+}
+
+export async function fetchPublicSeoPayloadWithStatus(
+  canisterId: string,
+  databaseId: string,
+  nodePath: string,
+): Promise<PublicSeoFetchResult> {
+  if (!/^[a-z0-9-]+-cai$/.test(canisterId)) return { status: "error" };
   const path = nodePath
     .split("/")
     .filter(Boolean)
@@ -26,7 +40,7 @@ export async function fetchPublicSeoPayload(
       redirect: "manual",
       signal: AbortSignal.timeout(15_000),
     });
-    if (response.status === 404) return null;
+    if (response.status === 404) return { status: "not_found" };
     if (!response.ok)
       throw new Error(`Public SEO gateway returned ${response.status}`);
     if (!response.headers.get("content-type")?.startsWith("application/json"))
@@ -64,12 +78,12 @@ export async function fetchPublicSeoPayload(
       )
     )
       throw new Error("Invalid public SEO children");
-    return payload;
+    return { status: "ok", payload };
   } catch (error) {
     console.warn(
       "Public SEO read failed",
       error instanceof Error ? error.message : "unknown error",
     );
-    return null;
+    return { status: "error" };
   }
 }
