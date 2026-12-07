@@ -12,7 +12,7 @@ export const Route = createFileRoute("/sitemap.xml")({
         return new Response(body, {
           headers: {
             "content-type": "application/xml; charset=utf-8",
-            "cache-control": result.degraded ? "no-store" : "public, max-age=3600"
+            "cache-control": result.degraded ? "no-store" : "public, max-age=300"
           }
         });
       }
