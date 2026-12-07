@@ -22,6 +22,36 @@ export const HUB_PACK_GROUPS: readonly ("All" | HubPackGroup)[] = [
   "AI & Web3"
 ];
 
+// Operator-maintained allowlist of official Knowledge Hub datasets eligible for
+// /llms.txt listing and /sitemap.xml topic-article expansion.
+export const CURATED_HUB_DATABASE_IDS: ReadonlySet<string> = new Set([
+  // 11 Global packs
+  "db_qdyxg6zgjd3l", // icp-dev-core
+  "db_jpg32xw4khei", // icp-standards-icrc
+  "db_tsxyz5pmv7c5", // icp-security-audit
+  "db_x7gnwcngu7k2", // mcp-and-agent-protocols
+  "db_mjh7rfzcbcdh", // appstore-and-browser-store-review
+  "db_nceojpdjvdoz", // cloudflare-workers-edge
+  "db_2twvhhibmnzj", // eu-digital-regulation
+  "db_6s2zpppid3nk", // us-startup-and-privacy
+  "db_gzl33cphekhk", // global-oss-and-ai-ip
+  "db_jldrip7afkuf", // stripe-and-global-payments
+  "db_drw56jomamov", // web-security-and-owasp
+  // 8 Japan packs
+  "db_4bs3tr6ei7fw", // JP IP & AI Law
+  "db_bav5xzlvmros", // JP Payments & Web3
+  "db_bcp72pehz52u", // JP Tax & Invoice
+  "db_nncf7wunmmlf", // JP Grants & Financing
+  "db_rgvpfywz7yut", // JP Civil & Contracts
+  "db_xexrsp7fbwa5", // JP Labor & Employment
+  "db_xgbnb2zas4hy", // Global/JP Privacy Comparison
+  "db_yn5ctb7m6i4j" // JP Corporate & Commercial Law
+]);
+
+export function isCuratedHubDatabaseId(databaseId: string): boolean {
+  return CURATED_HUB_DATABASE_IDS.has(databaseId);
+}
+
 export type FeaturedHubPack = {
   databaseId: string;
   category: string;
@@ -462,7 +492,7 @@ export function formatLlmsTxt(
     (db) =>
       db.status === "active" &&
       isRoutableDatabaseId(db.databaseId) &&
-      (!options.curatedOnly || hasHubDatasetTag(db.tagsJson))
+      (!options.curatedOnly || isCuratedHubDatabaseId(db.databaseId))
   );
   const lines: string[] = [
     "# Kinic Wiki",

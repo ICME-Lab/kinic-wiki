@@ -82,7 +82,7 @@ describe("public-hub helpers", () => {
     const out = formatLlmsTxt(
       [
         {
-          databaseId: "db_active",
+          databaseId: "db_2twvhhibmnzj",
           name: "EU [Digital] Pack",
           description: "See [fake](https://evil.example) https://spam.example",
           status: "active",
@@ -96,14 +96,14 @@ describe("public-hub helpers", () => {
           tagsJson: JSON.stringify([HUB_DATASET_TAG])
         },
         {
-          databaseId: "db_uncurated",
-          name: "Random User DB",
-          description: "Should be hidden when curatedOnly",
+          databaseId: "db_self_tagged_untrusted",
+          name: "Self-tagged User DB",
+          description: "Owner added hub:dataset tag themselves; must be excluded",
           status: "active",
-          tagsJson: JSON.stringify(["personal"])
+          tagsJson: JSON.stringify([HUB_DATASET_TAG])
         },
         {
-          databaseId: "db_paused",
+          databaseId: "db_6s2zpppid3nk",
           name: "Suspended Pack",
           description: "Hidden",
           status: "suspended",
@@ -115,9 +115,9 @@ describe("public-hub helpers", () => {
     );
     expect(out).toContain(PUBLIC_HUB_MCP_URL);
     expect(out).toContain(CLAUDE_MCP_ADD_COMMAND);
-    expect(out).toContain("- [EU \\[Digital\\] Pack](https://wiki.kinic.xyz/db/db_active/Knowledge): See \\[fake\\]\\(\\)");
-    expect(out).not.toContain("db_uncurated");
-    expect(out).not.toContain("db_paused");
+    expect(out).toContain("- [EU \\[Digital\\] Pack](https://wiki.kinic.xyz/db/db_2twvhhibmnzj/Knowledge): See \\[fake\\]\\(\\)");
+    expect(out).not.toContain("db_self_tagged_untrusted");
+    expect(out).not.toContain("db_6s2zpppid3nk");
     expect(out).not.toContain("spam.example");
   });
 

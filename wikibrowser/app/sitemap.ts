@@ -3,7 +3,7 @@
 // Why: Crawlers need explicit entry points for both DB roots and curated /Knowledge topic articles without slowing down sitemap responses.
 
 import { hrefForPath } from "@/lib/paths";
-import { extractKnowledgePathsFromIndex, hasHubDatasetTag, SITE_ORIGIN } from "@/lib/public-hub";
+import { extractKnowledgePathsFromIndex, isCuratedHubDatabaseId, SITE_ORIGIN } from "@/lib/public-hub";
 import { fetchPublicSeoPayloadWithStatus, type PublicSeoPayload } from "@/lib/public-seo-http";
 import { isRoutableDatabaseId, publicDatabasePath } from "@/lib/share-links";
 
@@ -56,10 +56,10 @@ export async function sitemapWithStatus(): Promise<{ entries: SitemapEntry[]; de
       sitemapEntry(publicDatabasePath(database.databaseId), now, "daily", 0.8)
     );
 
-    // Expand /Knowledge/index.md only for curated Hub datasets (up to MAX_SITEMAP_INDEX_FETCHES)
+    // Expand /Knowledge/index.md only for operator-curated Hub datasets (up to MAX_SITEMAP_INDEX_FETCHES)
     // with a hard AbortController budget so slow gateway calls are cancelled promptly.
     const indexedDatabases = activeDatabases
-      .filter((database) => hasHubDatasetTag(database.metadata?.tagsJson))
+      .filter((database) => isCuratedHubDatabaseId(database.databaseId))
       .slice(0, MAX_SITEMAP_INDEX_FETCHES);
     const resolvedPayloads: Array<PublicSeoPayload | null> = Array.from({ length: indexedDatabases.length }, () => null);
     let degraded = false;
