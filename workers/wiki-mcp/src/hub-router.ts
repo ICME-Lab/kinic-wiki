@@ -53,9 +53,24 @@ export type HubRouterDeps = {
 };
 
 const STOP_WORDS = new Set([
-  "a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does", "for", "from", "how", "i", "in", "is",
-  "it", "me", "my", "of", "on", "or", "please", "tell", "that", "the", "this", "to", "what", "when", "where",
-  "which", "who", "why", "with", "you", "your", "について", "教えて", "ください", "方法", "とは", "ある", "いる", "する", "できる", "です", "ます"
+  "a", "all", "an", "and", "are", "as", "at", "be", "by", "can", "could", "do", "does", "for", "from",
+  "had", "has", "have", "how", "i", "in", "into", "is", "it", "me", "my", "need", "of", "on", "or", "our",
+  "please", "should", "tell", "that", "the", "their", "they", "this", "to", "use", "using", "want", "we",
+  "what", "when", "where", "which", "who", "why", "with", "would", "you", "your",
+  "について", "教えて", "ください", "方法", "とは", "ある", "いる", "する", "できる", "です", "ます"
+]);
+
+const CANONICAL_CONTEXT_BASENAMES = new Set([
+  "index.md",
+  "facts.md",
+  "preferences.md",
+  "plans.md",
+  "open_questions.md",
+  "overview.md",
+  "schema.md",
+  "events.md",
+  "summary.md",
+  "provenance.md"
 ]);
 
 const MIN_RELEVANCE_SCORE = 3.5;
@@ -440,8 +455,26 @@ function buildFallbackAttempts(
   return attempts.slice(0, 2);
 }
 
+function isCanonicalNamespaceNode(namespace: string, path: string): boolean {
+  const prefix = namespace.replace(/\/+$/u, "");
+  const expectedPrefix = prefix ? `${prefix}/` : "/";
+  if (!path.startsWith(expectedPrefix)) return false;
+  const rest = path.slice(expectedPrefix.length);
+  return !rest.includes("/") && CANONICAL_CONTEXT_BASENAMES.has(rest);
+}
+
+function countNonFolderNodes(ctx: QueryContext): number {
+  return ctx.nodes.filter(({ node }) => node.kind !== "folder").length;
+}
+
+function countRetrievedContentNodes(ctx: QueryContext): number {
+  return ctx.nodes.filter(
+    ({ node }) => node.kind !== "folder" && node.content.trim().length > 0 && !isCanonicalNamespaceNode(ctx.namespace, node.path)
+  ).length;
+}
+
 function needsSearchFallback(ctx: QueryContext): boolean {
-  return ctx.searchHits.length === 0;
+  return countRetrievedContentNodes(ctx) === 0;
 }
 
 export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps: HubRouterDeps = {}): Promise<AskHubResult> {
@@ -512,7 +545,7 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
             depth
           });
           if (!needsSearchFallback(retried)) return retried;
-          if (retried.nodes.length > best.nodes.length) best = retried;
+          if (countNonFolderNodes(retried) > countNonFolderNodes(best)) best = retried;
         } catch {
           // Optional fallback retry failed; keep best prior result and try remaining attempt
         }
@@ -529,12 +562,15 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
     const ctx = out.value;
     let clipped = false;
     let remainingChars = perDbBudget * 4;
-    const nodes = ctx.nodes.map(({ node }) => {
-      const content = clipText(node.content, Math.min(MAX_HUB_NODE_CONTENT_CHARS, remainingChars));
-      remainingChars -= content.length;
-      if (content.length !== node.content.length) clipped = true;
-      return { path: node.path, kind: node.kind, content, etag: node.etag, updated_at: node.updatedAt };
-    });
+    const nodes = ctx.nodes
+      .filter(({ node }) => node.kind !== "folder")
+      .map(({ node }) => {
+        const content = clipText(node.content, Math.min(MAX_HUB_NODE_CONTENT_CHARS, remainingChars));
+        remainingChars -= content.length;
+        if (content.length !== node.content.length) clipped = true;
+        return { path: node.path, kind: node.kind, content, etag: node.etag, updated_at: node.updatedAt };
+      });
+    const returnedPaths = new Set(nodes.map((n) => n.path));
     return {
       ...summary,
       context: {
@@ -542,15 +578,17 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
         namespace: ctx.namespace,
         truncated: ctx.truncated || clipped,
         nodes,
-        evidence: ctx.evidence.map((ev) => ({
-          node_path: ev.nodePath,
-          refs: ev.refs.map((r) => ({
-            source_path: r.sourcePath,
-            link_text: r.linkText,
-            raw_href: r.rawHref,
-            source_updated_at: r.sourceUpdatedAt
+        evidence: ctx.evidence
+          .filter((ev) => returnedPaths.has(ev.nodePath))
+          .map((ev) => ({
+            node_path: ev.nodePath,
+            refs: ev.refs.map((r) => ({
+              source_path: r.sourcePath,
+              link_text: r.linkText,
+              raw_href: r.rawHref,
+              source_updated_at: r.sourceUpdatedAt
+            }))
           }))
-        }))
       },
       error: null
     };

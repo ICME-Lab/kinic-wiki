@@ -772,4 +772,218 @@ describe("hub-router", () => {
     const dup = selectHubCandidatesFromIndex(index, "PDFで契約書を送るとき", { searchTerms: ["印紙税", "電子契約", "　印紙税　", "電子契約", "印紙税 電子契約"] });
     expect(dup).toEqual(once);
   });
+
+  it("does not trigger fallback overwrite when budget truncation trims searchHits to [] but non-canonical content nodes were retrieved", async () => {
+    const db: DatabaseSummary = {
+      databaseId: "db_eu",
+      name: "EU Digital Regulation Pack (EU AI Act / CRA / Data Act)",
+      description: "EU Cyber Resilience Act and EU Data Act cloud switching rules",
+      llmSummary: "",
+      tagsJson: JSON.stringify(["eu", "cra", "data-act"]),
+      status: "active"
+    };
+    const calls: string[] = [];
+    const res = await routeAndQueryHub(
+      {},
+      {
+        question: "We sell a desktop app into the EU. What are the EU Cyber Resilience Act reporting deadlines?",
+        max_databases: 1
+      },
+      {
+        listDatabases: async () => [db],
+        queryContext: async (_env, input) => {
+          calls.push(input.task);
+          return {
+            task: input.task,
+            namespace: "/Knowledge",
+            truncated: true,
+            nodes: [
+              {
+                incomingLinks: [],
+                outgoingLinks: [],
+                node: { path: "/Knowledge/index.md", kind: "file", content: "# Index", contentSize: 7, etag: "e0", createdAt: "1", updatedAt: "1", metadataJson: "{}" }
+              },
+              {
+                incomingLinks: [],
+                outgoingLinks: [],
+                node: { path: "/Knowledge/eu/eu-cyber-resilience-act/rules.md", kind: "file", content: "24h early warning, 14 days final report", contentSize: 39, etag: "e1", createdAt: "1", updatedAt: "1", metadataJson: "{}" }
+              }
+            ],
+            graphLinks: [],
+            searchHits: [],
+            evidence: [
+              { nodePath: "/Knowledge/eu/eu-cyber-resilience-act/rules.md", refs: [{ sourcePath: "/Sources/eu-cra.md", linkText: "CRA", viaPath: "/Knowledge/eu/eu-cyber-resilience-act/rules.md", rawHref: "[[/Sources/eu-cra.md]]", sourceUpdatedAt: "1", sourceEtag: "s1", sourceContentHash: "h1" }] }
+            ]
+          };
+        }
+      }
+    );
+
+    expect(calls).toHaveLength(1);
+    expect(res.matched).toBe(true);
+    expect(res.results[0]?.context?.nodes.map((n) => n.path)).toEqual([
+      "/Knowledge/index.md",
+      "/Knowledge/eu/eu-cyber-resilience-act/rules.md"
+    ]);
+    expect(res.results[0]?.context?.evidence).toHaveLength(1);
+  });
+
+  it("treats folder-only search hits as empty for fallback and filters folder nodes and their evidence from output", async () => {
+    const db: DatabaseSummary = {
+      databaseId: "db_eu",
+      name: "EU Digital Regulation Pack",
+      description: "EU Cyber Resilience Act rules",
+      llmSummary: "",
+      tagsJson: JSON.stringify(["eu", "cyber", "resilience"]),
+      status: "active"
+    };
+    const calls: Array<{ task: string; entities: string[] }> = [];
+    const res = await routeAndQueryHub(
+      {},
+      {
+        question: "We want to use our desktop app into the EU with cyber resilience",
+        max_databases: 1
+      },
+      {
+        listDatabases: async () => [db],
+        queryContext: async (_env, input) => {
+          calls.push({ task: input.task, entities: input.entities });
+          if (calls.length === 1) {
+            return {
+              task: input.task,
+              namespace: "/Knowledge",
+              truncated: false,
+              nodes: [
+                {
+                  incomingLinks: [],
+                  outgoingLinks: [],
+                  node: { path: "/Knowledge/index.md", kind: "file", content: "# Index", contentSize: 7, etag: "e0", createdAt: "1", updatedAt: "1", metadataJson: "{}" }
+                },
+                {
+                  incomingLinks: [],
+                  outgoingLinks: [],
+                  node: { path: "/Knowledge/eu/eu-cyber-resilience-act", kind: "folder", content: "", contentSize: 0, etag: "f1", createdAt: "1", updatedAt: "1", metadataJson: "{}" }
+                }
+              ],
+              graphLinks: [],
+              searchHits: [{ path: "/Knowledge/eu/eu-cyber-resilience-act", kind: "folder", score: 5, snippet: "", preview: null, matchReasons: ["path"] }],
+              evidence: [
+                { nodePath: "/Knowledge/eu/eu-cyber-resilience-act", refs: [] }
+              ]
+            };
+          }
+          return {
+            task: input.task,
+            namespace: "/Knowledge",
+            truncated: false,
+            nodes: [
+              {
+                incomingLinks: [],
+                outgoingLinks: [],
+                node: { path: "/Knowledge/eu/eu-cyber-resilience-act", kind: "folder", content: "", contentSize: 0, etag: "f1", createdAt: "1", updatedAt: "1", metadataJson: "{}" }
+              },
+              {
+                incomingLinks: [],
+                outgoingLinks: [],
+                node: { path: "/Knowledge/eu/eu-cyber-resilience-act/rules.md", kind: "file", content: "CRA rules", contentSize: 9, etag: "e2", createdAt: "1", updatedAt: "1", metadataJson: "{}" }
+              }
+            ],
+            graphLinks: [],
+            searchHits: [{ path: "/Knowledge/eu/eu-cyber-resilience-act/rules.md", kind: "file", score: 12, snippet: "CRA rules", preview: null, matchReasons: ["body"] }],
+            evidence: [
+              { nodePath: "/Knowledge/eu/eu-cyber-resilience-act", refs: [] },
+              { nodePath: "/Knowledge/eu/eu-cyber-resilience-act/rules.md", refs: [] }
+            ]
+          };
+        }
+      }
+    );
+
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.entities).not.toContain("we");
+    expect(calls[0]?.entities).not.toContain("want");
+    expect(calls[0]?.entities).not.toContain("our");
+    expect(calls[0]?.entities).not.toContain("into");
+    expect(res.results[0]?.context?.nodes.map((n) => n.path)).toEqual(["/Knowledge/eu/eu-cyber-resilience-act/rules.md"]);
+    expect(res.results[0]?.context?.evidence.map((e) => e.node_path)).toEqual(["/Knowledge/eu/eu-cyber-resilience-act/rules.md"]);
+  });
+
+  it("continues fallback retries when an attempt returns only searchHits without non-canonical file bodies, and preserves DID as a searchable token", async () => {
+    const db: DatabaseSummary = {
+      databaseId: "db_did",
+      name: "Decentralized Identity (DID) & eIDAS Pack",
+      description: "W3C DID and verifiable credentials",
+      llmSummary: "",
+      tagsJson: JSON.stringify(["DID", "eidas"]),
+      status: "active"
+    };
+    expect(tokenizeMultilingual("What is DID?")).toContain("did");
+    expect(selectHubCandidates([db], "What is DID?").map((c) => c.database.databaseId)).toEqual(["db_did"]);
+
+    let callCount = 0;
+    const res = await routeAndQueryHub(
+      {},
+      { question: "Explain DID and eIDAS wallet verification", max_databases: 1 },
+      {
+        listDatabases: async () => [db],
+        queryContext: async (_env, input) => {
+          callCount += 1;
+          if (callCount === 1) {
+            return mockContext(input.task, "/Knowledge/index.md", "# Index", false);
+          }
+          if (callCount === 2) {
+            // Budget-excluded body: searchHits has a real file hit, but nodes only contains index.md.
+            return {
+              task: input.task,
+              namespace: "/Knowledge",
+              truncated: true,
+              nodes: [
+                {
+                  incomingLinks: [],
+                  outgoingLinks: [],
+                  node: { path: "/Knowledge/index.md", kind: "file", content: "# Index", contentSize: 7, etag: "e0", createdAt: "1", updatedAt: "1", metadataJson: "{}" }
+                }
+              ],
+              graphLinks: [],
+              searchHits: [{ path: "/Knowledge/eu/eidas-did/rules.md", kind: "file", score: 10, snippet: "DID", preview: null, matchReasons: ["body"] }],
+              evidence: []
+            };
+          }
+          return mockContext(input.task, "/Knowledge/eu/eidas-did/rules.md", "eIDAS 2.0 DID rules", true);
+        }
+      }
+    );
+
+    expect(callCount).toBe(3);
+    expect(res.results[0]?.context?.nodes.map((n) => n.path)).toEqual(["/Knowledge/eu/eidas-did/rules.md"]);
+  });
+
+  it("continues fallback retries when a non-canonical file node has empty or whitespace-only content", async () => {
+    const db: DatabaseSummary = {
+      databaseId: "db_empty_body",
+      name: "Cloudflare Workers Pack",
+      description: "Workers limits and Durable Objects",
+      llmSummary: "",
+      tagsJson: JSON.stringify(["cloudflare", "workers"]),
+      status: "active"
+    };
+    let callCount = 0;
+    const res = await routeAndQueryHub(
+      {},
+      { question: "Explain Cloudflare Workers limits in detail", max_databases: 1 },
+      {
+        listDatabases: async () => [db],
+        queryContext: async (_env, input) => {
+          callCount += 1;
+          if (callCount === 1) {
+            return mockContext(input.task, "/Knowledge/cf-workers/limits.md", "   \n  ", true);
+          }
+          return mockContext(input.task, "/Knowledge/cf-workers/workers-runtime-and-limits/rules.md", "128 MB isolate memory limit", true);
+        }
+      }
+    );
+
+    expect(callCount).toBe(2);
+    expect(res.results[0]?.context?.nodes.map((n) => n.path)).toEqual(["/Knowledge/cf-workers/workers-runtime-and-limits/rules.md"]);
+  });
 });
