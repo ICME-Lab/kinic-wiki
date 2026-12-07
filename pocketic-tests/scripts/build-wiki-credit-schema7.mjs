@@ -28,7 +28,7 @@ const env = { ...process.env, CARGO_TARGET_DIR: resolve(output, 'build') };
 for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'RUSTFLAGS',
   'CARGO_ENCODED_RUSTFLAGS']) delete env[key];
 execFileSync('cargo', ['build', '-p', 'vfs-canister', '--target', 'wasm32-unknown-unknown',
-  '--release', '--locked'], { cwd: source, env, stdio: 'inherit' });
+  '--release'], { cwd: source, env, stdio: 'inherit' });
 const wasm = resolve(env.CARGO_TARGET_DIR, 'wasm32-unknown-unknown/release/vfs_canister.wasm');
 const wasmSha256 = sha(readFileSync(wasm));
 const result = { sourceCommit: 'b8bb9125b138927a20f81bb82db0c8979cb2a93f',
