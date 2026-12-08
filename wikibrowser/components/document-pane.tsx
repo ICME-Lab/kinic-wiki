@@ -796,7 +796,13 @@ function DirectoryChildrenCard({
       <h3 className="mt-2 text-2xl font-semibold tracking-[-0.018em]">Children</h3>
       <div className="mt-5 grid gap-2">
         {childrenState.loading ? <p className="text-sm text-muted">Loading children...</p> : null}
-        {!childrenState.loading && children?.length === 0 ? <p className="text-sm text-muted">No children.</p> : null}
+        {!childrenState.loading && children?.length === 0 ? (
+          parentPath === "/Knowledge" || parentPath === "/Memory" ? (
+            <EmptyMemoryStarterCard canisterId={canisterId} databaseId={databaseId} parentPath={parentPath} />
+          ) : (
+            <p className="text-sm text-muted">No notes in this folder yet.</p>
+          )
+        ) : null}
         {children?.filter(child => !display.management(child.path)).map((child) => (
           <WikiNavigationLink
             key={child.path}
@@ -811,6 +817,58 @@ function DirectoryChildrenCard({
           </WikiNavigationLink>
         ))}
         {children?.some(child => display.management(child.path)) ? <ManagementGroup>{children.filter(child => display.management(child.path)).map(child => <WikiNavigationLink key={child.path} className="block break-all" href={hrefForPath(canisterId, databaseId, child.path)}>{child.name}</WikiNavigationLink>)}</ManagementGroup> : null}
+      </div>
+    </div>
+  );
+}
+
+function EmptyMemoryStarterCard({
+  canisterId,
+  databaseId,
+  parentPath
+}: {
+  canisterId: string;
+  databaseId: string;
+  parentPath: string;
+}) {
+  return (
+    <div className="rounded-xl border border-accentLine bg-white p-4 sm:p-5">
+      <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-accentText">Get started</p>
+      <h4 className="mt-1.5 text-lg font-semibold text-ink">Your memory is ready — add your first note</h4>
+      <p className="mt-1 text-sm leading-6 text-muted">
+        Start with anything you want your AI to remember. Everything stays readable and editable right here.
+      </p>
+      <div className="mt-4 grid gap-2.5 sm:grid-cols-3">
+        <WikiNavigationLink
+          href={hrefForPath(canisterId, databaseId, parentPath, undefined, "source-capture")}
+          className="rounded-xl border border-line bg-paper p-3.5 no-underline transition-colors hover:border-accentLine hover:bg-accentSoft/30"
+        >
+          <span className="block text-xs font-semibold text-accentText">Step 1 · Inbox</span>
+          <span className="mt-1 block text-sm font-semibold text-ink">Drop a URL or quick note</span>
+          <span className="mt-1 block text-xs leading-5 text-muted">Auto-sorted into Memory, Knowledge, or Workflows.</span>
+        </WikiNavigationLink>
+        <WikiNavigationLink
+          href={hrefForPath(canisterId, databaseId, "/Memory", undefined, "source-capture")}
+          className="rounded-xl border border-line bg-paper p-3.5 no-underline transition-colors hover:border-accentLine hover:bg-accentSoft/30"
+        >
+          <span className="block text-xs font-semibold text-accentText">Step 2 · Profile</span>
+          <span className="mt-1 block text-sm font-semibold text-ink">Write a 3-line profile</span>
+          <span className="mt-1 block text-xs leading-5 text-muted">Save your role, focus, and style once for every AI.</span>
+        </WikiNavigationLink>
+        <WikiNavigationLink
+          href={hrefForPath(canisterId, databaseId, parentPath, undefined, "query")}
+          className="rounded-xl border border-line bg-paper p-3.5 no-underline transition-colors hover:border-accentLine hover:bg-accentSoft/30"
+        >
+          <span className="block text-xs font-semibold text-accentText">Step 3 · Ask</span>
+          <span className="mt-1 block text-sm font-semibold text-ink">Ask with citations</span>
+          <span className="mt-1 block text-xs leading-5 text-muted">Get answers linked back to notes you can fix in 1 click.</span>
+        </WikiNavigationLink>
+      </div>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-muted">
+        <span>Want Claude or ChatGPT to read this memory automatically?</span>
+        <a className="font-semibold text-accentText no-underline hover:underline" href="/dashboard#connect-ai">
+          Connect your AI →
+        </a>
       </div>
     </div>
   );

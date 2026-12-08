@@ -418,9 +418,27 @@ export function SourceCapturePanel({
 
   if (!readIdentity) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col gap-3 p-4 text-sm">
-        <div className="rounded-xl border border-line bg-white p-4">
-          <p className="text-muted">Sign in to capture URLs, save quick notes, or run memory tools for this workspace.</p>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 p-3.5 text-sm">
+        <div className="rounded-xl border border-accentLine bg-white p-4">
+          <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-accentText">Memory Inbox</p>
+          <p className="mt-1.5 text-sm font-semibold text-ink">Sign in to grow this memory</p>
+          <p className="mt-1 text-xs leading-5 text-muted">
+            Sign in with your passkey to use Inbox, Profile, and Maintenance tools in this workspace:
+          </p>
+          <ul className="mt-3 space-y-2 text-xs text-ink">
+            <li className="flex items-start gap-2">
+              <Sparkles aria-hidden size={13} className="mt-0.5 shrink-0 text-accentText" />
+              <span><strong>Auto-sort Inbox</strong> — drop URLs, preferences, or checklists.</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <UserRound aria-hidden size={13} className="mt-0.5 shrink-0 text-accentText" />
+              <span><strong>3-line Profile</strong> — teach every AI your role and style once.</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <Wrench aria-hidden size={13} className="mt-0.5 shrink-0 text-accentText" />
+              <span><strong>Digest &amp; Curator</strong> — weekly summaries and stale-note cleanup.</span>
+            </li>
+          </ul>
         </div>
       </div>
     );
