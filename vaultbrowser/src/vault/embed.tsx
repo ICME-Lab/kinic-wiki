@@ -8,6 +8,7 @@ import {
 } from "./private-session";
 import { decodeId, encodeId, type VaultIds } from "./routes";
 import { parseCredential } from "./credential";
+import { isEnvMetadata, parseEnvTextStrict } from "./env-secrets";
 import {
   VaultReadOnly,
   type ReadOnlyContent,
@@ -145,10 +146,16 @@ export function VaultEmbedDocument({
       let content: ReadOnlyContent = { kind: "attachment" };
       if (body) {
         const text = new TextDecoder().decode(body);
-        content =
-          item.metadata.kind === "credential"
-            ? parseCredential(text)
-            : { kind: "note", body: text };
+        if (item.metadata.kind === "credential") {
+          content = parseCredential(text);
+        } else if (isEnvMetadata(item.metadata)) {
+          const parsed = parseEnvTextStrict(text, { rejectInvalidLines: true });
+          content = parsed.error
+            ? { kind: "env", entries: [], error: parsed.error }
+            : { kind: "env", entries: parsed.entries };
+        } else {
+          content = { kind: "note", body: text };
+        }
       }
       visibleRevision.current = revision.revision;
       setDoc({ item, content });

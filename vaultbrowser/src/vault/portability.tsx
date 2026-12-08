@@ -290,6 +290,7 @@ export function VaultPortabilityPanel({
               kind: "note",
               title: doc.metadata.title,
               body: text,
+              ...(doc.metadata.mime ? { mime: doc.metadata.mime } : {}),
               favorite: doc.metadata.favorite,
               tags: doc.metadata.tags,
             });

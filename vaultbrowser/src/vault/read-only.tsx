@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Check, Copy, Eye, EyeOff } from "lucide-react";
 import type { CredentialLogin } from "./credential";
+import { serializeEnvEntries, type EnvEntry } from "./env-secrets";
 import { VaultButton } from "./ui";
 import { VaultPreview } from "./preview";
 
 export type ReadOnlyContent =
   | { kind: "note"; body: string }
+  | { kind: "env"; entries: EnvEntry[]; error?: string }
   | {
       kind: "credential";
       logins: CredentialLogin[];
@@ -14,8 +17,121 @@ export type ReadOnlyContent =
 
 export function VaultReadOnly({ content }: { content: ReadOnlyContent }) {
   const [revealedLogin, setRevealedLogin] = useState<number>();
+  const [revealedEnv, setRevealedEnv] = useState<number>();
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copyTimer = useRef<number | undefined>(undefined);
+  const mounted = useRef(true);
+  const idPrefix = useId();
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      window.clearTimeout(copyTimer.current);
+    };
+  }, []);
+
+  const copySecret = async (id: string, value: string) => {
+    window.clearTimeout(copyTimer.current);
+    try {
+      await navigator.clipboard.writeText(value);
+      if (!mounted.current) return;
+      setCopiedKey(id);
+      copyTimer.current = window.setTimeout(() => {
+        if (mounted.current) setCopiedKey((current) => (current === id ? null : current));
+      }, 2500);
+    } catch {
+      if (mounted.current) setCopiedKey(null);
+    }
+  };
+
   if (content.kind === "note") return <VaultPreview content={content.body} />;
   if (content.kind === "attachment") return null;
+  if (content.kind === "env") {
+    if (content.error) {
+      return (
+        <p className="vault-field-hint" role="alert">
+          This .env document could not be parsed safely.
+        </p>
+      );
+    }
+    const allEnv = serializeEnvEntries(content.entries);
+    if (content.entries.length === 0) {
+      return <p className="vault-field-hint">No environment variables stored.</p>;
+    }
+    const count = content.entries.length;
+    return (
+      <div className="vault-env">
+        <div className="vault-env-toolbar">
+          <span className="vault-env-count">
+            {count} variable{count === 1 ? "" : "s"} · values hidden
+          </span>
+          {allEnv ? (
+            <div className="vault-env-toolbar-end">
+              <VaultButton size="sm" tone="ghost" onClick={() => { void copySecret("__all__", allEnv); }}>
+                {copiedKey === "__all__" ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+                {copiedKey === "__all__" ? "Copied .env" : "Copy as .env"}
+              </VaultButton>
+            </div>
+          ) : null}
+        </div>
+        <ul className="vault-env-rows" aria-label="Environment variables">
+          {content.entries.map((entry, index) => {
+            const reveal = revealedEnv === index;
+            const copyId = `env-${index}`;
+            const keyId = `${idPrefix}-key-${index}`;
+            return (
+              <li key={`${entry.key}-${index}`} className="vault-env-row vault-env-row--readonly">
+                <code id={keyId} className="vault-env-key vault-env-key-text" title={entry.key}>
+                  {entry.key}
+                </code>
+                <div className="vault-env-value">
+                  {reveal ? (
+                    <code className="vault-env-value-text">{entry.value || "(empty)"}</code>
+                  ) : (
+                    <span className="vault-env-value-text vault-env-dots">
+                      <span aria-hidden>••••••••••••</span>
+                      <span className="sr-only">Hidden value</span>
+                    </span>
+                  )}
+                </div>
+                <div className="vault-env-row-actions">
+                  <VaultButton
+                    size="sm"
+                    tone="ghost"
+                    className="vault-env-action"
+                    aria-pressed={reveal}
+                    aria-describedby={keyId}
+                    onClick={() => setRevealedEnv(reveal ? undefined : index)}
+                  >
+                    {reveal ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
+                    <span className="vault-env-action-label">{reveal ? "Hide value" : "Show value"}</span>
+                  </VaultButton>
+                  <VaultButton
+                    size="sm"
+                    tone="ghost"
+                    className="vault-env-action"
+                    aria-describedby={keyId}
+                    disabled={!entry.value}
+                    onClick={() => { void copySecret(copyId, entry.value); }}
+                  >
+                    {copiedKey === copyId ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+                    <span className="vault-env-action-label">{copiedKey === copyId ? "Copied" : "Copy"}</span>
+                  </VaultButton>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        <p className="sr-only" aria-live="polite">
+          {copiedKey === "__all__" ? "Copied .env to clipboard." : copiedKey ? "Copied value to clipboard." : ""}
+        </p>
+        <p className="vault-field-hint">
+          The clipboard is not cleared automatically.
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="grid min-w-0 gap-3 break-words">
       {content.logins.map((login, index) => {

@@ -14,12 +14,17 @@ struct VaultItemDetailView: View {
     @State private var decrypted: VaultDecryptedItem?
     @State private var loadError: String?
     @State private var isPasswordVisible = false
+    @State private var isEnvVisible = false
     @State private var confirmsDelete = false
     @State private var isDeleting = false
     @State private var revealedAdditionalLoginIndices: Set<Int> = []
 
     private var summary: VaultItemSummary? {
         model.items.first(where: { $0.objectIdBase64URL == objectId }) ?? decrypted?.summary
+    }
+
+    private var isEnvSecrets: Bool {
+        summary?.kind == .note && summary?.mime == "text/x-dotenv"
     }
 
     var body: some View {
@@ -36,7 +41,7 @@ struct VaultItemDetailView: View {
                 ProgressView("Decrypting…")
             }
         }
-        .navigationTitle(summary?.kind == .note ? "Secure Note" : "Login")
+        .navigationTitle(isEnvSecrets ? "Env / Secrets" : summary?.kind == .note ? "Secure Note" : "Login")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let decrypted, model.canWrite {
@@ -75,11 +80,13 @@ struct VaultItemDetailView: View {
         .onDisappear {
             decrypted = nil
             isPasswordVisible = false
+            isEnvVisible = false
             revealedAdditionalLoginIndices.removeAll()
         }
         .onChange(of: model.isUnlocked) { _, unlocked in
             if !unlocked {
                 decrypted = nil
+                isEnvVisible = false
                 dismiss()
             }
         }
@@ -93,7 +100,7 @@ struct VaultItemDetailView: View {
             if let credential = item.credential {
                 credentialSections(credential)
             } else if let noteText = item.noteText {
-                noteSections(noteText)
+                noteSections(noteText, isEnv: item.summary.mime == "text/x-dotenv")
             }
 
             Section {
@@ -297,11 +304,24 @@ struct VaultItemDetailView: View {
     }
 
     @ViewBuilder
-    private func noteSections(_ noteText: String) -> some View {
+    private func noteSections(_ noteText: String, isEnv: Bool) -> some View {
         Section {
             if noteText.isEmpty {
                 Text("No content")
                     .foregroundStyle(.secondary)
+            } else if isEnv && !isEnvVisible {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("••••••••••••")
+                        .font(.system(.body, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                    Text("Secrets are hidden by default.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } else if isEnv {
+                Text(noteText)
+                    .font(.system(.footnote, design: .monospaced))
+                    .textSelection(.enabled)
             } else {
                 Text(noteText)
                     .font(.body)
@@ -309,12 +329,22 @@ struct VaultItemDetailView: View {
             }
         } header: {
             HStack {
-                Text("Secure Note")
+                Text(isEnv ? "Env / Secrets" : "Secure Note")
                 Spacer()
+                if !noteText.isEmpty && isEnv {
+                    Button(
+                        isEnvVisible ? "Hide Secrets" : "Reveal Secrets",
+                        systemImage: isEnvVisible ? "eye.slash" : "eye"
+                    ) {
+                        isEnvVisible.toggle()
+                    }
+                    .labelStyle(.iconOnly)
+                    .frame(minWidth: 44, minHeight: 44)
+                }
                 if !noteText.isEmpty {
-                    Button("Copy Note", systemImage: "doc.on.doc") {
+                    Button(isEnv ? "Copy .env" : "Copy Note", systemImage: "doc.on.doc") {
                         VaultClipboardHelper.copy(noteText, kind: .secretField)
-                        showToast("Note copied · clears in 60s")
+                        showToast(isEnv ? ".env copied · clears in 60s" : "Note copied · clears in 60s")
                     }
                     .labelStyle(.iconOnly)
                     .frame(minWidth: 44, minHeight: 44)

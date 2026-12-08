@@ -1225,7 +1225,10 @@ export class VaultClient {
     };
     controller.signal.addEventListener("abort", onAbort, { once: true });
     const notes = items.filter(
-      (item) => item.metadata.kind === "note" && !item.revision.deleted,
+      (item) =>
+        item.metadata.kind === "note" &&
+        item.metadata.mime !== "text/x-dotenv" &&
+        !item.revision.deleted,
     );
     const needle = query.trim().toLocaleLowerCase();
     const matches = new Set<Item>();
@@ -1251,6 +1254,7 @@ export class VaultClient {
         try {
           check();
           if (
+            doc.metadata.mime !== "text/x-dotenv" &&
             new TextDecoder()
               .decode(doc.plaintext)
               .toLocaleLowerCase()

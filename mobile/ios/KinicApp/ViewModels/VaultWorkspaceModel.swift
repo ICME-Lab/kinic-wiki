@@ -1013,6 +1013,7 @@ final class VaultWorkspaceModel {
         let metadata = VaultMetadata(
             kind: .note,
             title: VaultMetadata.truncateText(trimmedTitle, limit: 512),
+            mime: existing?.mime,
             favorite: favorite ? true : nil,
             tags: cleanTags.isEmpty ? nil : Array(cleanTags.prefix(32))
         )
