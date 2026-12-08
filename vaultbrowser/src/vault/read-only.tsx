@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CredentialLogin } from "./credential";
 import { serializeEnvEntries, type EnvEntry } from "./env-secrets";
 import { VaultButton } from "./ui";
@@ -18,16 +18,28 @@ export function VaultReadOnly({ content }: { content: ReadOnlyContent }) {
   const [revealedLogin, setRevealedLogin] = useState<number>();
   const [revealedEnv, setRevealedEnv] = useState<number>();
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copyTimer = useRef<number | undefined>(undefined);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      window.clearTimeout(copyTimer.current);
+    };
+  }, []);
 
   const copySecret = async (id: string, value: string) => {
+    window.clearTimeout(copyTimer.current);
     try {
       await navigator.clipboard.writeText(value);
+      if (!mounted.current) return;
       setCopiedKey(id);
-      window.setTimeout(() => {
-        setCopiedKey((current) => (current === id ? null : current));
+      copyTimer.current = window.setTimeout(() => {
+        if (mounted.current) setCopiedKey((current) => (current === id ? null : current));
       }, 2500);
     } catch {
-      setCopiedKey(null);
+      if (mounted.current) setCopiedKey(null);
     }
   };
 
@@ -35,6 +47,9 @@ export function VaultReadOnly({ content }: { content: ReadOnlyContent }) {
   if (content.kind === "attachment") return null;
   if (content.kind === "env") {
     const allEnv = serializeEnvEntries(content.entries);
+    if (content.entries.length === 0) {
+      return <p className="text-sm text-muted">No environment variables stored.</p>;
+    }
     return (
       <div className="grid min-w-0 gap-3 break-words">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -83,6 +98,9 @@ export function VaultReadOnly({ content }: { content: ReadOnlyContent }) {
             </div>
           );
         })}
+        <p className="vault-field-hint">
+          The clipboard is not cleared automatically.
+        </p>
       </div>
     );
   }

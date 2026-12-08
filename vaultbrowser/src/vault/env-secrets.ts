@@ -1,6 +1,7 @@
 import type { Metadata } from "@kinic/vault-crypto/documents";
 
 export const ENV_MIME = "text/x-dotenv";
+export const MAX_ENV_BYTES = 256 * 1024;
 
 export type EnvEntry = {
   key: string;
@@ -18,6 +19,11 @@ export function isBlankEnvEntry(entry: EnvEntry): boolean {
 }
 
 const VALID_ENV_KEY_RE = /^[^\s=\r\n]+$/;
+const utf8 = new TextEncoder();
+
+export function envByteLength(entries: readonly EnvEntry[]): number {
+  return utf8.encode(serializeEnvEntries(entries)).length;
+}
 
 export function envEntriesProblem(entries: readonly EnvEntry[]): string | undefined {
   const filled = entries.filter((entry) => !isBlankEnvEntry(entry));
@@ -37,6 +43,9 @@ export function envEntriesProblem(entries: readonly EnvEntry[]): string | undefi
       return `Duplicate variable key: ${key}`;
     }
     seen.add(key);
+  }
+  if (envByteLength(filled) > MAX_ENV_BYTES) {
+    return "Secrets are limited to 256 KiB.";
   }
   return undefined;
 }
@@ -73,48 +82,105 @@ function unescapeDoubleQuoted(raw: string): string {
   return out;
 }
 
+function parseEnvValue(raw: string): string {
+  const trimmedStart = raw.trimStart();
+  if (!trimmedStart) return "";
+  const quote = trimmedStart[0];
+  if (quote === '"') {
+    let escaped = false;
+    for (let i = 1; i < trimmedStart.length; i += 1) {
+      const ch = trimmedStart[i]!;
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === "\\") {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        const rest = trimmedStart.slice(i + 1).trim();
+        if (rest === "" || rest.startsWith("#")) {
+          return unescapeDoubleQuoted(trimmedStart.slice(1, i));
+        }
+        break;
+      }
+    }
+  } else if (quote === "'") {
+    const closeIdx = trimmedStart.indexOf("'", 1);
+    if (closeIdx !== -1) {
+      const rest = trimmedStart.slice(closeIdx + 1).trim();
+      if (rest === "" || rest.startsWith("#")) {
+        return trimmedStart.slice(1, closeIdx);
+      }
+    }
+  }
+  const commentMatch = /\s+#/u.exec(trimmedStart);
+  const withoutComment = commentMatch
+    ? trimmedStart.slice(0, commentMatch.index)
+    : trimmedStart;
+  return withoutComment.trim();
+}
+
 export function parseEnvText(text: string): EnvEntry[] {
   const entries: EnvEntry[] = [];
   const lines = text.replace(/\r\n?/gu, "\n").split("\n");
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
-    const withoutExport = trimmed.startsWith("export ") ? trimmed.slice(7).trimStart() : trimmed;
+    const withoutExport = trimmed.replace(/^export\s+/u, "");
     const eqIndex = withoutExport.indexOf("=");
     if (eqIndex <= 0) continue;
     const key = withoutExport.slice(0, eqIndex).trim();
     if (!key || !VALID_ENV_KEY_RE.test(key)) continue;
-    const rawValue = withoutExport.slice(eqIndex + 1).trim();
-    let value = rawValue;
-    if (rawValue.length >= 2 && rawValue.startsWith('"') && rawValue.endsWith('"')) {
-      value = unescapeDoubleQuoted(rawValue.slice(1, -1));
-    } else if (rawValue.length >= 2 && rawValue.startsWith("'") && rawValue.endsWith("'")) {
-      value = rawValue.slice(1, -1);
-    }
+    const value = parseEnvValue(withoutExport.slice(eqIndex + 1));
     entries.push({ key, value });
   }
   return entries;
 }
 
-export function mergeEnvEntries(existing: readonly EnvEntry[], incoming: readonly EnvEntry[]): EnvEntry[] {
-  const result = existing.filter((entry) => !isBlankEnvEntry(entry)).map((entry) => ({
-    key: entry.key.trim(),
-    value: entry.value,
-  }));
+export type MergeEnvResult = {
+  entries: EnvEntry[];
+  added: number;
+  updated: number;
+};
+
+export function mergeEnvEntriesWithStats(
+  existing: readonly EnvEntry[],
+  incoming: readonly EnvEntry[],
+): MergeEnvResult {
+  const result = existing
+    .filter((entry) => !isBlankEnvEntry(entry))
+    .map((entry) => ({
+      key: entry.key.trim(),
+      value: entry.value,
+    }));
   const indexByKey = new Map<string, number>();
   result.forEach((entry, idx) => indexByKey.set(entry.key, idx));
+  const updatedKeys = new Set<string>();
+  const addedKeys = new Set<string>();
   for (const item of incoming) {
     const key = item.key.trim();
     if (!key) continue;
     const prevIdx = indexByKey.get(key);
     if (prevIdx !== undefined) {
       result[prevIdx] = { key, value: item.value };
+      if (!addedKeys.has(key)) updatedKeys.add(key);
     } else {
       indexByKey.set(key, result.length);
       result.push({ key, value: item.value });
+      addedKeys.add(key);
     }
   }
-  return result.length > 0 ? result : [{ ...emptyEnvEntry }];
+  return {
+    entries: result.length > 0 ? result : [{ ...emptyEnvEntry }],
+    added: addedKeys.size,
+    updated: updatedKeys.size,
+  };
+}
+
+export function mergeEnvEntries(existing: readonly EnvEntry[], incoming: readonly EnvEntry[]): EnvEntry[] {
+  return mergeEnvEntriesWithStats(existing, incoming).entries;
 }
 
 function formatEnvValue(value: string): string {

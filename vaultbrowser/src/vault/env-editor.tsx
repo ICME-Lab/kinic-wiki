@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Check, ClipboardPaste, Copy, Eye, EyeOff, Plus, Trash2, X } from "lucide-react";
+import { Check, ClipboardPaste, Copy, Eye, EyeOff, Plus, Trash2, Upload, X } from "lucide-react";
 import {
+  MAX_ENV_BYTES,
   emptyEnvEntry,
-  mergeEnvEntries,
+  isBlankEnvEntry,
+  mergeEnvEntriesWithStats,
   parseEnvText,
   serializeEnvEntries,
   type EnvEntry,
@@ -85,6 +87,15 @@ function CopyValueButton({
   );
 }
 
+function formatImportFeedback(added: number, updated: number): string {
+  const total = added + updated;
+  const parts: string[] = [];
+  if (updated > 0) parts.push(`${updated} updated`);
+  if (added > 0) parts.push(`${added} added`);
+  const detail = parts.length > 0 ? ` (${parts.join(", ")})` : "";
+  return `Imported ${total} variable${total === 1 ? "" : "s"}${detail}.`;
+}
+
 export function EnvSecretsEditor({
   entries,
   readOnly,
@@ -104,6 +115,8 @@ export function EnvSecretsEditor({
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
   const [pasteFeedback, setPasteFeedback] = useState<string | null>(null);
+  const [focusKeyId, setFocusKeyId] = useState<number | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useLayoutEffect(() => {
     const detach = sensitiveCleanup(() => {
@@ -111,6 +124,7 @@ export function EnvSecretsEditor({
       setPasteOpen(false);
       setPasteText("");
       setPasteFeedback(null);
+      setFocusKeyId(null);
     });
     return () => {
       detach();
@@ -126,20 +140,41 @@ export function EnvSecretsEditor({
     });
   };
 
-  const handleImportPaste = () => {
-    const parsed = parseEnvText(pasteText);
+  const applyImportedText = (rawText: string) => {
+    const parsed = parseEnvText(rawText);
     if (parsed.length === 0) {
       setPasteFeedback("No valid KEY=VALUE lines found.");
+      return false;
+    }
+    const merged = mergeEnvEntriesWithStats(entries, parsed);
+    onChange(merged.entries.map((entry) => ({ ...entry, id: nextId() })));
+    setPasteFeedback(formatImportFeedback(merged.added, merged.updated));
+    return true;
+  };
+
+  const handleImportPaste = () => {
+    if (applyImportedText(pasteText)) {
+      setPasteText("");
+      setPasteOpen(false);
+    }
+  };
+
+  const handleFileChange = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > MAX_ENV_BYTES) {
+      setPasteFeedback("Selected .env file exceeds the 256 KiB limit.");
       return;
     }
-    const merged = mergeEnvEntries(entries, parsed);
-    onChange(merged.map((entry) => ({ ...entry, id: nextId() })));
-    setPasteText("");
-    setPasteOpen(false);
-    setPasteFeedback(`Imported ${parsed.length} variable${parsed.length === 1 ? "" : "s"}.`);
+    try {
+      const text = await file.text();
+      applyImportedText(text);
+    } catch {
+      setPasteFeedback("Could not read the selected .env file.");
+    }
   };
 
   const serializedAll = serializeEnvEntries(entries);
+  const variableCount = entries.filter((entry) => !isBlankEnvEntry(entry)).length;
 
   return (
     <div className="grid min-w-0 gap-4">
@@ -151,7 +186,11 @@ export function EnvSecretsEditor({
                 size="sm"
                 tone="ghost"
                 disabled={disabled}
-                onClick={() => onChange([...entries, { ...emptyEnvEntry, id: nextId() }])}
+                onClick={() => {
+                  const id = nextId();
+                  setFocusKeyId(id);
+                  onChange([...entries, { ...emptyEnvEntry, id }]);
+                }}
               >
                 <Plus size={14} aria-hidden />
                 Add variable
@@ -169,8 +208,33 @@ export function EnvSecretsEditor({
                 <ClipboardPaste size={14} aria-hidden />
                 Paste .env
               </VaultButton>
+              <VaultButton
+                size="sm"
+                tone="ghost"
+                disabled={disabled}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Upload size={14} aria-hidden />
+                Load .env
+              </VaultButton>
+              <input
+                ref={fileInputRef}
+                type="file"
+                className="sr-only"
+                aria-label="Load .env file"
+                accept=".env,.env.*,text/plain,text/x-dotenv"
+                disabled={disabled}
+                onChange={(event) => {
+                  const selected = event.target.files?.[0];
+                  event.target.value = "";
+                  void handleFileChange(selected);
+                }}
+              />
             </>
           ) : null}
+          <span className="text-xs text-muted">
+            {variableCount} variable{variableCount === 1 ? "" : "s"}
+          </span>
         </div>
         <CopyValueButton
           value={serializedAll}
@@ -231,6 +295,12 @@ export function EnvSecretsEditor({
               <label className="min-w-0">
                 <span className="sr-only">Variable key {index + 1}</span>
                 <input
+                  ref={(node) => {
+                    if (node && focusKeyId === entry.id) {
+                      node.focus();
+                      setFocusKeyId(null);
+                    }
+                  }}
                   className="w-full rounded-lg border border-line bg-white px-2.5 py-2 font-mono text-xs text-ink"
                   type="text"
                   placeholder="KEY_NAME"
@@ -302,6 +372,10 @@ export function EnvSecretsEditor({
           );
         })}
       </div>
+
+      <p className="vault-field-hint">
+        The clipboard is not cleared automatically.
+      </p>
     </div>
   );
 }

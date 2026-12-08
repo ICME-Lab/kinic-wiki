@@ -85,7 +85,7 @@ function Documents({
   const [category, setCategory] = useState<CategoryFilter>("all");
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (disabled) return;
+      if (disabled || event.altKey) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setSearchOpen(true);
@@ -264,13 +264,23 @@ function Documents({
       doc.plaintext.fill(0);
     }
   };
-  const editorMetadata = (): Metadata => ({
-    ...current?.metadata,
-    kind: kind === "env" ? "note" : kind,
-    title,
-    ...(kind === "env" ? { mime: ENV_MIME } : {}),
-    ...(file ? { filename: file.name, mime: file.type } : {}),
-  });
+  const editorMetadata = (): Metadata => {
+    const base: Metadata = {
+      ...current?.metadata,
+      kind: kind === "env" ? "note" : kind,
+      title,
+    };
+    if (kind === "env") {
+      base.mime = ENV_MIME;
+    } else if (kind === "note" && base.mime === ENV_MIME) {
+      delete base.mime;
+    }
+    if (file) {
+      base.filename = file.name;
+      base.mime = file.type;
+    }
+    return base;
+  };
   const confirmed = (
     ticket: number,
     revision: Revision,
@@ -344,6 +354,7 @@ function Documents({
         const documentTitle = truncateMetadataText(title, 512);
         let metadata: Metadata = { kind: kind === "env" ? "note" : kind, title: documentTitle };
         const parsedTags = parseTagsInput(tagsText);
+        let savedEnvText: string | undefined;
         if (kind === "attachment") {
           if (!file || file.size > 10 * 1024 * 1024) throw Error("SizeLimit");
           plain = new Uint8Array(await file.arrayBuffer());
@@ -381,8 +392,8 @@ function Documents({
             ...(favorite ? { favorite: true } : {}),
             ...(parsedTags.length > 0 ? { tags: parsedTags } : {}),
           };
-          const serialized = serializeEnvEntries(envEntries);
-          plain = utf8.encode(serialized);
+          savedEnvText = serializeEnvEntries(envEntries);
+          plain = utf8.encode(savedEnvText);
         } else {
           metadata = {
             kind: "note",
@@ -402,7 +413,17 @@ function Documents({
         client.session.check(g);
         confirmed(g, revision, metadata);
         if (kind === "credential") setLogins(current => current.filter(login => !isBlankLogin(login)));
-        if (kind === "env") setEnvEntries(current => current.filter(entry => !isBlankEnvEntry(entry)));
+        if (kind === "env") {
+          if (savedEnvText !== undefined) {
+            setBody(savedEnvText);
+            setSavedBody(savedEnvText);
+          }
+          setEnvEntries((current) =>
+            current
+              .filter((entry) => !isBlankEnvEntry(entry))
+              .map((entry) => ({ ...entry, key: entry.key.trim() })),
+          );
+        }
       } finally {
         plain?.fill(0);
         if (!client.hasPendingSave) pendingMetadata.current = undefined;
@@ -439,7 +460,10 @@ function Documents({
   const displayedObject = displayedRevision && b64(bytes(displayedRevision.object));
   const readOnly =
     !canEdit || disabled || writesDisabled || pendingSave || !!displayedRevision?.deleted || historical;
-  const byteCount = utf8.encode(body).length;
+  const byteCount =
+    kind === "env"
+      ? utf8.encode(serializeEnvEntries(envEntries)).length
+      : utf8.encode(body).length;
   const saveProblem =
     kind === "credential"
       ? credentialProblem(logins)
@@ -559,7 +583,7 @@ function Documents({
               tone="ghost"
               size="icon"
               aria-label="Search and filter documents"
-              title="Search and filter documents"
+              title="Search and filter documents (⌘K / Ctrl+K)"
               aria-expanded={searchOpen}
               disabled={disabled}
               onClick={() => {
@@ -611,6 +635,17 @@ function Documents({
                   value={query}
                   disabled={disabled}
                   onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      if (query) {
+                        setQuery("");
+                      } else {
+                        setSearchOpen(false);
+                        setCategory("all");
+                      }
+                    }
+                  }}
                 />
               </div>
               <fieldset
@@ -750,7 +785,24 @@ function Documents({
                     value={kind}
                     disabled={readOnly}
                     onChange={(e) => {
-                      setKind(e.target.value as EditorKind);
+                      const nextKind = e.target.value as EditorKind;
+                      if (nextKind === "env" && kind === "note") {
+                        const hasEnvData = envEntries.some((entry) => !isBlankEnvEntry(entry));
+                        if (!hasEnvData && body.trim()) {
+                          const parsed = parseEnvText(body);
+                          if (parsed.length > 0) {
+                            setEnvEntries(
+                              parsed.map((entry) => ({ ...entry, id: nextEnvId.current++ })),
+                            );
+                          }
+                        }
+                      } else if (nextKind === "note" && kind === "env") {
+                        if (!body.trim()) {
+                          const serialized = serializeEnvEntries(envEntries);
+                          if (serialized) setBody(serialized);
+                        }
+                      }
+                      setKind(nextKind);
                       changed();
                     }}
                   >
@@ -911,6 +963,37 @@ function Documents({
                     }}
                   />
                   {dirty && saveProblem ? <output className="vault-field-hint">{saveProblem}</output> : null}
+                  <div className="flex flex-wrap items-end gap-3">
+                    <label className="vault-field min-w-0 flex-1">
+                      <span>Tags (comma separated)</span>
+                      <input
+                        className="w-full rounded-lg border border-line bg-white px-2.5 py-2 text-xs text-ink"
+                        type="text"
+                        placeholder="production, backend, openai"
+                        value={tagsText}
+                        disabled={readOnly}
+                        onChange={(e) => {
+                          setTagsText(e.target.value);
+                          changed();
+                        }}
+                      />
+                    </label>
+                    <VaultButton
+                      size="icon"
+                      tone="ghost"
+                      className={favorite ? "vault-icon-button vault-meta-star" : "vault-icon-button"}
+                      aria-label={favorite ? "Favorited" : "Favorite"}
+                      title={favorite ? "Favorited" : "Favorite"}
+                      aria-pressed={favorite}
+                      disabled={readOnly}
+                      onClick={() => {
+                        setFavorite((prev) => !prev);
+                        changed();
+                      }}
+                    >
+                      <Star size={14} fill={favorite ? "currentColor" : "none"} aria-hidden />
+                    </VaultButton>
+                  </div>
                 </div>
               ) : kind === "note" ? (
                 <>

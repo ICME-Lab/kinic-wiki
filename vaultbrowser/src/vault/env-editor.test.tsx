@@ -3,6 +3,7 @@ import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EnvSecretsEditor, type EditableEnvEntry } from "./env-editor";
+import { MAX_ENV_BYTES } from "./env-secrets";
 import { VaultReadOnly } from "./read-only";
 
 afterEach(() => {
@@ -65,7 +66,7 @@ describe("EnvSecretsEditor", () => {
     expect(screen.queryByLabelText(/Paste \.env lines/i)).toBeNull();
   });
 
-  it("imports and merges pasted .env lines and copies serialized .env", async () => {
+  it("imports and merges pasted .env lines with stats and copies serialized .env", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
@@ -81,12 +82,13 @@ describe("EnvSecretsEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Paste .env" }));
     fireEvent.change(screen.getByLabelText(/Paste \.env lines/i), {
       target: {
-        value: "# comment\nOPENAI_API_KEY=sk-new\nexport DATABASE_URL=\"postgres://u:p@h/db\"\n",
+        value: "# comment\nOPENAI_API_KEY=sk-new # updated\nexport DATABASE_URL=\"postgres://u:p@h/db\"\n",
       },
     });
     fireEvent.click(screen.getByRole("button", { name: "Import variables" }));
 
-    expect(screen.getByText("Imported 2 variables.")).toBeTruthy();
+    expect(screen.getByText("Imported 2 variables (1 updated, 1 added).")).toBeTruthy();
+    expect(screen.getByText("2 variables")).toBeTruthy();
     expect((screen.getByLabelText("Variable key 1") as HTMLInputElement).value).toBe("OPENAI_API_KEY");
     expect((screen.getByLabelText("Variable value 1") as HTMLInputElement).value).toBe("sk-new");
     expect((screen.getByLabelText("Variable key 2") as HTMLInputElement).value).toBe("DATABASE_URL");
@@ -97,6 +99,41 @@ describe("EnvSecretsEditor", () => {
       expect(writeText).toHaveBeenCalledWith(
         "OPENAI_API_KEY=sk-new\nDATABASE_URL=postgres://u:p@h/db",
       );
+    });
+  });
+
+  it("focuses the new key input on Add variable and imports from a local .env file", async () => {
+    render(
+      <EnvEditorHarness
+        initial={[{ id: 1, key: "EXISTING", value: "1" }]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Add variable" }));
+    const key2 = screen.getByLabelText("Variable key 2") as HTMLInputElement;
+    expect(document.activeElement).toBe(key2);
+
+    const fileInput = screen.getByLabelText("Load .env file") as HTMLInputElement;
+    const validFile = {
+      size: 32,
+      text: async () => "EXISTING=2\nNEW_VAR=hello",
+    } as unknown as File;
+    fireEvent.change(fileInput, { target: { files: [validFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByText("Imported 2 variables (1 updated, 1 added).")).toBeTruthy();
+    });
+    expect((screen.getByLabelText("Variable value 1") as HTMLInputElement).value).toBe("2");
+    expect((screen.getByLabelText("Variable key 2") as HTMLInputElement).value).toBe("NEW_VAR");
+
+    const oversizedFile = {
+      size: MAX_ENV_BYTES + 1,
+      text: async () => "TOO_BIG=1",
+    } as unknown as File;
+    fireEvent.change(fileInput, { target: { files: [oversizedFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByText("Selected .env file exceeds the 256 KiB limit.")).toBeTruthy();
     });
   });
 });
@@ -136,5 +173,10 @@ describe("VaultReadOnly env mode", () => {
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledWith("API_TOKEN=tok-123\nAPP_URL=https://example.com");
     });
+  });
+
+  it("renders an empty state when no variables are stored", () => {
+    render(<VaultReadOnly content={{ kind: "env", entries: [] }} />);
+    expect(screen.getByText("No environment variables stored.")).toBeTruthy();
   });
 });
