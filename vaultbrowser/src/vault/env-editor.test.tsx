@@ -3,7 +3,7 @@ import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EnvSecretsEditor, type EditableEnvEntry } from "./env-editor";
-import { MAX_ENV_BYTES } from "./env-secrets";
+import { MAX_ENV_BYTES, parseEnvText, serializeEnvEntries } from "./env-secrets";
 import { VaultReadOnly } from "./read-only";
 
 afterEach(() => {
@@ -14,9 +14,11 @@ afterEach(() => {
 function EnvEditorHarness({
   initial,
   onRegisterCleanup,
+  onEntriesChange,
 }: {
   initial: EditableEnvEntry[];
   onRegisterCleanup?: (wipe: () => void) => void;
+  onEntriesChange?: (next: EditableEnvEntry[]) => void;
 }) {
   const [entries, setEntries] = useState<EditableEnvEntry[]>(initial);
   let seq = 100;
@@ -29,7 +31,10 @@ function EnvEditorHarness({
         onRegisterCleanup?.(wipe);
         return () => {};
       }}
-      onChange={setEntries}
+      onChange={(next) => {
+        setEntries(next);
+        onEntriesChange?.(next);
+      }}
       nextId={() => ++seq}
     />
   );
@@ -135,6 +140,124 @@ describe("EnvSecretsEditor", () => {
     await waitFor(() => {
       expect(screen.getByText("Selected .env file exceeds the 256 KiB limit.")).toBeTruthy();
     });
+  });
+
+  it("ignores stale async file reads after unmount or lock and merges onto latest manual edits", async () => {
+    const onChange = vi.fn();
+    let resolveUnmount!: (value: string) => void;
+    const { unmount } = render(
+      <EnvEditorHarness
+        initial={[{ id: 1, key: "DOC_A", value: "1" }]}
+        onEntriesChange={onChange}
+      />,
+    );
+    const fileInput1 = screen.getByLabelText("Load .env file") as HTMLInputElement;
+    fireEvent.change(fileInput1, {
+      target: {
+        files: [{ size: 16, text: () => new Promise<string>((r) => { resolveUnmount = r; }) }],
+      },
+    });
+    unmount();
+    await act(async () => {
+      resolveUnmount("LEAKED=secret");
+    });
+    expect(onChange).not.toHaveBeenCalled();
+
+    let lockCleanup: (() => void) | undefined;
+    let resolveLock!: (value: string) => void;
+    render(
+      <EnvEditorHarness
+        initial={[{ id: 1, key: "DOC_B", value: "1" }]}
+        onRegisterCleanup={(wipe) => {
+          lockCleanup = wipe;
+        }}
+        onEntriesChange={onChange}
+      />,
+    );
+    const fileInput2 = screen.getByLabelText("Load .env file") as HTMLInputElement;
+    fireEvent.change(fileInput2, {
+      target: {
+        files: [{ size: 16, text: () => new Promise<string>((r) => { resolveLock = r; }) }],
+      },
+    });
+    act(() => {
+      lockCleanup?.();
+    });
+    await act(async () => {
+      resolveLock("AFTER_LOCK=secret");
+    });
+    expect(onChange).not.toHaveBeenCalled();
+
+    let resolveMerge!: (value: string) => void;
+    fireEvent.change(fileInput2, {
+      target: {
+        files: [{ size: 16, text: () => new Promise<string>((r) => { resolveMerge = r; }) }],
+      },
+    });
+    fireEvent.change(screen.getByLabelText("Variable value 1"), {
+      target: { value: "edited-while-loading" },
+    });
+    await act(async () => {
+      resolveMerge("FROM_FILE=ok");
+    });
+    expect((screen.getByLabelText("Variable value 1") as HTMLInputElement).value).toBe(
+      "edited-while-loading",
+    );
+    expect((screen.getByLabelText("Variable key 2") as HTMLInputElement).value).toBe("FROM_FILE");
+  });
+
+  it("preserves multiline values during import, reveal, edit, and round-trip serialization", () => {
+    let latest: EditableEnvEntry[] = [];
+    render(
+      <EnvEditorHarness
+        initial={[{ id: 1, key: "", value: "" }]}
+        onEntriesChange={(next) => {
+          latest = next;
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Paste .env" }));
+    fireEvent.change(screen.getByLabelText(/Paste \.env lines/i), {
+      target: { value: 'SSH_KEY="line1\nline2"' },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Import variables" }));
+
+    const maskedInput = screen.getByLabelText("Variable value 1") as HTMLInputElement;
+    expect(maskedInput.tagName).toBe("INPUT");
+    expect(maskedInput.readOnly).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show SSH_KEY" }));
+    const textarea = screen.getByLabelText("Variable value 1") as HTMLTextAreaElement;
+    expect(textarea.tagName).toBe("TEXTAREA");
+    expect(textarea.value).toBe("line1\nline2");
+
+    fireEvent.change(textarea, { target: { value: "line1\nline2\nline3" } });
+    const serialized = serializeEnvEntries(latest);
+    expect(parseEnvText(serialized)).toEqual([{ key: "SSH_KEY", value: "line1\nline2\nline3" }]);
+  });
+
+  it("rejects unterminated quotes and oversized merged imports without modifying existing entries", () => {
+    render(
+      <EnvEditorHarness
+        initial={[{ id: 1, key: "KEEP", value: "x".repeat(MAX_ENV_BYTES - 100) }]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Paste .env" }));
+    fireEvent.change(screen.getByLabelText(/Paste \.env lines/i), {
+      target: { value: 'BROKEN="no closing quote' },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Import variables" }));
+    expect(screen.getByText(/Unterminated double-quoted/i)).toBeTruthy();
+    expect((screen.getByLabelText("Variable key 1") as HTMLInputElement).value).toBe("KEEP");
+
+    fireEvent.change(screen.getByLabelText(/Paste \.env lines/i), {
+      target: { value: `EXTRA=${"y".repeat(200)}` },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Import variables" }));
+    expect(screen.getByText(/exceed the 256 KiB limit/i)).toBeTruthy();
+    expect(screen.queryByLabelText("Variable key 2")).toBeNull();
   });
 });
 

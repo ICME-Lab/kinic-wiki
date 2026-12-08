@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { exportVaultToJson, parseImportFile } from "@kinic/vault-crypto/portability";
 import {
   ENV_MIME,
   MAX_ENV_BYTES,
@@ -7,6 +8,7 @@ import {
   mergeEnvEntries,
   mergeEnvEntriesWithStats,
   parseEnvText,
+  parseEnvTextStrict,
   serializeEnvEntries,
 } from "./env-secrets";
 
@@ -42,6 +44,31 @@ describe("env-secrets", () => {
       { key: "COLOR", value: "#ff0000" },
       { key: "EMPTY_VAL", value: "" },
     ]);
+  });
+
+  it("parses real multiline quoted values and rejects unterminated quotes", () => {
+    const pem = "-----BEGIN KEY-----\nLINE1\nLINE2\n-----END KEY-----";
+    const raw = [
+      `PEM_DOUBLE="${pem}" # inline`,
+      `PEM_SINGLE='${pem}'`,
+      "AFTER=ok",
+    ].join("\n");
+
+    const parsed = parseEnvTextStrict(raw);
+    expect(parsed.error).toBeUndefined();
+    expect(parsed.entries).toEqual([
+      { key: "PEM_DOUBLE", value: pem },
+      { key: "PEM_SINGLE", value: pem },
+      { key: "AFTER", value: "ok" },
+    ]);
+
+    const unterminatedDouble = parseEnvTextStrict('BROKEN="line1\nline2');
+    expect(unterminatedDouble.error).toMatch(/Unterminated double-quoted/i);
+    expect(unterminatedDouble.entries).toEqual([]);
+
+    const unterminatedSingle = parseEnvTextStrict("BROKEN='line1\nline2");
+    expect(unterminatedSingle.error).toMatch(/Unterminated single-quoted/i);
+    expect(unterminatedSingle.entries).toEqual([]);
   });
 
   it("round-trips serialized entries with special characters and multiline values", () => {
@@ -90,10 +117,11 @@ describe("env-secrets", () => {
     });
   });
 
-  it("validates missing keys, invalid characters, duplicate keys, and size limit", () => {
+  it("validates missing keys, invalid characters, leading '#', duplicate keys, and size limit", () => {
     expect(envEntriesProblem([{ key: "", value: "" }])).toMatch(/at least one/i);
     expect(envEntriesProblem([{ key: "", value: "secret" }])).toMatch(/needs a key/i);
     expect(envEntriesProblem([{ key: "BAD KEY", value: "1" }])).toMatch(/Invalid variable key/);
+    expect(envEntriesProblem([{ key: "#TOKEN", value: "secret" }])).toMatch(/Invalid variable key/);
     expect(
       envEntriesProblem([
         { key: "DUP", value: "1" },
@@ -104,5 +132,33 @@ describe("env-secrets", () => {
       envEntriesProblem([{ key: "HUGE", value: "x".repeat(MAX_ENV_BYTES + 1) }]),
     ).toMatch(/256 KiB/);
     expect(envEntriesProblem([{ key: "OK_KEY", value: "secret" }])).toBeUndefined();
+  });
+
+  it("preserves text/x-dotenv mime through Kinic Vault JSON export/import", () => {
+    const json = exportVaultToJson(
+      [
+        {
+          kind: "note",
+          title: ".env.production",
+          body: "API_KEY=sk-secret",
+          mime: ENV_MIME,
+          favorite: true,
+          tags: ["prod"],
+        },
+        {
+          kind: "note",
+          title: "Plain note",
+          body: "hello",
+        },
+      ],
+      0,
+    );
+
+    const restored = parseImportFile(json, "vault.json");
+    expect(restored.items).toHaveLength(2);
+    expect(isEnvMetadata(restored.items[0]?.metadata)).toBe(true);
+    expect(restored.items[0]?.metadata.favorite).toBe(true);
+    expect(restored.items[0]?.metadata.tags).toEqual(["prod"]);
+    expect(isEnvMetadata(restored.items[1]?.metadata)).toBe(false);
   });
 });

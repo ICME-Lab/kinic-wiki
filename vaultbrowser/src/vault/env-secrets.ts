@@ -18,11 +18,16 @@ export function isBlankEnvEntry(entry: EnvEntry): boolean {
   return !entry.key.trim() && !entry.value;
 }
 
-const VALID_ENV_KEY_RE = /^[^\s=\r\n]+$/;
+// Reject whitespace, '=', line breaks, and leading '#' (which parses back as a comment).
+const VALID_ENV_KEY_RE = /^(?!#)[^\s=\r\n]+$/;
 const utf8 = new TextEncoder();
 
+export function utf8ByteLength(text: string): number {
+  return utf8.encode(text).length;
+}
+
 export function envByteLength(entries: readonly EnvEntry[]): number {
-  return utf8.encode(serializeEnvEntries(entries)).length;
+  return utf8ByteLength(serializeEnvEntries(entries));
 }
 
 export function envEntriesProblem(entries: readonly EnvEntry[]): string | undefined {
@@ -50,93 +55,171 @@ export function envEntriesProblem(entries: readonly EnvEntry[]): string | undefi
   return undefined;
 }
 
-function unescapeDoubleQuoted(raw: string): string {
-  let out = "";
-  for (let i = 0; i < raw.length; i += 1) {
-    const ch = raw[i]!;
-    if (ch === "\\" && i + 1 < raw.length) {
-      const next = raw[i + 1]!;
-      if (next === "n") {
-        out += "\n";
-        i += 1;
-        continue;
-      }
-      if (next === "r") {
-        out += "\r";
-        i += 1;
-        continue;
-      }
-      if (next === "t") {
-        out += "\t";
-        i += 1;
-        continue;
-      }
-      if (next === '"' || next === "\\") {
-        out += next;
-        i += 1;
-        continue;
-      }
-    }
-    out += ch;
+export type ParseEnvResult = {
+  entries: EnvEntry[];
+  error?: string;
+};
+
+function skipHorizontalSpaces(source: string, index: number): number {
+  let i = index;
+  while (i < source.length && (source[i] === " " || source[i] === "\t")) {
+    i += 1;
   }
-  return out;
+  return i;
 }
 
-function parseEnvValue(raw: string): string {
-  const trimmedStart = raw.trimStart();
-  if (!trimmedStart) return "";
-  const quote = trimmedStart[0];
-  if (quote === '"') {
-    let escaped = false;
-    for (let i = 1; i < trimmedStart.length; i += 1) {
-      const ch = trimmedStart[i]!;
-      if (escaped) {
-        escaped = false;
-        continue;
+function skipToNextLine(source: string, index: number): number {
+  const nl = source.indexOf("\n", index);
+  return nl === -1 ? source.length : nl + 1;
+}
+
+export function parseEnvTextStrict(text: string): ParseEnvResult {
+  const source = text.replace(/\r\n?/gu, "\n");
+  const entries: EnvEntry[] = [];
+  let i = 0;
+
+  while (i < source.length) {
+    i = skipHorizontalSpaces(source, i);
+    if (i >= source.length) break;
+    if (source[i] === "\n") {
+      i += 1;
+      continue;
+    }
+    if (source[i] === "#") {
+      i = skipToNextLine(source, i);
+      continue;
+    }
+
+    // Optional `export` prefix followed by horizontal whitespace.
+    if (source.startsWith("export", i)) {
+      const afterExport = i + 6;
+      if (
+        afterExport < source.length &&
+        (source[afterExport] === " " || source[afterExport] === "\t")
+      ) {
+        i = skipHorizontalSpaces(source, afterExport);
       }
-      if (ch === "\\") {
-        escaped = true;
-        continue;
-      }
-      if (ch === '"') {
-        const rest = trimmedStart.slice(i + 1).trim();
-        if (rest === "" || rest.startsWith("#")) {
-          return unescapeDoubleQuoted(trimmedStart.slice(1, i));
+    }
+
+    const lineEnd = source.indexOf("\n", i);
+    const segmentEnd = lineEnd === -1 ? source.length : lineEnd;
+    const eqIndex = source.indexOf("=", i);
+    if (eqIndex === -1 || eqIndex >= segmentEnd) {
+      i = segmentEnd + 1;
+      continue;
+    }
+
+    const key = source.slice(i, eqIndex).trim();
+    if (!key || !VALID_ENV_KEY_RE.test(key)) {
+      i = segmentEnd + 1;
+      continue;
+    }
+
+    i = skipHorizontalSpaces(source, eqIndex + 1);
+    if (i >= source.length || source[i] === "\n") {
+      entries.push({ key, value: "" });
+      if (i < source.length) i += 1;
+      continue;
+    }
+
+    const quote = source[i];
+    if (quote === '"') {
+      i += 1;
+      let value = "";
+      let closed = false;
+      while (i < source.length) {
+        const ch = source[i]!;
+        if (ch === "\\" && i + 1 < source.length) {
+          const next = source[i + 1]!;
+          if (next === "n") {
+            value += "\n";
+            i += 2;
+            continue;
+          }
+          if (next === "r") {
+            value += "\r";
+            i += 2;
+            continue;
+          }
+          if (next === "t") {
+            value += "\t";
+            i += 2;
+            continue;
+          }
+          if (next === '"' || next === "\\") {
+            value += next;
+            i += 2;
+            continue;
+          }
         }
-        break;
+        if (ch === '"') {
+          i += 1;
+          closed = true;
+          break;
+        }
+        value += ch;
+        i += 1;
       }
-    }
-  } else if (quote === "'") {
-    const closeIdx = trimmedStart.indexOf("'", 1);
-    if (closeIdx !== -1) {
-      const rest = trimmedStart.slice(closeIdx + 1).trim();
-      if (rest === "" || rest.startsWith("#")) {
-        return trimmedStart.slice(1, closeIdx);
+      if (!closed) {
+        return {
+          entries: [],
+          error: `Unterminated double-quoted value for ${key}.`,
+        };
       }
+      const trailingStart = skipHorizontalSpaces(source, i);
+      const nextNl = source.indexOf("\n", trailingStart);
+      const trailingEnd = nextNl === -1 ? source.length : nextNl;
+      const trailing = source.slice(trailingStart, trailingEnd).trim();
+      if (trailing !== "" && !trailing.startsWith("#")) {
+        return {
+          entries: [],
+          error: `Unexpected characters after closing quote for ${key}.`,
+        };
+      }
+      entries.push({ key, value });
+      i = nextNl === -1 ? source.length : nextNl + 1;
+      continue;
     }
+
+    if (quote === "'") {
+      i += 1;
+      const closeIdx = source.indexOf("'", i);
+      if (closeIdx === -1) {
+        return {
+          entries: [],
+          error: `Unterminated single-quoted value for ${key}.`,
+        };
+      }
+      const value = source.slice(i, closeIdx);
+      const trailingStart = skipHorizontalSpaces(source, closeIdx + 1);
+      const nextNl = source.indexOf("\n", trailingStart);
+      const trailingEnd = nextNl === -1 ? source.length : nextNl;
+      const trailing = source.slice(trailingStart, trailingEnd).trim();
+      if (trailing !== "" && !trailing.startsWith("#")) {
+        return {
+          entries: [],
+          error: `Unexpected characters after closing quote for ${key}.`,
+        };
+      }
+      entries.push({ key, value });
+      i = nextNl === -1 ? source.length : nextNl + 1;
+      continue;
+    }
+
+    const rawUnquoted = source.slice(i, segmentEnd);
+    const commentMatch = /\s+#/u.exec(rawUnquoted);
+    const withoutComment = commentMatch
+      ? rawUnquoted.slice(0, commentMatch.index)
+      : rawUnquoted;
+    entries.push({ key, value: withoutComment.trim() });
+    i = segmentEnd + 1;
   }
-  const commentMatch = /\s+#/u.exec(trimmedStart);
-  const withoutComment = commentMatch
-    ? trimmedStart.slice(0, commentMatch.index)
-    : trimmedStart;
-  return withoutComment.trim();
+
+  return { entries };
 }
 
 export function parseEnvText(text: string): EnvEntry[] {
-  const entries: EnvEntry[] = [];
-  const lines = text.replace(/\r\n?/gu, "\n").split("\n");
-  for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const withoutExport = trimmed.replace(/^export\s+/u, "");
-    const eqIndex = withoutExport.indexOf("=");
-    if (eqIndex <= 0) continue;
-    const key = withoutExport.slice(0, eqIndex).trim();
-    if (!key || !VALID_ENV_KEY_RE.test(key)) continue;
-    const value = parseEnvValue(withoutExport.slice(eqIndex + 1));
-    entries.push({ key, value });
-  }
-  return entries;
+  return parseEnvTextStrict(text).entries;
 }
 
 export type MergeEnvResult = {

@@ -3,10 +3,12 @@ import { Check, ClipboardPaste, Copy, Eye, EyeOff, Plus, Trash2, Upload, X } fro
 import {
   MAX_ENV_BYTES,
   emptyEnvEntry,
+  envByteLength,
   isBlankEnvEntry,
   mergeEnvEntriesWithStats,
-  parseEnvText,
+  parseEnvTextStrict,
   serializeEnvEntries,
+  utf8ByteLength,
   type EnvEntry,
 } from "./env-secrets";
 import { VaultButton, VaultField } from "./ui";
@@ -119,9 +121,22 @@ export function EnvSecretsEditor({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pasteInputRef = useRef<HTMLTextAreaElement>(null);
   const pasteToggleRef = useRef<HTMLButtonElement>(null);
+  const aliveRef = useRef(true);
+  const epochRef = useRef(0);
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
+
+  useLayoutEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+      epochRef.current += 1;
+    };
+  }, []);
 
   useLayoutEffect(() => {
     const detach = sensitiveCleanup(() => {
+      epochRef.current += 1;
       setRevealedIds(new Set());
       setPasteOpen(false);
       setPasteText("");
@@ -154,12 +169,24 @@ export function EnvSecretsEditor({
   };
 
   const applyImportedText = (rawText: string) => {
-    const parsed = parseEnvText(rawText);
+    if (utf8ByteLength(rawText) > MAX_ENV_BYTES) {
+      setPasteFeedback("Imported .env text exceeds the 256 KiB limit.");
+      return false;
+    }
+    const { entries: parsed, error } = parseEnvTextStrict(rawText);
+    if (error) {
+      setPasteFeedback(error);
+      return false;
+    }
     if (parsed.length === 0) {
       setPasteFeedback("No valid KEY=VALUE lines found.");
       return false;
     }
-    const merged = mergeEnvEntriesWithStats(entries, parsed);
+    const merged = mergeEnvEntriesWithStats(entriesRef.current, parsed);
+    if (envByteLength(merged.entries) > MAX_ENV_BYTES) {
+      setPasteFeedback("Imported variables would exceed the 256 KiB limit.");
+      return false;
+    }
     onChange(merged.entries.map((entry) => ({ ...entry, id: nextId() })));
     setPasteFeedback(formatImportFeedback(merged.added, merged.updated));
     return true;
@@ -179,10 +206,13 @@ export function EnvSecretsEditor({
       setPasteFeedback("Selected .env file exceeds the 256 KiB limit.");
       return;
     }
+    const ticket = epochRef.current;
     try {
       const text = await file.text();
+      if (!aliveRef.current || epochRef.current !== ticket) return;
       applyImportedText(text);
     } catch {
+      if (!aliveRef.current || epochRef.current !== ticket) return;
       setPasteFeedback("Could not read the selected .env file.");
     }
   };
@@ -320,6 +350,7 @@ export function EnvSecretsEditor({
       <ul className="vault-env-rows" aria-label="Environment variables">
         {entries.map((entry, index) => {
           const revealed = revealedIds.has(entry.id);
+          const multiline = /[\r\n]/u.test(entry.value);
           const name = entryName(entry, index);
           return (
             <li key={entry.id} className="vault-env-row">
@@ -342,19 +373,41 @@ export function EnvSecretsEditor({
                 value={entry.key}
                 onChange={(event) => updateEntry(entry.id, { key: event.target.value })}
               />
-              <VaultField
-                fieldClassName="vault-env-value"
-                className={revealed ? "vault-input min-w-0 vault-env-mono" : "vault-input min-w-0 vault-env-mono vault-env-masked"}
-                label={`Variable value ${index + 1}`}
-                labelHidden
-                type={revealed ? "text" : "password"}
-                placeholder="secret value"
-                spellCheck={false}
-                autoCapitalize="off"
-                disabled={readOnly}
-                value={entry.value}
-                onChange={(event) => updateEntry(entry.id, { value: event.target.value })}
-              />
+              {multiline && revealed ? (
+                <label className="vault-field vault-env-value">
+                  <span className="sr-only">Variable value {index + 1}</span>
+                  <textarea
+                    className="vault-textarea vault-textarea--compact vault-env-mono"
+                    rows={Math.min(6, Math.max(2, entry.value.split("\n").length))}
+                    placeholder="secret value"
+                    autoComplete="off"
+                    spellCheck={false}
+                    disabled={readOnly}
+                    value={entry.value}
+                    onChange={(event) => updateEntry(entry.id, { value: event.target.value })}
+                  />
+                </label>
+              ) : (
+                <VaultField
+                  fieldClassName="vault-env-value"
+                  className={revealed ? "vault-input min-w-0 vault-env-mono" : "vault-input min-w-0 vault-env-mono vault-env-masked"}
+                  label={`Variable value ${index + 1}`}
+                  labelHidden
+                  type={revealed ? "text" : "password"}
+                  placeholder="secret value"
+                  title={multiline ? "Multiline secret — reveal to edit" : undefined}
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  disabled={readOnly}
+                  readOnly={multiline}
+                  value={multiline ? "••••••••••••" : entry.value}
+                  onChange={
+                    multiline
+                      ? undefined
+                      : (event) => updateEntry(entry.id, { value: event.target.value })
+                  }
+                />
+              )}
               <div className="vault-env-row-actions">
                 <VaultButton
                   size="icon"

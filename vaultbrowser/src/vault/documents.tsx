@@ -42,6 +42,7 @@ import {
   isBlankEnvEntry,
   isEnvMetadata,
   parseEnvText,
+  parseEnvTextStrict,
   serializeEnvEntries,
 } from "./env-secrets";
 import { VaultPortabilityPanel } from "./portability";
@@ -85,12 +86,23 @@ function Documents({
   const [category, setCategory] = useState<CategoryFilter>("all");
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (disabled || event.altKey) return;
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setSearchOpen(true);
-        window.requestAnimationFrame(() => searchInput.current?.focus());
+      if (disabled || event.defaultPrevented || event.altKey || event.shiftKey) return;
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k") return;
+      if (document.querySelector("dialog[open]")) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        target !== searchInput.current &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
       }
+      event.preventDefault();
+      setSearchOpen(true);
+      window.requestAnimationFrame(() => searchInput.current?.focus());
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -787,20 +799,17 @@ function Documents({
                     onChange={(e) => {
                       const nextKind = e.target.value as EditorKind;
                       if (nextKind === "env" && kind === "note") {
-                        const hasEnvData = envEntries.some((entry) => !isBlankEnvEntry(entry));
-                        if (!hasEnvData && body.trim()) {
-                          const parsed = parseEnvText(body);
-                          if (parsed.length > 0) {
+                        if (body.trim()) {
+                          const parsed = parseEnvTextStrict(body);
+                          if (!parsed.error && parsed.entries.length > 0) {
                             setEnvEntries(
-                              parsed.map((entry) => ({ ...entry, id: nextEnvId.current++ })),
+                              parsed.entries.map((entry) => ({ ...entry, id: nextEnvId.current++ })),
                             );
                           }
                         }
                       } else if (nextKind === "note" && kind === "env") {
-                        if (!body.trim()) {
-                          const serialized = serializeEnvEntries(envEntries);
-                          if (serialized) setBody(serialized);
-                        }
+                        const serialized = serializeEnvEntries(envEntries);
+                        if (serialized) setBody(serialized);
                       }
                       setKind(nextKind);
                       changed();

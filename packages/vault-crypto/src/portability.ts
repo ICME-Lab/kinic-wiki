@@ -55,6 +55,7 @@ export type ExportedVaultItem =
       kind: "note";
       title: string;
       body: string;
+      mime?: string;
       favorite?: boolean;
       tags?: string[];
     };
@@ -161,13 +162,15 @@ function makeImportedCredential(
 function makeImportedNote(
   title: string,
   body: string,
-  options: { favorite?: boolean; tags?: string[] } = {},
+  options: { mime?: string; favorite?: boolean; tags?: string[] } = {},
 ): ImportedNoteItem {
   const cleanTitle = truncateMetadataText(title.trim() || "Untitled note", 512);
   const tags = normalizeTags(options.tags ?? []);
+  const mime = options.mime === "text/x-dotenv" ? "text/x-dotenv" : undefined;
   const metadata: Metadata = {
     kind: "note",
     title: cleanTitle,
+    ...(mime ? { mime } : {}),
     ...(options.favorite ? { favorite: true } : {}),
     ...(tags.length > 0 ? { tags } : {}),
   };
@@ -214,6 +217,7 @@ function parseJsonImport(parsed: unknown): ImportResult {
             typeof entry.title === "string" ? entry.title : "",
             typeof entry.body === "string" ? entry.body : "",
             {
+              mime: typeof entry.mime === "string" ? entry.mime : undefined,
               favorite: entry.favorite === true,
               tags: Array.isArray(entry.tags)
                 ? entry.tags.filter((t): t is string => typeof t === "string")
