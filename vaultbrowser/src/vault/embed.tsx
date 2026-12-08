@@ -149,7 +149,7 @@ export function VaultEmbedDocument({
         if (item.metadata.kind === "credential") {
           content = parseCredential(text);
         } else if (isEnvMetadata(item.metadata)) {
-          const parsed = parseEnvTextStrict(text);
+          const parsed = parseEnvTextStrict(text, { rejectInvalidLines: true });
           content = parsed.error
             ? { kind: "env", entries: [], error: parsed.error }
             : { kind: "env", entries: parsed.entries };

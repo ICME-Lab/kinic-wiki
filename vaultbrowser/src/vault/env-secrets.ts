@@ -45,6 +45,9 @@ export function envEntriesProblem(entries: readonly EnvEntry[]): string | undefi
   }
   const seen = new Set<string>();
   for (const entry of filled) {
+    if (DISALLOWED_VALUE_CTRL_RE.test(entry.key)) {
+      return "Variable keys cannot contain NUL or control characters.";
+    }
     const key = entry.key.trim();
     if (!key) {
       return "Each variable needs a key.";
@@ -97,7 +100,10 @@ function findInlineCommentStart(raw: string): number {
   return -1;
 }
 
-export function parseEnvTextStrict(text: string): ParseEnvResult {
+export function parseEnvTextStrict(
+  text: string,
+  options: { rejectInvalidLines?: boolean } = {},
+): ParseEnvResult {
   const source = text.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n");
   if (DISALLOWED_VALUE_CTRL_RE.test(source)) {
     return {
@@ -141,12 +147,24 @@ export function parseEnvTextStrict(text: string): ParseEnvResult {
       }
     }
     if (eqIndex === -1) {
+      if (options.rejectInvalidLines) {
+        return {
+          entries: [],
+          error: "Stored .env contains a line without '='.",
+        };
+      }
       i = segmentEnd + 1;
       continue;
     }
 
     const key = source.slice(i, eqIndex).trim();
     if (!key || !VALID_ENV_KEY_RE.test(key)) {
+      if (options.rejectInvalidLines) {
+        return {
+          entries: [],
+          error: "Stored .env contains an invalid variable key.",
+        };
+      }
       i = segmentEnd + 1;
       continue;
     }

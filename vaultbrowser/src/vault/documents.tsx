@@ -262,7 +262,7 @@ function Documents({
         setFavorite(record.favorite || doc.metadata.favorite === true);
         setTagsText((record.tags.length ? record.tags : doc.metadata.tags ?? []).join(", "));
       } else if (isEnv) {
-        const parsed = parseEnvTextStrict(text);
+        const parsed = parseEnvTextStrict(text, { rejectInvalidLines: true });
         if (parsed.error) {
           setEnvParseError(parsed.error);
           setEnvEntries([{ ...emptyEnvEntry, id: nextEnvId.current++ }]);
