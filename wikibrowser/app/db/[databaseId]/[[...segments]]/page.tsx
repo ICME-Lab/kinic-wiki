@@ -3,7 +3,7 @@
 // Why: Crawlers and OGP consumers cannot see VFS content fetched only by the client WikiBrowser shell.
 
 import { canonicalDatabaseId, hrefForPath } from "@/lib/paths";
-import { PUBLIC_HUB_MCP_URL } from "@/lib/public-hub";
+import { buildWikiDatabaseJsonLd, PUBLIC_HUB_MCP_URL, serializeJsonLd } from "@/lib/public-hub";
 import { databaseRouteBase } from "@/lib/share-links";
 import type { ChildNode } from "@/lib/types";
 import { fetchPublicSeoPayload } from "@/lib/public-seo-http";
@@ -146,6 +146,22 @@ export function wikiDatabaseHead(data: WikiDatabasePageData) {
   const { title, description } = summary;
   const canonical = route.indexable ? hrefForPath(canisterId, databaseId, route.nodePath) : databaseRouteBase(databaseId);
   const image = `${databaseRouteBase(databaseId)}/opengraph-image`;
+  const scripts = route.indexable && data.hasContent
+    ? [
+        {
+          type: "application/ld+json",
+          children: serializeJsonLd(
+            buildWikiDatabaseJsonLd({
+              databaseId,
+              nodePath: route.nodePath,
+              title,
+              description,
+              canonicalPath: canonical
+            })
+          )
+        }
+      ]
+    : [];
   return {
     meta: [
       { title },
@@ -161,6 +177,7 @@ export function wikiDatabaseHead(data: WikiDatabasePageData) {
       { name: "twitter:description", content: description },
       { name: "twitter:image", content: `${databaseRouteBase(databaseId)}/twitter-image` }
     ],
-    links: [{ rel: "canonical", href: canonical }]
+    links: [{ rel: "canonical", href: canonical }],
+    scripts
   };
 }
