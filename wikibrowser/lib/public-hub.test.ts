@@ -162,13 +162,13 @@ describe("public-hub helpers", () => {
 
     expect(() =>
       parseAskHubToolResult(JSON.stringify({ jsonrpc: "2.0", id: 2, result: { isError: true, content: [{ text: "boom" }] } }), 2)
-    ).toThrow(/could not answer/);
+    ).toThrow(/Couldn't answer/);
     expect(() =>
       parseAskHubToolResult(JSON.stringify({ jsonrpc: "2.0", id: 3, result: { content: [{ text: "not-json" }] } }), 3)
-    ).toThrow(/unexpected response/);
+    ).toThrow(/Unexpected response/);
     expect(() =>
       parseAskHubToolResult(JSON.stringify({ jsonrpc: "2.0", id: 4, result: { content: [{ text: JSON.stringify({ results: [] }) }] } }), 4)
-    ).toThrow(/No matching verified notes/);
+    ).toThrow(/No matching rules/);
   });
 
   it("re-validates pending hub clips from sessionStorage and reconstructs safe hrefs", () => {

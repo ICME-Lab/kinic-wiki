@@ -1,9 +1,9 @@
 // Where: wikibrowser/components/public-hub-showcase.tsx
 // What: Flagship zero-auth Public Knowledge Hub showcase: cross-pack live scenario check (up to 3 DBs), grounded AI prompt copy, Save to My Memory handoff, categorized pack directory, and tabbed AI/MCP setup.
-// Why: Make Kinic Wiki's verified law, tax, and compliance packs immediately usable by everyday founders and professionals without login, while keeping 1-click developer MCP onboarding intact.
+// Why: Present the hub as a calm, AI-native command surface (search first, chips second, inline results) and make Kinic Wiki's verified law, tax, and compliance packs immediately usable by everyday founders and professionals without login, while keeping 1-click developer MCP onboarding intact.
 
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { BookmarkPlus, Check, Copy, ExternalLink, Scale, Sparkles } from "lucide-react";
+import { ArrowUpRight, BookmarkPlus, Check, Copy, ExternalLink, LoaderCircle, Plug, Scale, Search, Sparkles } from "lucide-react";
 import { AppLink as Link } from "@/components/app-link";
 import { useAppNavigate } from "@/lib/app-router";
 import {
@@ -92,7 +92,7 @@ export function PublicHubShowcase() {
         })
       });
       if (!response.ok) {
-        throw new Error("The Public Knowledge Hub is temporarily unavailable. Please try again in a moment.");
+        throw new Error("Hub temporarily unavailable. Please try again.");
       }
       const raw = await response.text();
       if (requestSeqRef.current !== seq) return;
@@ -137,35 +137,57 @@ export function PublicHubShowcase() {
     activeGroup === "All" ? FEATURED_HUB_PACKS : FEATURED_HUB_PACKS.filter((pack) => pack.group === activeGroup);
 
   return (
-    <section className="border-b border-line bg-paper px-4 py-14 sm:px-6 sm:py-16" id="knowledge-hub">
+    <section className="scroll-mt-16 bg-paper px-4 py-20 sm:px-6 sm:py-28" id="knowledge-hub">
       <div className="mx-auto max-w-[1180px]">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.16em] text-accentText">
-              <Scale aria-hidden size={14} />
-              <span>Law &amp; Tax Knowledge Hub · Free, No Login</span>
-            </p>
-            <h2 className="mt-2.5 text-2xl font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-3xl">
-              Check official rules across 19 verified packs.
-            </h2>
-          </div>
-          <span className="rounded-full border border-accentLine bg-white px-3 py-1 text-xs font-semibold text-accentText">
-            Up to 3 packs per query
-          </span>
-        </div>
+        <p className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-accentText">
+          <Scale aria-hidden size={13} />
+          <span>Law &amp; Tax Knowledge Hub · Free, No Login</span>
+        </p>
+        <h2 className="mt-3 max-w-[760px] text-3xl font-semibold leading-[1.1] tracking-[-0.035em] text-ink sm:text-[2.5rem]">
+          Check official rules across 19 verified packs.
+        </h2>
 
-        {/* Main interactive cross-pack check */}
-        <div className="mt-6 rounded-2xl border border-accentLine bg-white p-4 shadow-card sm:p-5">
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Command surface: search first, scenarios second, results inline */}
+        <div className="mt-10 rounded-3xl bg-white shadow-pop ring-1 ring-line">
+          <form className="p-2 sm:p-2.5" onSubmit={handleSubmit}>
+            <div className="flex items-center gap-2 rounded-2xl bg-paper pl-4 pr-1.5 ring-1 ring-transparent transition-shadow focus-within:bg-white focus-within:ring-2 focus-within:ring-accent/40">
+              <Search aria-hidden className="shrink-0 text-muted" size={18} />
+              <label className="sr-only" htmlFor="hub-demo-question">
+                Ask the verified Knowledge Hub
+              </label>
+              <input
+                className="min-h-14 min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-muted"
+                id="hub-demo-question"
+                onChange={(event) => {
+                  setActivePresetId(null);
+                  setQuestion(event.target.value);
+                }}
+                placeholder="Ask in English or Japanese (e.g. インボイス2割特例, EU CRA, Form 5472)..."
+                type="text"
+                value={question}
+              />
+              <button
+                className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 min-w-11 rounded-xl bg-action px-3.5 text-sm font-semibold text-onAction transition-colors hover:bg-actionHover disabled:opacity-50 sm:px-5 ${focusRing}`}
+                disabled={loading || !question.trim()}
+                type="submit"
+              >
+                {loading ? <LoaderCircle aria-hidden className="animate-spin" size={15} /> : <Sparkles aria-hidden size={15} />}
+                <span className="sr-only sm:not-sr-only">{loading ? "Checking..." : "Check rules"}</span>
+              </button>
+            </div>
+          </form>
+
+          <div className="flex flex-wrap gap-2 px-3 pb-4 pt-1.5 sm:px-4">
             {HUB_DEMO_PRESETS.map((preset) => {
               const selected = activePresetId === preset.id;
               return (
                 <button
                   key={preset.id}
-                  className={`flex flex-col items-start rounded-xl border p-3 text-left transition-colors ${
+                  aria-pressed={selected}
+                  className={`inline-flex min-h-9 max-w-full items-center gap-2 rounded-full px-3.5 text-left text-xs font-medium ring-1 transition-colors ${
                     selected
-                      ? "border-accentLine bg-accentSoft/40 text-ink"
-                      : "border-line bg-paper text-ink hover:border-accentLine hover:bg-white"
+                      ? "bg-accentSoft text-ink ring-accentLine"
+                      : "bg-white text-muted ring-line hover:bg-paper hover:text-ink"
                   } ${focusRing}`}
                   onClick={() => {
                     setActivePresetId(preset.id);
@@ -174,60 +196,31 @@ export function PublicHubShowcase() {
                   }}
                   type="button"
                 >
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-accentText">
+                  <span className="shrink-0 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-accentText">
                     {preset.badge}
                   </span>
-                  <span className="mt-1 text-xs font-semibold leading-5 text-ink">{preset.label}</span>
+                  <span className="min-w-0 truncate">{preset.label}</span>
                 </button>
               );
             })}
           </div>
 
-          <form className="mt-3.5 flex flex-col gap-2 sm:flex-row" onSubmit={handleSubmit}>
-            <label className="sr-only" htmlFor="hub-demo-question">
-              Ask the verified Knowledge Hub
-            </label>
-            <input
-              className={`min-h-11 flex-1 rounded-xl border border-line bg-paper px-3.5 text-sm text-ink placeholder:text-muted focus:border-accent focus:bg-white ${focusRing}`}
-              id="hub-demo-question"
-              onChange={(event) => {
-                setActivePresetId(null);
-                setQuestion(event.target.value);
-              }}
-              placeholder="Ask in English or Japanese (e.g. インボイス2割特例, EU CRA, Form 5472)..."
-              type="text"
-              value={question}
-            />
-            <button
-              className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-action bg-action px-5 text-sm font-bold text-onAction hover:border-actionHover hover:bg-actionHover disabled:opacity-60 ${focusRing}`}
-              disabled={loading || !question.trim()}
-              type="submit"
-            >
-              <Sparkles aria-hidden size={15} />
-              <span>{loading ? "Checking..." : "Check rules"}</span>
-            </button>
-          </form>
-
-          <p className="mt-2 text-xs text-muted">
-            Primary-source reference only — not legal or tax advice.
-          </p>
-
           <div aria-live="polite">
             {error ? (
-              <p className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-900" role="alert">
+              <p className="mx-3 mb-4 rounded-xl bg-dangerSoft px-4 py-3 text-xs text-dangerText sm:mx-4" role="alert">
                 {error}
               </p>
             ) : null}
 
             {demoResult ? (
-              <div className="mt-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-paper px-3.5 py-2.5">
-                  <div className="text-xs text-muted">
-                    <strong className="text-ink">{demoResult.groups.length} {demoResult.groups.length === 1 ? "pack" : "packs"}</strong> matched in{" "}
+              <div className="border-t border-line px-3 py-5 sm:px-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-xs text-muted">
+                    <strong className="font-semibold text-ink">{demoResult.groups.length} {demoResult.groups.length === 1 ? "pack" : "packs"}</strong> matched in{" "}
                     <span className="font-mono text-ink">{demoResult.elapsedMs}ms</span>
-                  </div>
+                  </p>
                   <button
-                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-action bg-action px-3 py-1.5 text-xs font-bold text-onAction hover:border-actionHover hover:bg-actionHover ${focusRing}`}
+                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-full bg-action px-3.5 text-xs font-semibold text-onAction transition-colors hover:bg-actionHover ${focusRing}`}
                     onClick={() => void copyText("grounded-prompt", buildGroundedPromptForAi(demoResult.question, demoResult.groups))}
                     type="button"
                   >
@@ -236,38 +229,38 @@ export function PublicHubShowcase() {
                   </button>
                 </div>
 
-                <div className="grid gap-3 lg:grid-cols-3">
+                <div className="mt-4 grid gap-3 lg:grid-cols-3">
                   {demoResult.groups.map((group) => (
-                    <div key={group.databaseId} className="flex flex-col rounded-xl border border-line bg-paper p-3.5">
-                      <div className="flex items-center justify-between gap-2 border-b border-line pb-2">
-                        <span className="text-sm font-semibold text-ink">{group.databaseName}</span>
+                    <div key={group.databaseId} className="flex min-w-0 flex-col rounded-2xl bg-paper p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-sm font-semibold tracking-[-0.01em] text-ink">{group.databaseName}</span>
                         <Link
-                          className={`shrink-0 text-xs font-semibold text-accentText no-underline hover:underline ${focusRing}`}
+                          className={`shrink-0 rounded-md text-xs font-medium text-accentText no-underline hover:underline ${focusRing}`}
                           href={databaseRouteBase(group.databaseId)}
                         >
                           Open →
                         </Link>
                       </div>
-                      <ul className="mt-2.5 flex-1 space-y-2">
+                      <ul className="mt-2 flex-1 divide-y divide-line">
                         {group.nodes.map((node) => (
-                          <li key={node.path} className="rounded-lg border border-line bg-white p-3">
+                          <li key={node.path} className="py-3 last:pb-0">
                             <Link
-                              className={`block truncate font-mono text-xs font-semibold text-accentText underline underline-offset-4 ${focusRing}`}
+                              className={`block truncate rounded-sm font-mono text-[11px] font-semibold text-accentText underline-offset-4 hover:underline ${focusRing}`}
                               href={node.href}
                             >
                               {node.path}
                             </Link>
-                            <p className="mt-1 line-clamp-3 text-xs leading-5 text-muted">{node.content}</p>
-                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
+                            <p className="mt-1.5 line-clamp-3 text-xs leading-5 text-muted">{node.content}</p>
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                               <Link
-                                className={`inline-flex min-h-9 items-center gap-1 text-xs font-semibold text-muted no-underline hover:text-ink ${focusRing}`}
+                                className={`inline-flex min-h-9 items-center gap-1 rounded-md text-xs font-medium text-muted no-underline hover:text-ink ${focusRing}`}
                                 href={node.href}
                               >
                                 <span>Source</span>
                                 <ExternalLink aria-hidden size={11} />
                               </Link>
                               <button
-                                className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-accentLine bg-accentSoft/40 px-3 py-1.5 text-xs font-semibold text-accentText hover:bg-accentSoft ${focusRing}`}
+                                className={`inline-flex min-h-9 items-center gap-1.5 rounded-full bg-white px-3 text-xs font-semibold text-accentText ring-1 ring-accentLine transition-colors hover:bg-accentSoft ${focusRing}`}
                                 onClick={() => handleSaveToMyMemory(group, node)}
                                 type="button"
                               >
@@ -284,25 +277,28 @@ export function PublicHubShowcase() {
               </div>
             ) : null}
           </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-b-3xl border-t border-line px-4 py-3 text-[11px] text-muted sm:px-5">
+            <span>Primary-source reference only — not legal or tax advice.</span>
+            <span className="font-mono">Up to 3 packs per query</span>
+          </div>
         </div>
 
         {/* Categorized pack directory */}
-        <div className="mt-8">
-          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-            <h3 className="text-sm font-semibold text-ink">
-              Featured packs ({FEATURED_HUB_PACKS.length} of 19)
+        <div className="mt-20">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <h3 className="text-lg font-semibold tracking-[-0.02em] text-ink">
+              Featured packs <span className="font-normal text-muted">({FEATURED_HUB_PACKS.length} of 19)</span>
             </h3>
-            <fieldset className="flex flex-wrap gap-1.5 border-0 p-0" aria-label="Filter packs by category">
+            <fieldset className="flex flex-wrap gap-1 self-start rounded-2xl border-0 bg-white p-1 ring-1 ring-line sm:self-auto sm:rounded-full" aria-label="Filter packs by category">
               {HUB_PACK_GROUPS.map((group) => {
                 const selected = activeGroup === group;
                 return (
                   <button
                     key={group}
                     aria-pressed={selected}
-                    className={`min-h-9 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
-                      selected
-                        ? "border-accentLine bg-white text-accentText"
-                        : "border-line bg-paper text-muted hover:border-accentLine hover:text-ink"
+                    className={`min-h-8 rounded-full px-3 text-xs font-medium transition-colors ${
+                      selected ? "bg-action text-onAction" : "text-muted hover:bg-paper hover:text-ink"
                     } ${focusRing}`}
                     onClick={() => setActiveGroup(group)}
                     type="button"
@@ -314,40 +310,45 @@ export function PublicHubShowcase() {
             </fieldset>
           </div>
 
-          <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {visiblePacks.map((pack) => (
               <Link
-                className={`group flex flex-col rounded-xl border border-line bg-white p-3.5 no-underline transition-colors hover:border-accentLine ${focusRing}`}
+                className={`group flex min-w-0 flex-col rounded-2xl bg-white p-5 no-underline ring-1 ring-line/70 transition duration-base ease-spring hover:-translate-y-0.5 hover:shadow-card hover:ring-line ${focusRing}`}
                 href={databaseRouteBase(pack.databaseId)}
                 key={pack.databaseId}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-accentText">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-accentText">
                     {pack.category}
                   </span>
-                  <span className="text-xs font-semibold text-muted group-hover:text-accentText">→</span>
+                  <ArrowUpRight aria-hidden className="text-muted opacity-40 transition-opacity group-hover:text-accentText group-hover:opacity-100" size={15} />
                 </div>
-                <p className="mt-1.5 text-sm font-semibold text-ink">{pack.title}</p>
+                <p className="mt-3 text-[15px] font-semibold tracking-[-0.015em] text-ink">{pack.title}</p>
                 <p className="mt-1 line-clamp-1 text-xs text-muted">{pack.summary}</p>
               </Link>
             ))}
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center justify-end gap-4 text-xs">
-            <Link className={`font-semibold text-accentText no-underline hover:underline ${focusRing}`} href="/dashboard#public-databases">
+          <div className="mt-5 flex flex-wrap items-center justify-end gap-5 text-xs">
+            <Link className={`rounded-md font-semibold text-ink no-underline hover:text-accentText ${focusRing}`} href="/dashboard#public-databases">
               All 19 packs →
             </Link>
-            <a className={`font-mono font-semibold text-muted no-underline hover:text-accentText hover:underline ${focusRing}`} href="/llms.txt">
+            <a className={`rounded-md font-mono text-muted no-underline hover:text-accentText ${focusRing}`} href="/llms.txt">
               /llms.txt
             </a>
           </div>
         </div>
 
         {/* Connect all 19 packs to your AI */}
-        <div className="mt-8 rounded-2xl border border-line bg-white p-4 sm:p-5">
-          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-            <h3 className="text-sm font-semibold text-ink">Connect all 19 packs to your AI (free)</h3>
-            <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Public Hub connection methods">
+        <div className="mt-16 rounded-3xl bg-white ring-1 ring-line">
+          <div className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center sm:p-6">
+            <h3 className="inline-flex items-center gap-2.5 text-base font-semibold tracking-[-0.015em] text-ink">
+              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-accentSoft text-accentText" aria-hidden="true">
+                <Plug size={15} />
+              </span>
+              <span>Connect all 19 packs to your AI (free)</span>
+            </h3>
+            <div className="flex flex-wrap gap-1 self-start rounded-2xl bg-paper p-1 sm:self-auto sm:rounded-full" role="tablist" aria-label="Public Hub connection methods">
               {(
                 [
                   { id: "apps", label: "Claude / ChatGPT" },
@@ -361,17 +362,16 @@ export function PublicHubShowcase() {
                   const delta = event.key === "ArrowRight" ? 1 : -1;
                   setConnectTab(CONNECT_TAB_ORDER[(tabIndex + delta + CONNECT_TAB_ORDER.length) % CONNECT_TAB_ORDER.length]!);
                 };
+                const selected = connectTab === item.id;
                 return (
                   <button
                     key={item.id}
                     id={`hub-connect-tab-${item.id}`}
                     role="tab"
                     aria-controls={`hub-connect-panel-${item.id}`}
-                    aria-selected={connectTab === item.id}
-                    className={`min-h-9 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
-                      connectTab === item.id
-                        ? "border-accentLine bg-accentSoft text-accentText"
-                        : "border-line bg-paper text-muted hover:border-accentLine hover:text-ink"
+                    aria-selected={selected}
+                    className={`min-h-8 rounded-full px-3.5 text-xs font-medium transition-colors ${
+                      selected ? "bg-white text-ink shadow-sm ring-1 ring-line" : "text-muted hover:text-ink"
                     } ${focusRing}`}
                     onClick={() => setConnectTab(item.id)}
                     onKeyDown={handleKeyDown}
@@ -385,13 +385,13 @@ export function PublicHubShowcase() {
           </div>
 
           <div
-            className="mt-4"
+            className="border-t border-line p-5 sm:p-6"
             id={`hub-connect-panel-${connectTab}`}
             role="tabpanel"
             aria-labelledby={`hub-connect-tab-${connectTab}`}
           >
             {connectTab === "apps" ? (
-              <div className="space-y-2.5">
+              <div className="space-y-3">
                 <CopySnippet
                   copied={copiedKey === "url"}
                   label="Public Knowledge Hub URL (no sign-in required)"
@@ -406,11 +406,11 @@ export function PublicHubShowcase() {
 
             {connectTab === "cursor" ? (
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-xs leading-5 text-muted">
-                  Install <code className="rounded bg-paper px-1.5 py-0.5 font-semibold text-ink">kinic-hub</code> directly in Cursor with one click.
+                <p className="text-sm text-muted">
+                  Install <code className="rounded-md bg-paper px-1.5 py-0.5 font-mono text-xs font-semibold text-ink">kinic-hub</code> directly in Cursor with one click.
                 </p>
                 <a
-                  className={`inline-flex min-h-10 shrink-0 items-center justify-center rounded-lg border border-action bg-action px-4 text-xs font-bold text-onAction no-underline hover:border-actionHover hover:bg-actionHover ${focusRing}`}
+                  className={`inline-flex min-h-10 shrink-0 items-center justify-center rounded-full bg-action px-5 text-xs font-semibold text-onAction no-underline transition-colors hover:bg-actionHover ${focusRing}`}
                   href={CURSOR_INSTALL_URL}
                 >
                   Add to Cursor
@@ -453,11 +453,12 @@ function CopySnippet({
   value: string;
 }) {
   return (
-    <div className="rounded-xl border border-line bg-paper p-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">{label}</span>
+    <div className="min-w-0">
+      <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">{label}</span>
+      <div className="mt-2 flex items-center gap-2 rounded-xl bg-paper py-1.5 pl-4 pr-1.5">
+        <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-1.5 font-mono text-xs text-ink">{value}</code>
         <button
-          className={`inline-flex min-h-7 items-center gap-1 rounded-md border border-line bg-white px-2.5 text-xs font-semibold text-ink hover:border-accent hover:text-accentText ${focusRing}`}
+          className={`inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-ink shadow-sm ring-1 ring-line transition-colors hover:text-accentText ${focusRing}`}
           onClick={onCopy}
           type="button"
         >
@@ -465,7 +466,6 @@ function CopySnippet({
           <span>{copied ? "Copied" : "Copy"}</span>
         </button>
       </div>
-      <code className="mt-1.5 block overflow-x-auto whitespace-nowrap font-mono text-xs text-ink">{value}</code>
     </div>
   );
 }

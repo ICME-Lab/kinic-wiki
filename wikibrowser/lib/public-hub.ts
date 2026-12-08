@@ -298,11 +298,11 @@ export function parseAskHubToolResult(rawText: string, expectedId: number, maxNo
     throw new Error(parsed.error.message);
   }
   if (parsed.result?.isError) {
-    throw new Error("The Public Knowledge Hub could not answer that query right now. Please try rephrasing or pick a scenario.");
+    throw new Error("Couldn't answer that — try rephrasing.");
   }
   const payloadText = parsed.result?.content?.[0]?.text;
   if (!payloadText) {
-    throw new Error("No verified source notes returned for that question.");
+    throw new Error("No matching rules found.");
   }
   let payload: {
     results?: Array<{
@@ -314,7 +314,7 @@ export function parseAskHubToolResult(rawText: string, expectedId: number, maxNo
   try {
     payload = JSON.parse(payloadText) as typeof payload;
   } catch {
-    throw new Error("The Public Knowledge Hub returned an unexpected response. Please try again.");
+    throw new Error("Unexpected response. Please try again.");
   }
   const groups: HubPromptResultGroup[] = [];
   for (const entry of payload.results ?? []) {
@@ -340,7 +340,7 @@ export function parseAskHubToolResult(rawText: string, expectedId: number, maxNo
     }
   }
   if (groups.length === 0) {
-    throw new Error("No matching verified notes found. Try one of the scenarios above or rephrase your question.");
+    throw new Error("No matching rules found. Try another keyword.");
   }
   return groups;
 }

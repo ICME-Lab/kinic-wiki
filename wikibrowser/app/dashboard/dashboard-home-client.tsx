@@ -401,7 +401,7 @@ export function DashboardHomeClient() {
       }
     }
     if (!targetPath) {
-      throw new Error("Could not find an unused filename for this clip. Please rename or clean up older clips in /Knowledge/hub-clips.");
+      throw new Error("Too many duplicate clips. Clean up /Knowledge/hub-clips first.");
     }
     for (const folder of parentFolderChain(targetPath)) {
       await mkdirNodeAuthenticated(canisterId, identity, { databaseId: targetDatabaseId, path: folder });
@@ -476,7 +476,7 @@ export function DashboardHomeClient() {
       if (createdDatabaseId) {
         await refreshDatabases(authClient);
         if (principalRef.current !== principalAtSubmit) return;
-        setError(`Your My Memory workspace was created, but saving the clipped rule failed: ${errorMessage(cause)}. Click "Save to My Memory" to retry.`);
+        setError(`My Memory was created, but saving failed: ${errorMessage(cause)}. Click "Save to My Memory" to retry.`);
       } else {
         setError(errorMessage(cause));
       }

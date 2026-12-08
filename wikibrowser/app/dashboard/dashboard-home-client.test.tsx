@@ -631,7 +631,7 @@ describe("DashboardHomeClient database creation", () => {
     render(<DashboardHomeClient />);
     fireEvent.click(await enabledButton("Create My Memory (Free) & Save"));
 
-    await waitFor(() => expect(screen.getByText(/saving the clipped rule failed: temporary write error/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/saving failed: temporary write error/)).toBeTruthy());
     // Banner should now switch to saving into the already-created DB instead of creating a second DB.
     await enabledButton("Save to My Memory");
     expect(mocks.createDatabaseAuthenticated).toHaveBeenCalledTimes(1);

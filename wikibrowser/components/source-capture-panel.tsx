@@ -378,7 +378,7 @@ export function SourceCapturePanel({
       return;
     }
     if (!item.etag) {
-      toast.error("Cannot archive without a verified version tag. Run Scan memory health again.");
+      toast.error("Please scan again before archiving.");
       return;
     }
     const targetScope = scopeKey;
@@ -410,7 +410,7 @@ export function SourceCapturePanel({
     } catch (cause) {
       if (scopeKeyRef.current !== targetScope) return;
       const message = cause instanceof Error ? cause.message : "Failed to archive note.";
-      toast.error(/etag|conflict/i.test(message) ? "Note changed since the last scan. Run Scan memory health again." : message);
+      toast.error(/etag|conflict/i.test(message) ? "Note updated since last scan. Scan again." : message);
     } finally {
       if (scopeKeyRef.current === targetScope) setArchivingPath(null);
     }
