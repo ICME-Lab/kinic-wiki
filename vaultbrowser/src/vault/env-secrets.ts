@@ -36,6 +36,14 @@ export function envByteLength(entries: readonly EnvEntry[]): number {
 }
 
 export function envEntriesProblem(entries: readonly EnvEntry[]): string | undefined {
+  for (const entry of entries) {
+    if (DISALLOWED_VALUE_CTRL_RE.test(entry.key)) {
+      return "Variable keys cannot contain NUL or control characters.";
+    }
+    if (DISALLOWED_VALUE_CTRL_RE.test(entry.value)) {
+      return "Variable values cannot contain NUL or control characters.";
+    }
+  }
   const filled = entries.filter((entry) => !isBlankEnvEntry(entry));
   if (filled.length === 0) {
     return "Add at least one environment variable.";
@@ -45,18 +53,12 @@ export function envEntriesProblem(entries: readonly EnvEntry[]): string | undefi
   }
   const seen = new Set<string>();
   for (const entry of filled) {
-    if (DISALLOWED_VALUE_CTRL_RE.test(entry.key)) {
-      return "Variable keys cannot contain NUL or control characters.";
-    }
     const key = entry.key.trim();
     if (!key) {
       return "Each variable needs a key.";
     }
     if (!VALID_ENV_KEY_RE.test(key)) {
       return `Invalid variable key: ${key}`;
-    }
-    if (DISALLOWED_VALUE_CTRL_RE.test(entry.value)) {
-      return `Invalid control character in value for ${key}.`;
     }
     if (seen.has(key)) {
       return `Duplicate variable key: ${key}`;

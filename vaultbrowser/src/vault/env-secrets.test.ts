@@ -154,7 +154,13 @@ describe("env-secrets", () => {
     expect(parseEnvTextStrict("A=hello\u0000world").error).toMatch(/NUL or unsupported control/i);
     expect(envEntriesProblem([{ key: "A\u0000B", value: "1" }])).toMatch(/NUL or control characters/i);
     expect(envEntriesProblem([{ key: "KEY\u000b", value: "1" }])).toMatch(/NUL or control characters/i);
-    expect(envEntriesProblem([{ key: "OK", value: "bad\u0007val" }])).toMatch(/Invalid control character/);
+    expect(
+      envEntriesProblem([
+        { key: "GOOD", value: "1" },
+        { key: "\u000b", value: "" },
+      ]),
+    ).toMatch(/NUL or control characters/i);
+    expect(envEntriesProblem([{ key: "OK", value: "bad\u0007val" }])).toMatch(/NUL or control characters/i);
 
     expect(
       parseEnvTextStrict("GOOD=one\nBAD KEY=two", { rejectInvalidLines: true }).error,
