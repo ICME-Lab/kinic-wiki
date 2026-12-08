@@ -28,7 +28,7 @@ export function VaultWelcome({
         <h1 id="vault-welcome-title" tabIndex={-1}>Private Vault</h1>
         <p className="vault-welcome-lede">
           Sign in with Internet Identity and create your Vault. Your notes,
-          credentials and files are encrypted in your
+          credentials, .env secrets and files are encrypted in your
           browser before they are stored.
         </p>
         {onSignIn ? (
@@ -56,8 +56,8 @@ export function VaultWelcome({
         </li>
         <li>
           <FileKey2 size={20} aria-hidden />
-          <strong>Private documents</strong>
-          <span>Notes, credentials and attachments with version history.</span>
+          <strong>Private documents &amp; .env secrets</strong>
+          <span>Notes, logins, masked API keys / .env files and attachments with version history.</span>
         </li>
       </ul>
     </section>

@@ -1,4 +1,4 @@
-import { useState, useCallback, useLayoutEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import {
   ArrowLeftRight,
   Check,
@@ -14,6 +14,7 @@ import {
   Save,
   Search,
   Star,
+  Terminal,
   Upload,
 } from "lucide-react";
 import { bytes, type Item, type VaultClient } from "@kinic/vault-client";
@@ -33,6 +34,16 @@ import type { Revision } from "@kinic/vault-client/contracts";
 import { MarkdownEditor } from "@kinic/ui/editor";
 import { credentialProblem, emptyLogin, isBlankLogin, type CredentialLogin } from "./credential";
 import { CredentialLoginFields } from "./credential-login-fields";
+import { EnvSecretsEditor, type EditableEnvEntry } from "./env-editor";
+import {
+  ENV_MIME,
+  emptyEnvEntry,
+  envEntriesProblem,
+  isBlankEnvEntry,
+  isEnvMetadata,
+  parseEnvText,
+  serializeEnvEntries,
+} from "./env-secrets";
 import { VaultPortabilityPanel } from "./portability";
 import { VaultPreview } from "./preview";
 import { VaultReadOnly } from "./read-only";
@@ -41,7 +52,8 @@ import { DraftGuardProvider, useDirtyDraft, useDraftGuard } from "../draft-guard
 import { VaultButton, VaultField, VaultPanel } from "./ui";
 import type { VaultWork } from "./workspace";
 
-type CategoryFilter = "all" | "favorites" | "credential" | "note" | "attachment";
+type CategoryFilter = "all" | "favorites" | "credential" | "env" | "note" | "attachment";
+type EditorKind = Metadata["kind"] | "env";
 function Documents({
   client,
   items,
@@ -68,8 +80,21 @@ function Documents({
     [client],
   );
   const [searchOpen, setSearchOpen] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<CategoryFilter>("all");
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (disabled) return;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setSearchOpen(true);
+        window.requestAnimationFrame(() => searchInput.current?.focus());
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [disabled]);
   const [portabilityOpen, setPortabilityOpen] = useState(false);
   const [importPending, setImportPending] = useState(false);
   const closePortability = useCallback(() => setPortabilityOpen(false), []);
@@ -89,6 +114,7 @@ function Documents({
       setSaving(false);
       setNoteView("edit");
       setSaveStatus(undefined);
+      setEnvEntries([{ ...emptyEnvEntry, id: 0 }]);
       pendingRename.current = undefined;
       pendingMetadata.current = undefined;
     });
@@ -98,13 +124,15 @@ function Documents({
   const [viewedRevision, setViewedRevision] = useState<Revision>();
   const historical = !!current && !!viewedRevision && viewedRevision.revision !== current.revision.revision;
   const [viewedMetadata, setViewedMetadata] = useState<Metadata>();
-  const [kind, setKind] = useState<Metadata["kind"]>("note");
+  const [kind, setKind] = useState<EditorKind>("note");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [savedBody, setSavedBody] = useState("");
   const nextLoginId = useRef(1);
   const addLoginButton = useRef<HTMLButtonElement>(null);
   const [logins, setLogins] = useState<(CredentialLogin & { id: number; focusUsername?: boolean })[]>([{ ...emptyLogin, id: 0 }]);
+  const nextEnvId = useRef(1);
+  const [envEntries, setEnvEntries] = useState<EditableEnvEntry[]>([{ ...emptyEnvEntry, id: 0 }]);
   const [extraUrls, setExtraUrls] = useState("");
   const [totp, setTotp] = useState("");
   const [customFields, setCustomFields] = useState<CredentialCustomField[]>([]);
@@ -149,6 +177,7 @@ function Documents({
     setBody("");
     setSavedBody("");
     setLogins([{ ...emptyLogin, id: 0 }]);
+    setEnvEntries([{ ...emptyEnvEntry, id: 0 }]);
     setExtraUrls("");
     setTotp("");
     setCustomFields([]);
@@ -179,7 +208,7 @@ function Documents({
       reset();
       setCurrent(item);
       setTitle(item.metadata.title);
-      setKind(item.metadata.kind);
+      setKind(isEnvMetadata(item.metadata) ? "env" : item.metadata.kind);
       return;
     }
     const doc = await client.read(revision);
@@ -188,13 +217,14 @@ function Documents({
       if (editorEpoch.current !== epoch) return;
       const text = new TextDecoder().decode(doc.plaintext);
       const record = doc.metadata.kind === "credential" ? parseCredential(text) : undefined;
+      const isEnv = isEnvMetadata(doc.metadata);
       reset();
       setCurrent(item);
       setViewedRevision(revision);
       setViewedMetadata(doc.metadata);
       setHistory(retainedHistory);
       setTitle(doc.metadata.title);
-      setKind(doc.metadata.kind);
+      setKind(isEnv ? "env" : doc.metadata.kind);
       if (record) {
         const parsedLogins: CredentialLogin[] = [
           { username: record.username, password: record.password, url: record.URL },
@@ -212,6 +242,18 @@ function Documents({
         setBody(record.notes);
         setFavorite(record.favorite || doc.metadata.favorite === true);
         setTagsText((record.tags.length ? record.tags : doc.metadata.tags ?? []).join(", "));
+      } else if (isEnv) {
+        const parsed = parseEnvText(text);
+        setEnvEntries(
+          (parsed.length > 0 ? parsed : [emptyEnvEntry]).map((entry) => ({
+            ...entry,
+            id: nextEnvId.current++,
+          })),
+        );
+        setBody(text);
+        setSavedBody(text);
+        setFavorite(doc.metadata.favorite === true);
+        setTagsText((doc.metadata.tags ?? []).join(", "));
       } else if (doc.metadata.kind === "note") {
         setBody(text);
         setSavedBody(text);
@@ -224,8 +266,9 @@ function Documents({
   };
   const editorMetadata = (): Metadata => ({
     ...current?.metadata,
-    kind,
+    kind: kind === "env" ? "note" : kind,
     title,
+    ...(kind === "env" ? { mime: ENV_MIME } : {}),
     ...(file ? { filename: file.name, mime: file.type } : {}),
   });
   const confirmed = (
@@ -292,14 +335,14 @@ function Documents({
     }
   });
   const save = () => {
-    if (readOnly || !dirty || loginProblem) return;
+    if (readOnly || !dirty || saveProblem) return;
     run(async () => {
       const g = client.session.capture();
       let plain: Uint8Array | undefined;
       setSaving(true);
       try {
         const documentTitle = truncateMetadataText(title, 512);
-        let metadata: Metadata = { kind, title: documentTitle };
+        let metadata: Metadata = { kind: kind === "env" ? "note" : kind, title: documentTitle };
         const parsedTags = parseTagsInput(tagsText);
         if (kind === "attachment") {
           if (!file || file.size > 10 * 1024 * 1024) throw Error("SizeLimit");
@@ -330,6 +373,16 @@ function Documents({
           };
           metadata = buildCredentialMetadata(documentTitle, credentialPayload);
           plain = utf8.encode(serializeCredential(credentialPayload));
+        } else if (kind === "env") {
+          metadata = {
+            kind: "note",
+            title: documentTitle,
+            mime: ENV_MIME,
+            ...(favorite ? { favorite: true } : {}),
+            ...(parsedTags.length > 0 ? { tags: parsedTags } : {}),
+          };
+          const serialized = serializeEnvEntries(envEntries);
+          plain = utf8.encode(serialized);
         } else {
           metadata = {
             kind: "note",
@@ -349,6 +402,7 @@ function Documents({
         client.session.check(g);
         confirmed(g, revision, metadata);
         if (kind === "credential") setLogins(current => current.filter(login => !isBlankLogin(login)));
+        if (kind === "env") setEnvEntries(current => current.filter(entry => !isBlankEnvEntry(entry)));
       } finally {
         plain?.fill(0);
         if (!client.hasPendingSave) pendingMetadata.current = undefined;
@@ -361,9 +415,15 @@ function Documents({
     const doc = await client.read(revision);
     try {
       client.session.check(g);
+      const ext =
+        doc.metadata.mime === "application/pdf"
+          ? ".pdf"
+          : doc.metadata.mime === ENV_MIME
+            ? ".env"
+            : ".bin";
       client.session.download(
         doc.plaintext,
-        `document-${b64(bytes(revision.object))}-revision-${revision.revision}${doc.metadata.mime === "application/pdf" ? ".pdf" : ".bin"}`,
+        `document-${b64(bytes(revision.object))}-revision-${revision.revision}${ext}`,
       );
     } finally {
       doc.plaintext.fill(0);
@@ -380,13 +440,24 @@ function Documents({
   const readOnly =
     !canEdit || disabled || writesDisabled || pendingSave || !!displayedRevision?.deleted || historical;
   const byteCount = utf8.encode(body).length;
-  const loginProblem = kind === "credential" ? credentialProblem(logins) : undefined;
+  const saveProblem =
+    kind === "credential"
+      ? credentialProblem(logins)
+      : kind === "env"
+        ? envEntriesProblem(envEntries)
+        : undefined;
   const showNotes = notesOpen || body !== "";
-  const kindLabel = (k: Metadata["kind"]) =>
-    k === "credential" ? "Login" : k === "attachment" ? "Attachment" : "Note";
+  const kindLabel = (k: EditorKind) =>
+    k === "credential" ? "Login" : k === "env" ? "Env / Secrets" : k === "attachment" ? "Attachment" : "Note";
   const visibleItems = items.filter(({ metadata }) =>
     (category === "all" ||
-      (category === "favorites" ? metadata.favorite === true : metadata.kind === category)) &&
+      (category === "favorites"
+        ? metadata.favorite === true
+        : category === "env"
+          ? isEnvMetadata(metadata)
+          : category === "note"
+            ? metadata.kind === "note" && !isEnvMetadata(metadata)
+            : metadata.kind === category)) &&
     matchesMetadataQuery(metadata, query)
   );
   const extractedDomains = extractDomains([
@@ -532,10 +603,11 @@ function Documents({
               <div className="vault-search-input">
                 <Search size={15} aria-hidden />
                 <VaultField
+                  ref={searchInput}
                   label="Search this Vault locally"
                   labelHidden
                   type="search"
-                  placeholder="Search titles, domains, usernames…"
+                  placeholder="Search titles, domains, usernames… (⌘K)"
                   value={query}
                   disabled={disabled}
                   onChange={(event) => setQuery(event.target.value)}
@@ -550,6 +622,7 @@ function Documents({
                     ["all", "All"],
                     ["favorites", "Favorites"],
                     ["credential", "Logins"],
+                    ["env", "Secrets"],
                     ["note", "Notes"],
                     ["attachment", "Files"],
                   ] as const
@@ -588,6 +661,8 @@ function Documents({
                 <span className="vault-document-icon" aria-hidden>
                   {item.metadata.kind === "credential" ? (
                     <FileKey2 size={16} />
+                  ) : isEnvMetadata(item.metadata) ? (
+                    <Terminal size={16} />
                   ) : item.metadata.kind === "attachment" ? (
                     <Paperclip size={16} />
                   ) : (
@@ -675,11 +750,12 @@ function Documents({
                     value={kind}
                     disabled={readOnly}
                     onChange={(e) => {
-                      setKind(e.target.value as Metadata["kind"]);
+                      setKind(e.target.value as EditorKind);
                       changed();
                     }}
                   >
                     <option value="note">Note</option>
+                    <option value="env">Env / Secrets</option>
                     <option value="credential">Credential</option>
                     <option value="attachment">Attachment</option>
                   </select>
@@ -744,9 +820,9 @@ function Documents({
                   className="vault-editor-save"
                   aria-label="Save document"
                   aria-busy={saving}
-                  title={saving ? "Saving document…" : saved ? "Document saved" : dirty && loginProblem ? loginProblem : "Save document"}
+                  title={saving ? "Saving document…" : saved ? "Document saved" : dirty && saveProblem ? saveProblem : "Save document"}
                   disabled={
-                    readOnly || !dirty || (kind === "attachment" && !file) || !!loginProblem
+                    readOnly || !dirty || (kind === "attachment" && !file) || !!saveProblem
                   }
                   onClick={save}
                 >
@@ -815,10 +891,27 @@ function Documents({
                   <VaultReadOnly
                     key={editorKey}
                     content={kind === "note" ? { kind, body }
+                      : kind === "env" ? { kind: "env", entries: envEntries.filter((entry) => !isBlankEnvEntry(entry)) }
                       : kind === "credential" ? { kind, logins, notes: body }
                       : { kind }}
                   />
                 ) : null
+              ) : kind === "env" ? (
+                <div className="grid min-w-0 gap-3">
+                  <EnvSecretsEditor
+                    key={editorKey}
+                    entries={envEntries}
+                    readOnly={readOnly}
+                    disabled={disabled}
+                    sensitiveCleanup={sensitiveCleanup}
+                    nextId={() => nextEnvId.current++}
+                    onChange={(next) => {
+                      setEnvEntries(next);
+                      changed();
+                    }}
+                  />
+                  {dirty && saveProblem ? <output className="vault-field-hint">{saveProblem}</output> : null}
+                </div>
               ) : kind === "note" ? (
                 <>
                   <div className="vault-editor-frame" hidden={noteView === "preview"}>
@@ -941,7 +1034,7 @@ function Documents({
                       <Star size={14} fill={favorite ? "currentColor" : "none"} aria-hidden />
                     </VaultButton>
                   </div>
-                  {dirty && loginProblem ? <output className="vault-field-hint vault-credential-wide">{loginProblem}</output> : null}
+                  {dirty && saveProblem ? <output className="vault-field-hint vault-credential-wide">{saveProblem}</output> : null}
                   <p className="vault-field-hint vault-credential-wide">
                     The clipboard is not cleared automatically.
                   </p>

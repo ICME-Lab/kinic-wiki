@@ -8,6 +8,7 @@ import {
 } from "./private-session";
 import { decodeId, encodeId, type VaultIds } from "./routes";
 import { parseCredential } from "./credential";
+import { isEnvMetadata, parseEnvText } from "./env-secrets";
 import {
   VaultReadOnly,
   type ReadOnlyContent,
@@ -148,7 +149,9 @@ export function VaultEmbedDocument({
         content =
           item.metadata.kind === "credential"
             ? parseCredential(text)
-            : { kind: "note", body: text };
+            : isEnvMetadata(item.metadata)
+              ? { kind: "env", entries: parseEnvText(text) }
+              : { kind: "note", body: text };
       }
       visibleRevision.current = revision.revision;
       setDoc({ item, content });
