@@ -31,13 +31,6 @@ export type FeaturedHubPack = {
 
 export const FEATURED_HUB_PACKS: readonly FeaturedHubPack[] = [
   {
-    databaseId: "db_bcp72pehz52u",
-    category: "Japan Tax",
-    group: "Law & Tax",
-    title: "Japan Tax & Invoice Pack",
-    summary: "日本の確定申告・インボイス制度・2割特例・法人税・消費税の実務ルール。"
-  },
-  {
     databaseId: "db_2twvhhibmnzj",
     category: "EU Law",
     group: "Law & Tax",
@@ -50,6 +43,13 @@ export const FEATURED_HUB_PACKS: readonly FeaturedHubPack[] = [
     group: "Law & Tax",
     title: "US Startup & Privacy",
     summary: "Delaware C-Corp, optional §83(b), Form 5472 ($25k), CCPA/CPRA, SAFE & sales tax."
+  },
+  {
+    databaseId: "db_bcp72pehz52u",
+    category: "Japan Tax",
+    group: "Law & Tax",
+    title: "Japan Tax & Invoice Pack",
+    summary: "Japan qualified invoice system, 20% special tax rule, consumption & corporate tax filing rules."
   },
   {
     databaseId: "db_mjh7rfzcbcdh",
@@ -104,12 +104,6 @@ export type HubDemoPreset = {
 
 export const HUB_DEMO_PRESETS: readonly HubDemoPreset[] = [
   {
-    id: "jp-invoice",
-    badge: "Japan Tax",
-    label: "Japan Invoice & 20% Tax Rule",
-    question: "日本のインボイス制度の適格請求書と2割特例・確定申告の注意点を教えて"
-  },
-  {
     id: "global-saas-eu",
     badge: "EU Law + SaaS",
     label: "Selling Apps / SaaS to the EU",
@@ -126,6 +120,12 @@ export const HUB_DEMO_PRESETS: readonly HubDemoPreset[] = [
     badge: "App Store / Play",
     label: "iOS & Android In-App Billing",
     question: "Adding subscriptions to an iOS and Android app: what are the Apple 3.1.1 IAP rules, PrivacyInfo.xcprivacy requirements, and Google Play Billing rules?"
+  },
+  {
+    id: "jp-invoice",
+    badge: "Japan Tax",
+    label: "Japan Invoice & 20% Tax Rule",
+    question: "What are the key rules for Japan's qualified invoice system (インボイス制度) and 20% special rule (2割特例)?"
   }
 ];
 
