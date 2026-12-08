@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
   buildCursorMcpInstallUrl,
+  buildGroundedPromptForAi,
+  buildHubClipMarkdown,
   CLAUDE_MCP_ADD_COMMAND,
   escapeLlmsMarkdownText,
   extractKnowledgePathsFromIndex,
   formatLlmsTxt,
+  HUB_CLIP_STORAGE_KEY,
+  hubClipTargetPath,
+  parseAskHubToolResult,
   parseMcpJsonRpcResponse,
   PUBLIC_HUB_MCP_URL,
+  readPendingHubClip,
   safePublicHubNodeHref
 } from "./public-hub";
 
@@ -76,5 +82,138 @@ describe("public-hub helpers", () => {
     expect(out).toContain(CLAUDE_MCP_ADD_COMMAND);
     expect(out).toContain("- [EU \\[Digital\\] Pack](https://wiki.kinic.xyz/db/db_active/Knowledge): See \\[fake\\]\\(https://evil.example\\)");
     expect(out).not.toContain("db_paused");
+  });
+
+  it("builds a grounded AI prompt and hub clip markdown with primary-source citations", () => {
+    const prompt = buildGroundedPromptForAi("インボイス2割特例について", [
+      {
+        databaseId: "db_bcp72pehz52u",
+        databaseName: "Japan Tax & Invoice Pack",
+        nodes: [
+          {
+            path: "/Knowledge/invoice-20pct.md",
+            href: "/db/db_bcp72pehz52u/Knowledge/invoice-20pct.md",
+            content: "2割特例は小規模事業者の消費税負担を軽減する経過措置。"
+          }
+        ]
+      }
+    ]);
+    expect(prompt).toContain("Question: インボイス2割特例について");
+    expect(prompt).toContain("Pack: Japan Tax & Invoice Pack");
+    expect(prompt).toContain("https://wiki.kinic.xyz/db/db_bcp72pehz52u/Knowledge/invoice-20pct.md");
+
+    expect(hubClipTargetPath("/Knowledge/eu/cra-2026.md")).toBe("/Knowledge/hub-clips/cra-2026.md");
+    const clipMd = buildHubClipMarkdown(
+      {
+        databaseId: "db_2twvhhibmnzj",
+        databaseName: "EU Digital Regulation",
+        nodePath: "/Knowledge/eu/cra-2026.md",
+        href: "/db/db_2twvhhibmnzj/Knowledge/eu/cra-2026.md",
+        excerpt: "CRA reporting begins September 2026.",
+        question: "CRA deadlines",
+        clippedAt: "2026-12-08T00:00:00.000Z"
+      },
+      new Date("2026-12-08T00:00:00.000Z")
+    );
+    expect(clipMd).toContain('source_pack: "EU Digital Regulation"');
+    expect(clipMd).toContain("https://wiki.kinic.xyz/db/db_2twvhhibmnzj/Knowledge/eu/cra-2026.md");
+    expect(clipMd).toContain("CRA reporting begins September 2026.");
+
+    const jpPath = hubClipTargetPath("/Knowledge/インボイス制度.md", "db_bcp72pehz52u", new Date("2026-12-08T09:00:00.000Z"));
+    expect(jpPath).toBe("/Knowledge/hub-clips/db_bcp72pehz52u-20261208-090000.md");
+  });
+
+  it("parses multi-database ask_hub results and handles isError, invalid JSON, and empty results safely", () => {
+    const multi = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      result: {
+        content: [
+          {
+            text: JSON.stringify({
+              results: [
+                {
+                  database_id: "db_eu",
+                  name: "EU Law",
+                  context: {
+                    nodes: [
+                      { path: "/Knowledge/index.md", kind: "file", content: "ignored" },
+                      { path: "/Knowledge/cra.md", kind: "file", content: "# CRA\nReport within 24h." }
+                    ]
+                  }
+                },
+                {
+                  database_id: "db_stripe",
+                  name: "Stripe",
+                  context: {
+                    nodes: [{ path: "/Knowledge/billing.md", kind: "file", content: "Use Billing Meters." }]
+                  }
+                }
+              ]
+            })
+          }
+        ]
+      }
+    });
+    const groups = parseAskHubToolResult(multi, 1);
+    expect(groups).toHaveLength(2);
+    expect(groups[0]?.databaseId).toBe("db_eu");
+    expect(groups[1]?.databaseId).toBe("db_stripe");
+
+    expect(() =>
+      parseAskHubToolResult(JSON.stringify({ jsonrpc: "2.0", id: 2, result: { isError: true, content: [{ text: "boom" }] } }), 2)
+    ).toThrow(/Couldn't answer/);
+    expect(() =>
+      parseAskHubToolResult(JSON.stringify({ jsonrpc: "2.0", id: 3, result: { content: [{ text: "not-json" }] } }), 3)
+    ).toThrow(/Unexpected response/);
+    expect(() =>
+      parseAskHubToolResult(JSON.stringify({ jsonrpc: "2.0", id: 4, result: { content: [{ text: JSON.stringify({ results: [] }) }] } }), 4)
+    ).toThrow(/No matching rules/);
+  });
+
+  it("re-validates pending hub clips from sessionStorage and reconstructs safe hrefs", () => {
+    const store = new Map<string, string>();
+    const prevWindow = globalThis.window;
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        sessionStorage: {
+          getItem: (key: string) => store.get(key) ?? null,
+          setItem: (key: string, value: string) => store.set(key, value),
+          removeItem: (key: string) => store.delete(key)
+        }
+      }
+    });
+    try {
+      store.set(HUB_CLIP_STORAGE_KEY, "{invalid");
+      expect(readPendingHubClip()).toBeNull();
+
+      store.set(
+        HUB_CLIP_STORAGE_KEY,
+        JSON.stringify({
+          databaseId: "db_eu",
+          databaseName: "EU Law",
+          nodePath: "/Knowledge/cra.md",
+          href: "javascript:alert(1)",
+          excerpt: "Safe excerpt"
+        })
+      );
+      const valid = readPendingHubClip();
+      expect(valid?.href).toBe("/db/db_eu/Knowledge/cra.md");
+
+      store.set(
+        HUB_CLIP_STORAGE_KEY,
+        JSON.stringify({
+          databaseId: "db_eu",
+          databaseName: "EU Law",
+          nodePath: "/Sources/secret.md",
+          href: "/db/db_eu/Sources/secret.md",
+          excerpt: "Not knowledge"
+        })
+      );
+      expect(readPendingHubClip()).toBeNull();
+    } finally {
+      Object.defineProperty(globalThis, "window", { configurable: true, value: prevWindow });
+    }
   });
 });

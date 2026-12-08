@@ -12,14 +12,35 @@ import { balanceCanFund, KinicFundingSourceSelector, useFundingSourceChoice } fr
 import { DatabaseBody, StatusPanel } from "../home-ui";
 import { AdminContent } from "@/components/admin-shell";
 import { ConnectAiCard } from "@/components/connect-ai-card";
+import { HubClipImportBanner } from "@/components/hub-clip-import-banner";
 import { MemoryOnboardingCard } from "@/components/memory-onboarding-card";
 import { formatRawCycles, KINIC_LEDGER_FEE_E8S } from "@/lib/cycles";
 import { parseKinicAmountE8sInput } from "@/lib/cycles-url";
 import { KinicAfterApproveError, purchaseCyclesWithFundingSource, type KinicFundingSource } from "@/lib/kinic-wallet";
 import { formatTokenAmountFromE8s } from "@/lib/kinic-amount";
+import { parentFolderChain, withUniquePathSuffix } from "@/lib/memory-activation";
 import { hrefForPath } from "@/lib/paths";
+import {
+  buildHubClipMarkdown,
+  clearPendingHubClip,
+  hubClipDisplayTitle,
+  hubClipTargetPath,
+  readPendingHubClip,
+  type PendingHubClip
+} from "@/lib/public-hub";
 import type { CyclesBillingConfig, DatabaseSummary, InitialFreeDatabaseGrantStatus } from "@/lib/types";
-import { createDatabaseAuthenticated, getCyclesBillingConfig, getInitialFreeDatabaseGrantStatus, listDatabasesAuthenticated, listDatabasesPublic, marketListEntitlements } from "@/lib/vfs-client";
+import {
+  createDatabaseAuthenticated,
+  getCyclesBillingConfig,
+  getInitialFreeDatabaseGrantStatus,
+  listDatabasesAuthenticated,
+  listDatabasesPublic,
+  marketListEntitlements,
+  mkdirNodeAuthenticated,
+  readNode,
+  writeNodeAuthenticated
+} from "@/lib/vfs-client";
+import { isNotFoundError } from "@/lib/wiki-helpers";
 import type { DatabaseRow } from "../home-ui";
 
 type LoadState = "idle" | "loading" | "ready" | "error";
@@ -69,6 +90,12 @@ export function DashboardHomeClient() {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [newDatabaseName, setNewDatabaseName] = useState("");
   const [creating, setCreating] = useState(false);
+  const [pendingHubClip, setPendingHubClip] = useState<PendingHubClip | null>(null);
+  const [savingHubClip, setSavingHubClip] = useState(false);
+
+  useEffect(() => {
+    setPendingHubClip(readPendingHubClip());
+  }, []);
   const fundingChoice = useFundingSourceChoice(wallet !== null, walletSessionReady);
   const walletRef = useRef(wallet);
   walletRef.current = wallet;
@@ -350,8 +377,138 @@ export function DashboardHomeClient() {
     }
   }
 
+  const writableMyDatabases = myDatabases.filter(
+    (database) => (database.role === "owner" || database.role === "writer") && database.status === "active"
+  );
+  const hasPendingMyDatabase = myDatabases.some(
+    (database) => (database.role === "owner" || database.role === "writer") && database.status === "pending"
+  );
+
+  async function persistPendingHubClip(identity: Identity, targetDatabaseId: string, clip: PendingHubClip): Promise<string> {
+    const preferredPath = hubClipTargetPath(clip.nodePath, clip.databaseId);
+    let targetPath: string | null = null;
+    for (let attempt = 1; attempt <= 20; attempt += 1) {
+      const candidate = withUniquePathSuffix(preferredPath, attempt);
+      let existing = null;
+      try {
+        existing = await readNode(canisterId, targetDatabaseId, candidate, identity);
+      } catch (cause) {
+        if (!isNotFoundError(cause)) throw cause;
+      }
+      if (!existing) {
+        targetPath = candidate;
+        break;
+      }
+    }
+    if (!targetPath) {
+      throw new Error("Too many duplicate clips. Clean up /Knowledge/hub-clips first.");
+    }
+    for (const folder of parentFolderChain(targetPath)) {
+      await mkdirNodeAuthenticated(canisterId, identity, { databaseId: targetDatabaseId, path: folder });
+    }
+    await writeNodeAuthenticated(canisterId, identity, {
+      databaseId: targetDatabaseId,
+      path: targetPath,
+      kind: "file",
+      content: buildHubClipMarkdown(clip),
+      metadataJson: JSON.stringify({
+        kind: "knowledge",
+        hub_clip: true,
+        source_database_id: clip.databaseId,
+        source_path: clip.nodePath
+      }),
+      expectedEtag: null
+    });
+    return targetPath;
+  }
+
+  async function saveClipToDatabase(targetDatabaseId: string) {
+    if (!authClient || !canisterId || !principal || !pendingHubClip || savingHubClip) return;
+    const identity = authClient.getIdentity();
+    const principalAtSubmit = principal;
+    const clipToSave = pendingHubClip;
+    setSavingHubClip(true);
+    setError(null);
+    try {
+      const savedPath = await persistPendingHubClip(identity, targetDatabaseId, clipToSave);
+      if (principalRef.current !== principalAtSubmit) return;
+      clearPendingHubClip();
+      setPendingHubClip(null);
+      toast.success(`Saved "${hubClipDisplayTitle(clipToSave.nodePath)}" to your memory.`);
+      router.push(hrefForPath(canisterId, targetDatabaseId, savedPath));
+    } catch (cause) {
+      if (principalRef.current !== principalAtSubmit) return;
+      setError(errorMessage(cause));
+    } finally {
+      if (principalRef.current === principalAtSubmit) setSavingHubClip(false);
+    }
+  }
+
+  async function quickCreateAndSaveClip() {
+    if (!authClient || !canisterId || !principal || !pendingHubClip || creating || savingHubClip || !freeGrantAvailable) return;
+    const identity = authClient.getIdentity();
+    const principalAtSubmit = principal;
+    const clipToSave = pendingHubClip;
+    let createdDatabaseId: string | null = null;
+    setSavingHubClip(true);
+    setCreating(true);
+    setError(null);
+    setWalletMessage(null);
+    try {
+      const result = await createDatabaseAuthenticated(canisterId, identity, "My Memory");
+      createdDatabaseId = result.database_id;
+      if (principalRef.current !== principalAtSubmit) return;
+      if (result.initial_free_grant_applied || result.status === "active") {
+        const savedPath = await persistPendingHubClip(identity, result.database_id, clipToSave);
+        if (principalRef.current !== principalAtSubmit) return;
+        clearPendingHubClip();
+        setPendingHubClip(null);
+        toast.success(`Created My Memory and saved "${hubClipDisplayTitle(clipToSave.nodePath)}".`);
+        await refreshDatabases(authClient);
+        if (principalRef.current !== principalAtSubmit) return;
+        router.push(hrefForPath(canisterId, result.database_id, savedPath));
+        return;
+      }
+      setWalletMessage("Database created pending. Fund it from Cycles before opening /Knowledge.");
+      await refreshDatabases(authClient);
+    } catch (cause) {
+      if (principalRef.current !== principalAtSubmit) return;
+      if (createdDatabaseId) {
+        await refreshDatabases(authClient);
+        if (principalRef.current !== principalAtSubmit) return;
+        setError(`My Memory was created, but saving failed: ${errorMessage(cause)}. Click "Save to My Memory" to retry.`);
+      } else {
+        setError(errorMessage(cause));
+      }
+    } finally {
+      if (principalRef.current === principalAtSubmit) {
+        setSavingHubClip(false);
+        setCreating(false);
+      }
+    }
+  }
+
   return (
     <AdminContent>
+        {pendingHubClip ? (
+          <HubClipImportBanner
+            authReady={authReady}
+            clip={pendingHubClip}
+            freeGrantAvailable={freeGrantAvailable}
+            hasPendingDatabase={hasPendingMyDatabase}
+            loading={loadState === "loading"}
+            principal={principal}
+            saving={savingHubClip}
+            writableDatabases={writableMyDatabases}
+            onDismiss={() => {
+              clearPendingHubClip();
+              setPendingHubClip(null);
+            }}
+            onLogin={() => void login()}
+            onQuickCreateAndSave={() => void quickCreateAndSaveClip()}
+            onSaveToDatabase={(databaseId) => void saveClipToDatabase(databaseId)}
+          />
+        ) : null}
         {authError ? <StatusPanel tone="error" message={authError} /> : null}
         {error ? <StatusPanel tone="error" message={error} /> : null}
         {fundingChoice.selected === "wallet" && walletBalanceError ? <StatusPanel tone="error" message={walletBalanceError} /> : null}
@@ -427,7 +584,7 @@ export function DashboardHomeClient() {
 
         {principal ? (
           <div className="grid gap-5">
-            {loadState === "ready" && myDatabases.length === 0 ? (
+            {loadState === "ready" && myDatabases.length === 0 && !pendingHubClip ? (
               <MemoryOnboardingCard
                 creating={creating}
                 disabled={createUnavailable}
