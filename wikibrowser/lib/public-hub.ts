@@ -531,3 +531,119 @@ export function formatLlmsTxt(
 
   return `${lines.join("\n").trimEnd()}\n`;
 }
+
+export function serializeJsonLd(payload: Record<string, unknown>): string {
+  return JSON.stringify(payload)
+    .replace(/</gu, "\\u003c")
+    .replace(/\u2028/gu, "\\u2028")
+    .replace(/\u2029/gu, "\\u2029");
+}
+
+export function buildLandingJsonLd(origin = SITE_ORIGIN): Record<string, unknown> {
+  const normalizedOrigin = origin.replace(/\/+$/u, "");
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        name: "Kinic Wiki",
+        url: normalizedOrigin,
+        description: "Verified law & tax knowledge packs and personal editable AI memory for Claude, ChatGPT, Cursor, Codex, and iOS.",
+        applicationCategory: "DeveloperApplication",
+        operatingSystem: "Web, iOS, macOS, Linux",
+        offers: {
+          "@type": "Offer",
+          price: "0",
+          priceCurrency: "USD"
+        }
+      },
+      {
+        "@type": "DataCatalog",
+        name: "Kinic Wiki Public Knowledge Hub",
+        url: `${normalizedOrigin}/#knowledge-hub`,
+        description: "Free, read-only primary-source law, tax, security, and platform regulation packs accessible via zero-auth MCP.",
+        isAccessibleForFree: true,
+        dataset: FEATURED_HUB_PACKS.map((pack) => ({
+          "@type": "Dataset",
+          name: pack.title,
+          description: pack.summary,
+          url: `${normalizedOrigin}${publicDatabasePath(pack.databaseId)}`,
+          keywords: [pack.category, pack.group, "MCP", "AI Knowledge Hub"],
+          isAccessibleForFree: true
+        }))
+      }
+    ]
+  };
+}
+
+export function buildWikiDatabaseJsonLd(input: {
+  databaseId: string;
+  nodePath: string;
+  title: string;
+  description: string;
+  canonicalPath: string;
+  origin?: string;
+}): Record<string, unknown> {
+  const normalizedOrigin = (input.origin ?? SITE_ORIGIN).replace(/\/+$/u, "");
+  const canonicalUrl = new URL(input.canonicalPath, normalizedOrigin).toString();
+  const packRootUrl = new URL(publicDatabasePath(input.databaseId), normalizedOrigin).toString();
+  const isPackRoot = input.nodePath === "/Knowledge" || input.nodePath === "/";
+  const featured = FEATURED_HUB_PACKS.find((pack) => pack.databaseId === input.databaseId);
+  const packName = featured?.title ?? input.databaseId;
+
+  const breadcrumbs: Array<Record<string, unknown>> = [
+    { "@type": "ListItem", position: 1, name: "Kinic Wiki", item: normalizedOrigin },
+    { "@type": "ListItem", position: 2, name: "Knowledge Hub", item: `${normalizedOrigin}/#knowledge-hub` },
+    { "@type": "ListItem", position: 3, name: packName, item: packRootUrl }
+  ];
+  if (!isPackRoot) {
+    breadcrumbs.push({
+      "@type": "ListItem",
+      position: 4,
+      name: input.title,
+      item: canonicalUrl
+    });
+  }
+
+  const entity = isPackRoot
+    ? {
+        "@type": "Dataset",
+        name: input.title,
+        description: input.description,
+        url: canonicalUrl,
+        isAccessibleForFree: true,
+        includedInDataCatalog: {
+          "@type": "DataCatalog",
+          name: "Kinic Wiki Public Knowledge Hub",
+          url: `${normalizedOrigin}/#knowledge-hub`
+        }
+      }
+    : {
+        "@type": "TechArticle",
+        headline: input.title,
+        description: input.description,
+        url: canonicalUrl,
+        isAccessibleForFree: true,
+        isPartOf: {
+          "@type": "Dataset",
+          name: packName,
+          url: packRootUrl
+        },
+        publisher: {
+          "@type": "Organization",
+          name: "Kinic Wiki",
+          url: normalizedOrigin
+        }
+      };
+
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      entity,
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: breadcrumbs
+      }
+    ]
+  };
+}

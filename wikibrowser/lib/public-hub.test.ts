@@ -3,9 +3,12 @@ import {
   buildCursorMcpInstallUrl,
   buildGroundedPromptForAi,
   buildHubClipMarkdown,
+  buildLandingJsonLd,
+  buildWikiDatabaseJsonLd,
   CLAUDE_MCP_ADD_COMMAND,
   escapeLlmsMarkdownText,
   extractKnowledgePathsFromIndex,
+  FEATURED_HUB_PACKS,
   formatLlmsTxt,
   hasHubDatasetTag,
   HUB_CLIP_STORAGE_KEY,
@@ -15,7 +18,8 @@ import {
   parseMcpJsonRpcResponse,
   PUBLIC_HUB_MCP_URL,
   readPendingHubClip,
-  safePublicHubNodeHref
+  safePublicHubNodeHref,
+  serializeJsonLd
 } from "./public-hub";
 
 describe("public-hub helpers", () => {
@@ -252,5 +256,37 @@ describe("public-hub helpers", () => {
     } finally {
       Object.defineProperty(globalThis, "window", { configurable: true, value: prevWindow });
     }
+  });
+
+  it("serializes JSON-LD safely and builds landing DataCatalog and article TechArticle graphs", () => {
+    const escaped = serializeJsonLd({ text: "</script><img src=x>" });
+    expect(escaped).not.toContain("<");
+    expect(escaped).toContain("\\u003c/script>");
+
+    const landing = buildLandingJsonLd("https://wiki.kinic.xyz/") as { "@graph": Array<Record<string, unknown>> };
+    expect(landing["@graph"]).toHaveLength(2);
+    const catalog = landing["@graph"][1] as { "@type": string; dataset: Array<{ url: string }> };
+    expect(catalog["@type"]).toBe("DataCatalog");
+    expect(catalog.dataset).toHaveLength(FEATURED_HUB_PACKS.length);
+    expect(catalog.dataset[0]?.url).toBe(`https://wiki.kinic.xyz/db/${FEATURED_HUB_PACKS[0]!.databaseId}/Knowledge`);
+
+    const rootGraph = buildWikiDatabaseJsonLd({
+      databaseId: "db_2twvhhibmnzj",
+      nodePath: "/Knowledge",
+      title: "EU Digital Regulation",
+      description: "EU AI Act & CRA.",
+      canonicalPath: "/db/db_2twvhhibmnzj"
+    }) as { "@graph": Array<Record<string, unknown>> };
+    expect(rootGraph["@graph"][0]?.["@type"]).toBe("Dataset");
+
+    const articleGraph = buildWikiDatabaseJsonLd({
+      databaseId: "db_2twvhhibmnzj",
+      nodePath: "/Knowledge/eu-cra.md",
+      title: "EU CRA Deadlines",
+      description: "Reporting timeline.",
+      canonicalPath: "/db/db_2twvhhibmnzj/Knowledge/eu-cra.md"
+    }) as { "@graph": Array<Record<string, unknown>> };
+    expect(articleGraph["@graph"][0]?.["@type"]).toBe("TechArticle");
+    expect(articleGraph["@graph"][1]?.["@type"]).toBe("BreadcrumbList");
   });
 });

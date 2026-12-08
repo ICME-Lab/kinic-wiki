@@ -46,6 +46,10 @@ describe("public article SEO page", () => {
     expect(head.meta).toContainEqual({ title: data.summary.title });
     expect(head.meta).toContainEqual({ name: "description", content: data.summary.description });
     expect(head.links[0].href).toBe("/db/db_alpha/Knowledge/note.md");
+    expect(head.scripts).toHaveLength(1);
+    expect(head.scripts[0]?.type).toBe("application/ld+json");
+    expect(head.scripts[0]?.children).not.toContain("<");
+    expect(JSON.parse(head.scripts[0]!.children)["@graph"][0]["@type"]).toBe("TechArticle");
     expect(JSON.stringify(data)).not.toContain("TAIL_SENTINEL");
     expect(JSON.stringify(data).length).toBeLessThan(10_000);
     expect(api.readNode).toHaveBeenCalledTimes(1);
@@ -87,6 +91,7 @@ describe("public article SEO page", () => {
     const browserOnly = await loadWikiDatabasePageData("db_alpha", ["search"]);
     expect(renderToStaticMarkup(<WikiDatabaseDocument data={browserOnly} />)).toBe("");
     expect(wikiDatabaseHead(browserOnly).meta).toContainEqual({ name: "robots", content: "noindex,follow" });
+    expect(wikiDatabaseHead(browserOnly).scripts).toEqual([]);
     expect(api.readNode).not.toHaveBeenCalled();
   });
 });
