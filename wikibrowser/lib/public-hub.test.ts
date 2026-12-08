@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildAiChatLaunchUrls,
   buildCursorMcpInstallUrl,
   buildGroundedPromptForAi,
   buildHubClipMarkdown,
+  buildHubShareUrl,
   buildLandingJsonLd,
   buildWikiDatabaseJsonLd,
   CLAUDE_MCP_ADD_COMMAND,
   escapeLlmsMarkdownText,
   extractKnowledgePathsFromIndex,
   FEATURED_HUB_PACKS,
+  formatHubSnippetPlainText,
   formatLlmsTxt,
   hasHubDatasetTag,
   HUB_CLIP_STORAGE_KEY,
@@ -17,6 +20,7 @@ import {
   parseAskHubToolResult,
   parseMcpJsonRpcResponse,
   PUBLIC_HUB_MCP_URL,
+  readHubShareQuery,
   readPendingHubClip,
   safePublicHubNodeHref,
   serializeJsonLd
@@ -288,5 +292,40 @@ describe("public-hub helpers", () => {
     }) as { "@graph": Array<Record<string, unknown>> };
     expect(articleGraph["@graph"][0]?.["@type"]).toBe("TechArticle");
     expect(articleGraph["@graph"][1]?.["@type"]).toBe("BreadcrumbList");
+  });
+
+  it("builds and parses shareable hub query URLs and bounded ChatGPT/Claude launch links", () => {
+    const share = buildHubShareUrl("  EU CRA deadlines  ");
+    expect(share).toBe("https://wiki.kinic.xyz/?q=EU+CRA+deadlines#knowledge-hub");
+    expect(readHubShareQuery("?q=EU+CRA+deadlines")).toBe("EU CRA deadlines");
+    expect(readHubShareQuery("?q=%20%20")).toBeNull();
+
+    const longQuery = "a".repeat(400);
+    expect(readHubShareQuery(`?q=${longQuery}`)?.length).toBe(240);
+
+    const launch = buildAiChatLaunchUrls("EU CRA deadlines", [
+      {
+        databaseId: "db_2twvhhibmnzj",
+        databaseName: "EU Digital Regulation",
+        nodes: [
+          {
+            path: "/Knowledge/eu-cra.md",
+            href: "/db/db_2twvhhibmnzj/Knowledge/eu-cra.md",
+            content: "24-hour early warning deadline applies from September 2026."
+          }
+        ]
+      }
+    ]);
+    expect(launch.chatgpt.startsWith("https://chatgpt.com/?q=")).toBe(true);
+    expect(launch.claude.startsWith("https://claude.ai/new?q=")).toBe(true);
+    const decoded = decodeURIComponent(launch.chatgpt.split("?q=")[1] ?? "");
+    expect(decoded).toContain("Question: EU CRA deadlines");
+    expect(decoded).toContain("https://wiki.kinic.xyz/db/db_2twvhhibmnzj/Knowledge/eu-cra.md");
+
+    expect(
+      formatHubSnippetPlainText(
+        "# EU GDPR - **Domain**: `privacy` · **Primary Source**: [[/Sources/eurlex-gdpr.md|EUR-Lex GDPR]] and [Guide](https://example.com)"
+      )
+    ).toBe("EU GDPR - Domain: privacy · Primary Source: EUR-Lex GDPR and Guide");
   });
 });

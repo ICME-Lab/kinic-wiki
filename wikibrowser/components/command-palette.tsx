@@ -81,13 +81,16 @@ export function CommandPalette() {
     void navigate({ to: item.href });
     setOpen(false);
   };
+  const hideFloatingTrigger = pathname === "/";
   return (
     <Dialog.Root open={open} onOpenChange={(value) => { setOpen(value); setQuery(""); setSelected(0); }}>
-      <Dialog.Trigger asChild>
-        <button type="button" aria-label="Open command palette" title="Commands · ⌘K / Ctrl+K" className="fixed bottom-4 right-4 z-40 inline-flex h-9 items-center gap-2 rounded-xl border border-line bg-white/95 px-3 text-xs font-medium text-muted shadow-card backdrop-blur hover:bg-paper hover:text-ink">
-          <Command size={14} aria-hidden /><span>Commands</span><kbd className="hidden text-[10px] sm:inline">⌘K / Ctrl K</kbd>
-        </button>
-      </Dialog.Trigger>
+      {!hideFloatingTrigger ? (
+        <Dialog.Trigger asChild>
+          <button type="button" aria-label="Open command palette" title="Commands · ⌘K / Ctrl+K" className="fixed bottom-4 right-4 z-40 inline-flex h-9 items-center gap-2 rounded-xl border border-line bg-white/95 px-3 text-xs font-medium text-muted shadow-card backdrop-blur hover:bg-paper hover:text-ink">
+            <Command size={14} aria-hidden /><span>Commands</span><kbd className="hidden text-[10px] sm:inline">⌘K / Ctrl K</kbd>
+          </button>
+        </Dialog.Trigger>
+      ) : null}
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/20 backdrop-blur-sm" />
         <Dialog.Content onCloseAutoFocus={(event) => {

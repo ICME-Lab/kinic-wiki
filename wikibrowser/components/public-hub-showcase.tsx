@@ -2,20 +2,24 @@
 // What: Flagship zero-auth Public Knowledge Hub showcase: cross-pack live scenario check (up to 3 DBs), grounded AI prompt copy, Save to My Memory handoff, categorized pack directory, and tabbed AI/MCP setup.
 // Why: Present the hub as a calm, AI-native command surface (search first, chips second, inline results) and make Kinic Wiki's verified law, tax, and compliance packs immediately usable by everyday founders and professionals without login, while keeping 1-click developer MCP onboarding intact.
 
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowUpRight, BookmarkPlus, Check, Copy, ExternalLink, LoaderCircle, Plug, Scale, Search, Sparkles } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { ArrowUpRight, BookmarkPlus, Check, Copy, Link2, LoaderCircle, Plug, Scale, Search, Sparkles } from "lucide-react";
 import { AppLink as Link } from "@/components/app-link";
 import { useAppNavigate } from "@/lib/app-router";
 import {
+  buildAiChatLaunchUrls,
   buildCursorMcpInstallUrl,
   buildGroundedPromptForAi,
+  buildHubShareUrl,
   CLAUDE_MCP_ADD_COMMAND,
   CODEX_MCP_ADD_COMMAND,
   FEATURED_HUB_PACKS,
+  formatHubSnippetPlainText,
   HUB_DEMO_PRESETS,
   HUB_PACK_GROUPS,
   parseAskHubToolResult,
   PUBLIC_HUB_MCP_URL,
+  readHubShareQuery,
   savePendingHubClip,
   type HubPackGroup,
   type HubPromptResultGroup
@@ -25,7 +29,6 @@ import { databaseRouteBase } from "@/lib/share-links";
 type DemoResponse = {
   question: string;
   groups: HubPromptResultGroup[];
-  elapsedMs: number;
 };
 
 type ConnectTab = "apps" | "cursor" | "cli";
@@ -68,7 +71,6 @@ export function PublicHubShowcase() {
     const seq = (requestSeqRef.current += 1);
     setLoading(true);
     setError(null);
-    const startedAt = performance.now();
     try {
       const response = await fetch(PUBLIC_HUB_MCP_URL, {
         method: "POST",
@@ -100,9 +102,16 @@ export function PublicHubShowcase() {
       if (requestSeqRef.current !== seq) return;
       setDemoResult({
         question: trimmed,
-        groups,
-        elapsedMs: Math.round(performance.now() - startedAt)
+        groups
       });
+      if (typeof window !== "undefined") {
+        try {
+          const shareUrl = new URL(buildHubShareUrl(trimmed, window.location.origin));
+          window.history.replaceState(null, "", `${shareUrl.pathname}${shareUrl.search}${shareUrl.hash}`);
+        } catch {
+          // Ignore history API restrictions.
+        }
+      }
     } catch (err) {
       if (requestSeqRef.current !== seq) return;
       if (err instanceof DOMException && err.name === "AbortError") return;
@@ -114,6 +123,21 @@ export function PublicHubShowcase() {
       }
     }
   }
+
+  const initialQueryRanRef = useRef(false);
+  useEffect(() => {
+    if (initialQueryRanRef.current || typeof window === "undefined") return;
+    initialQueryRanRef.current = true;
+    const sharedQuery = readHubShareQuery(window.location.search);
+    if (sharedQuery) {
+      setActivePresetId(null);
+      setQuestion(sharedQuery);
+      void runDemo(sharedQuery);
+    }
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -214,22 +238,75 @@ export function PublicHubShowcase() {
 
             {demoResult ? (
               <div className="border-t border-line px-3 py-5 sm:px-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-xs text-muted">
-                    <strong className="font-semibold text-ink">{demoResult.groups.length} {demoResult.groups.length === 1 ? "pack" : "packs"}</strong> matched in{" "}
-                    <span className="font-mono text-ink">{demoResult.elapsedMs}ms</span>
-                  </p>
-                  <button
-                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-full bg-action px-3.5 text-xs font-semibold text-onAction transition-colors hover:bg-actionHover ${focusRing}`}
-                    onClick={() => void copyText("grounded-prompt", buildGroundedPromptForAi(demoResult.question, demoResult.groups))}
-                    type="button"
-                  >
-                    {copiedKey === "grounded-prompt" ? <Check aria-hidden size={13} /> : <Copy aria-hidden size={13} />}
-                    <span>{copiedKey === "grounded-prompt" ? "Copied prompt" : "Copy for Claude / ChatGPT"}</span>
-                  </button>
-                </div>
+                {(() => {
+                  const chatUrls = buildAiChatLaunchUrls(demoResult.question, demoResult.groups);
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <p className="text-xs text-muted">
+                        <strong className="font-semibold text-ink">
+                          {demoResult.groups.length} {demoResult.groups.length === 1 ? "pack" : "packs"}
+                        </strong>{" "}
+                        matched
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          className={`inline-flex min-h-9 items-center gap-1 rounded-full bg-action px-3.5 text-xs font-semibold text-onAction no-underline transition-colors hover:bg-actionHover ${focusRing}`}
+                          href={chatUrls.chatgpt}
+                          rel="noopener noreferrer"
+                          target="_blank"
+                        >
+                          <span>Ask ChatGPT</span>
+                          <ArrowUpRight aria-hidden size={13} />
+                        </a>
+                        <a
+                          className={`inline-flex min-h-9 items-center gap-1 rounded-full bg-white px-3.5 text-xs font-semibold text-ink no-underline ring-1 ring-line transition-colors hover:bg-paper ${focusRing}`}
+                          href={chatUrls.claude}
+                          rel="noopener noreferrer"
+                          target="_blank"
+                        >
+                          <span>Ask Claude</span>
+                          <ArrowUpRight aria-hidden size={13} />
+                        </a>
+                        <button
+                          aria-label={copiedKey === "grounded-prompt" ? "Copied prompt" : "Copy prompt"}
+                          className={`inline-flex h-9 w-9 items-center justify-center rounded-full bg-white text-muted ring-1 ring-line transition-colors hover:bg-paper hover:text-ink ${focusRing}`}
+                          onClick={() => void copyText("grounded-prompt", buildGroundedPromptForAi(demoResult.question, demoResult.groups))}
+                          title={copiedKey === "grounded-prompt" ? "Copied prompt" : "Copy prompt"}
+                          type="button"
+                        >
+                          {copiedKey === "grounded-prompt" ? <Check aria-hidden size={14} /> : <Copy aria-hidden size={14} />}
+                        </button>
+                        <button
+                          aria-label={copiedKey === "share-link" ? "Link copied" : "Copy shareable link"}
+                          className={`inline-flex h-9 w-9 items-center justify-center rounded-full bg-white text-muted ring-1 ring-line transition-colors hover:bg-paper hover:text-ink ${focusRing}`}
+                          onClick={() =>
+                            void copyText(
+                              "share-link",
+                              buildHubShareUrl(
+                                demoResult.question,
+                                typeof window !== "undefined" ? window.location.origin : undefined
+                              )
+                            )
+                          }
+                          title={copiedKey === "share-link" ? "Link copied" : "Copy shareable link"}
+                          type="button"
+                        >
+                          {copiedKey === "share-link" ? <Check aria-hidden size={14} /> : <Link2 aria-hidden size={14} />}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
 
-                <div className="mt-4 grid gap-3 lg:grid-cols-3">
+                <div
+                  className={`mt-4 grid gap-3 ${
+                    demoResult.groups.length === 1
+                      ? "grid-cols-1"
+                      : demoResult.groups.length === 2
+                        ? "lg:grid-cols-2"
+                        : "lg:grid-cols-3"
+                  }`}
+                >
                   {demoResult.groups.map((group) => (
                     <div key={group.databaseId} className="flex min-w-0 flex-col rounded-2xl bg-paper p-4">
                       <div className="flex items-center justify-between gap-2">
@@ -250,15 +327,10 @@ export function PublicHubShowcase() {
                             >
                               {node.path}
                             </Link>
-                            <p className="mt-1.5 line-clamp-3 text-xs leading-5 text-muted">{node.content}</p>
-                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                              <Link
-                                className={`inline-flex min-h-9 items-center gap-1 rounded-md text-xs font-medium text-muted no-underline hover:text-ink ${focusRing}`}
-                                href={node.href}
-                              >
-                                <span>Source</span>
-                                <ExternalLink aria-hidden size={11} />
-                              </Link>
+                            <p className="mt-1.5 line-clamp-3 text-xs leading-5 text-muted">
+                              {formatHubSnippetPlainText(node.content)}
+                            </p>
+                            <div className="mt-2.5 flex justify-end">
                               <button
                                 className={`inline-flex min-h-9 items-center gap-1.5 rounded-full bg-white px-3 text-xs font-semibold text-accentText ring-1 ring-accentLine transition-colors hover:bg-accentSoft ${focusRing}`}
                                 onClick={() => handleSaveToMyMemory(group, node)}

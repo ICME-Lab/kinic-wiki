@@ -198,6 +198,72 @@ export function buildGroundedPromptForAi(question: string, groups: readonly HubP
   return lines.join("\n");
 }
 
+const MAX_SHARE_QUERY_CHARS = 240;
+const MAX_CHAT_LAUNCH_PROMPT_CHARS = 1800;
+
+export function formatHubSnippetPlainText(raw: string): string {
+  return raw
+    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/gu, "$2")
+    .replace(/\[\[([^\]]+)\]\]/gu, (_match, target: string) => {
+      const leaf = target.split("/").pop() ?? target;
+      return leaf.replace(/\.md$/u, "");
+    })
+    .replace(/\[([^\]]+)\]\((?:[^)]+)\)/gu, "$1")
+    .replace(/`([^`]+)`/gu, "$1")
+    .replace(/\*\*([^*]+)\*\*/gu, "$1")
+    .replace(/__([^_]+)__/gu, "$1")
+    .replace(/(^|\s)#{1,6}\s+/gu, "$1")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
+export function buildHubShareUrl(question: string, origin = SITE_ORIGIN): string {
+  const trimmed = question.trim().slice(0, MAX_SHARE_QUERY_CHARS);
+  const url = new URL("/", origin);
+  if (trimmed) {
+    url.searchParams.set("q", trimmed);
+  }
+  url.hash = "knowledge-hub";
+  return url.toString();
+}
+
+export function readHubShareQuery(search: string): string | null {
+  try {
+    const raw = new URLSearchParams(search).get("q");
+    if (!raw) return null;
+    const trimmed = raw.trim().slice(0, MAX_SHARE_QUERY_CHARS);
+    return trimmed || null;
+  } catch {
+    return null;
+  }
+}
+
+export function buildAiChatLaunchUrls(
+  question: string,
+  groups: readonly HubPromptResultGroup[]
+): { chatgpt: string; claude: string } {
+  const lines: string[] = [
+    "Answer using ONLY these verified Kinic Wiki Knowledge Hub notes and cite each source path:",
+    "",
+    `Question: ${question.trim().slice(0, MAX_SHARE_QUERY_CHARS)}`,
+    "",
+    "Sources:"
+  ];
+  for (const group of groups.slice(0, 3)) {
+    for (const node of group.nodes.slice(0, 2)) {
+      const fullUrl = new URL(node.href, SITE_ORIGIN).toString();
+      const snippet = node.content.replace(/\s+/gu, " ").trim().slice(0, 240);
+      lines.push(`- [${group.databaseName}] ${node.path} (${fullUrl}): ${snippet}`);
+    }
+  }
+  const prompt = lines.join("\n").slice(0, MAX_CHAT_LAUNCH_PROMPT_CHARS);
+  const encoded = encodeURIComponent(prompt);
+  return {
+    chatgpt: `https://chatgpt.com/?q=${encoded}`,
+    claude: `https://claude.ai/new?q=${encoded}`
+  };
+}
+
 export function hubClipDisplayTitle(nodePath: string): string {
   const fileName = nodePath.split("/").pop() ?? "";
   const cleaned = fileName.replace(/\.md$/u, "").replace(/[-_]+/g, " ").trim();
@@ -363,9 +429,10 @@ export function parseAskHubToolResult(rawText: string, expectedId: number, maxNo
       if (nodes.length >= maxNodesPerPack) break;
     }
     if (nodes.length > 0) {
+      const featured = FEATURED_HUB_PACKS.find((pack) => pack.databaseId === entry.database_id);
       groups.push({
         databaseId: entry.database_id,
-        databaseName: entry.name || entry.database_id,
+        databaseName: featured?.title || entry.name || entry.database_id,
         nodes
       });
     }
