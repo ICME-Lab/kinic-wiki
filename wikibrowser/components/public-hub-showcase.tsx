@@ -137,38 +137,26 @@ export function PublicHubShowcase() {
     activeGroup === "All" ? FEATURED_HUB_PACKS : FEATURED_HUB_PACKS.filter((pack) => pack.group === activeGroup);
 
   return (
-    <section className="border-b border-line bg-paper px-4 py-16 sm:px-6 sm:py-20" id="knowledge-hub">
+    <section className="border-b border-line bg-paper px-4 py-14 sm:px-6 sm:py-16" id="knowledge-hub">
       <div className="mx-auto max-w-[1180px]">
-        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
-          <div className="max-w-[760px]">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
             <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.16em] text-accentText">
               <Scale aria-hidden size={14} />
-              <span>Verified Law, Tax &amp; Compliance Packs · Free, No Login</span>
+              <span>Law &amp; Tax Knowledge Hub · Free, No Login</span>
             </p>
-            <h2 className="mt-3 text-3xl font-semibold leading-tight tracking-[-0.022em] text-ink sm:text-4xl">
-              Check real-world legal, tax &amp; platform rules — with primary sources attached.
+            <h2 className="mt-2.5 text-2xl font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-3xl">
+              Check official rules across 19 verified packs.
             </h2>
           </div>
-          <p className="max-w-[420px] text-sm leading-6 text-muted">
-            Ordinary AI guesses on laws and store policies. Search 19 curated official packs across Japan tax, EU law, US startups, Stripe, and App Store review — then copy into Claude/ChatGPT or save to your own memory.
-          </p>
+          <span className="rounded-full border border-accentLine bg-white px-3 py-1 text-xs font-semibold text-accentText">
+            Up to 3 packs per query
+          </span>
         </div>
 
         {/* Main interactive cross-pack check */}
-        <div className="mt-8 rounded-2xl border border-accentLine bg-white p-5 shadow-card sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-base font-semibold text-ink sm:text-lg">Try a real-world scenario (searches up to 3 packs at once)</h3>
-              <p className="mt-0.5 text-xs text-muted">
-                No legal jargon required — pick your situation below or type your own question in Japanese or English.
-              </p>
-            </div>
-            <span className="rounded-full border border-accentLine bg-accentSoft px-3 py-1 text-xs font-semibold text-accentText">
-              Instant · Zero login
-            </span>
-          </div>
-
-          <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-6 rounded-2xl border border-accentLine bg-white p-4 shadow-card sm:p-5">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {HUB_DEMO_PRESETS.map((preset) => {
               const selected = activePresetId === preset.id;
               return (
@@ -195,7 +183,7 @@ export function PublicHubShowcase() {
             })}
           </div>
 
-          <form className="mt-4 flex flex-col gap-2 sm:flex-row" onSubmit={handleSubmit}>
+          <form className="mt-3.5 flex flex-col gap-2 sm:flex-row" onSubmit={handleSubmit}>
             <label className="sr-only" htmlFor="hub-demo-question">
               Ask the verified Knowledge Hub
             </label>
@@ -206,7 +194,7 @@ export function PublicHubShowcase() {
                 setActivePresetId(null);
                 setQuestion(event.target.value);
               }}
-              placeholder="e.g. 日本のインボイス2割特例 / EU CRA deadlines / App Store 3.1.1 IAP..."
+              placeholder="Ask in English or Japanese (e.g. インボイス2割特例, EU CRA, Form 5472)..."
               type="text"
               value={question}
             />
@@ -216,28 +204,27 @@ export function PublicHubShowcase() {
               type="submit"
             >
               <Sparkles aria-hidden size={15} />
-              <span>{loading ? "Checking packs..." : "Check official rules"}</span>
+              <span>{loading ? "Checking..." : "Check rules"}</span>
             </button>
           </form>
 
-          <p className="mt-2.5 text-xs leading-5 text-muted">
-            Primary-source reference only — not legal or tax advice. Always verify critical filings or compliance decisions with qualified counsel or official agencies.
+          <p className="mt-2 text-xs text-muted">
+            Primary-source reference only — not legal or tax advice.
           </p>
 
           <div aria-live="polite">
             {error ? (
-              <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-900" role="alert">
+              <p className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-900" role="alert">
                 {error}
               </p>
             ) : null}
 
             {demoResult ? (
-              <div className="mt-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-paper px-4 py-3">
+              <div className="mt-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-paper px-3.5 py-2.5">
                   <div className="text-xs text-muted">
-                    Found verified primary-source notes across{" "}
-                    <strong className="text-ink">{demoResult.groups.length} official {demoResult.groups.length === 1 ? "pack" : "packs"}</strong>{" "}
-                    in <span className="font-mono text-ink">{demoResult.elapsedMs}ms</span>
+                    <strong className="text-ink">{demoResult.groups.length} {demoResult.groups.length === 1 ? "pack" : "packs"}</strong> matched in{" "}
+                    <span className="font-mono text-ink">{demoResult.elapsedMs}ms</span>
                   </div>
                   <button
                     className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-action bg-action px-3 py-1.5 text-xs font-bold text-onAction hover:border-actionHover hover:bg-actionHover ${focusRing}`}
@@ -245,23 +232,23 @@ export function PublicHubShowcase() {
                     type="button"
                   >
                     {copiedKey === "grounded-prompt" ? <Check aria-hidden size={13} /> : <Copy aria-hidden size={13} />}
-                    <span>{copiedKey === "grounded-prompt" ? "Copied prompt with sources" : "Copy with sources for Claude / ChatGPT"}</span>
+                    <span>{copiedKey === "grounded-prompt" ? "Copied prompt" : "Copy for Claude / ChatGPT"}</span>
                   </button>
                 </div>
 
                 <div className="grid gap-3 lg:grid-cols-3">
                   {demoResult.groups.map((group) => (
-                    <div key={group.databaseId} className="flex flex-col rounded-xl border border-line bg-paper p-4">
-                      <div className="flex items-center justify-between gap-2 border-b border-line pb-2.5">
+                    <div key={group.databaseId} className="flex flex-col rounded-xl border border-line bg-paper p-3.5">
+                      <div className="flex items-center justify-between gap-2 border-b border-line pb-2">
                         <span className="text-sm font-semibold text-ink">{group.databaseName}</span>
                         <Link
                           className={`shrink-0 text-xs font-semibold text-accentText no-underline hover:underline ${focusRing}`}
                           href={databaseRouteBase(group.databaseId)}
                         >
-                          Browse pack →
+                          Open →
                         </Link>
                       </div>
-                      <ul className="mt-3 flex-1 space-y-2.5">
+                      <ul className="mt-2.5 flex-1 space-y-2">
                         {group.nodes.map((node) => (
                           <li key={node.path} className="rounded-lg border border-line bg-white p-3">
                             <Link
@@ -270,13 +257,13 @@ export function PublicHubShowcase() {
                             >
                               {node.path}
                             </Link>
-                            <p className="mt-1.5 text-xs leading-5 text-muted">{node.content}</p>
-                            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
+                            <p className="mt-1 line-clamp-3 text-xs leading-5 text-muted">{node.content}</p>
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
                               <Link
                                 className={`inline-flex min-h-9 items-center gap-1 text-xs font-semibold text-muted no-underline hover:text-ink ${focusRing}`}
                                 href={node.href}
                               >
-                                <span>Read full note</span>
+                                <span>Source</span>
                                 <ExternalLink aria-hidden size={11} />
                               </Link>
                               <button
@@ -295,23 +282,16 @@ export function PublicHubShowcase() {
                   ))}
                 </div>
               </div>
-            ) : (
-              <div className="mt-4 rounded-xl border border-dashed border-line bg-paper px-4 py-4 text-xs leading-5 text-muted">
-                Pick any scenario above or click <strong className="text-ink">Check official rules</strong> to retrieve live primary-source notes across multiple verified packs, copy them into Claude/ChatGPT, or save any rule to your personal memory.
-              </div>
-            )}
+            ) : null}
           </div>
         </div>
 
         {/* Categorized pack directory */}
-        <div className="mt-10">
+        <div className="mt-8">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-            <div>
-              <h3 className="text-base font-semibold text-ink">Explore verified Knowledge Hub packs</h3>
-              <p className="mt-0.5 text-xs text-muted">
-                Showing {FEATURED_HUB_PACKS.length} featured packs from our live public Knowledge Hub.
-              </p>
-            </div>
+            <h3 className="text-sm font-semibold text-ink">
+              Featured packs ({FEATURED_HUB_PACKS.length} of 19)
+            </h3>
             <fieldset className="flex flex-wrap gap-1.5 border-0 p-0" aria-label="Filter packs by category">
               {HUB_PACK_GROUPS.map((group) => {
                 const selected = activeGroup === group;
@@ -334,10 +314,10 @@ export function PublicHubShowcase() {
             </fieldset>
           </div>
 
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {visiblePacks.map((pack) => (
               <Link
-                className={`group flex flex-col rounded-xl border border-line bg-white p-4 no-underline transition-colors hover:border-accentLine ${focusRing}`}
+                className={`group flex flex-col rounded-xl border border-line bg-white p-3.5 no-underline transition-colors hover:border-accentLine ${focusRing}`}
                 href={databaseRouteBase(pack.databaseId)}
                 key={pack.databaseId}
               >
@@ -345,36 +325,28 @@ export function PublicHubShowcase() {
                   <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-accentText">
                     {pack.category}
                   </span>
-                  <span className="text-xs font-semibold text-muted group-hover:text-accentText">Open →</span>
+                  <span className="text-xs font-semibold text-muted group-hover:text-accentText">→</span>
                 </div>
-                <p className="mt-2 text-sm font-semibold text-ink">{pack.title}</p>
-                <p className="mt-1.5 text-xs leading-5 text-muted">{pack.summary}</p>
+                <p className="mt-1.5 text-sm font-semibold text-ink">{pack.title}</p>
+                <p className="mt-1 line-clamp-1 text-xs text-muted">{pack.summary}</p>
               </Link>
             ))}
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-            <span>Looking for the full list of all 19 public datasets?</span>
-            <div className="flex flex-wrap gap-4">
-              <Link className={`font-semibold text-accentText no-underline hover:underline ${focusRing}`} href="/dashboard#public-databases">
-                Browse all public packs →
-              </Link>
-              <a className={`font-mono font-semibold text-muted no-underline hover:text-accentText hover:underline ${focusRing}`} href="/llms.txt">
-                /llms.txt catalog
-              </a>
-            </div>
+          <div className="mt-3 flex flex-wrap items-center justify-end gap-4 text-xs">
+            <Link className={`font-semibold text-accentText no-underline hover:underline ${focusRing}`} href="/dashboard#public-databases">
+              All 19 packs →
+            </Link>
+            <a className={`font-mono font-semibold text-muted no-underline hover:text-accentText hover:underline ${focusRing}`} href="/llms.txt">
+              /llms.txt
+            </a>
           </div>
         </div>
 
         {/* Connect all 19 packs to your AI */}
-        <div className="mt-10 rounded-2xl border border-line bg-white p-5 sm:p-6">
+        <div className="mt-8 rounded-2xl border border-line bg-white p-4 sm:p-5">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-            <div>
-              <h3 className="text-base font-semibold text-ink">Connect all 19 public packs to your AI — free, no login</h3>
-              <p className="mt-0.5 text-xs text-muted">
-                Add one URL to Claude, ChatGPT, Cursor, or your coding agent so it checks primary sources automatically.
-              </p>
-            </div>
+            <h3 className="text-sm font-semibold text-ink">Connect all 19 packs to your AI (free)</h3>
             <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Public Hub connection methods">
               {(
                 [

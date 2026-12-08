@@ -18,35 +18,31 @@ const CLIENT_GUIDES: Record<
   {
     label: string;
     steps: string[];
-    tip: string;
   }
 > = {
   claude: {
     label: "Claude",
     steps: [
-      "Open Claude Settings → Connectors (or Integrations) and choose Add custom connector.",
-      `Paste ${PRIVATE_MCP_ENDPOINT} as the Remote MCP Server URL.`,
-      "Sign in with your passkey / Internet Identity once, then ask Claude to recall or update your memory."
-    ],
-    tip: 'Try asking: "Check my Kinic memory for my preferences and recent notes."'
+      "Open Claude Settings → Connectors.",
+      "Add custom connector and paste the URL above.",
+      "Sign in once — ask Claude to check your memory."
+    ]
   },
   chatgpt: {
     label: "ChatGPT",
     steps: [
-      "Open ChatGPT Settings → Apps & Connectors (Developer mode / MCP) and click Add connector.",
-      `Enter ${PRIVATE_MCP_ENDPOINT} as the MCP server URL.`,
-      "Authorize with Internet Identity, then reference your saved notes and context in any chat."
-    ],
-    tip: 'Try asking: "Search my Kinic memory for notes I saved this week and summarize them."'
+      "Open ChatGPT Settings → Apps & Connectors.",
+      "Add connector and paste the URL above.",
+      "Sign in once — reference your notes in any chat."
+    ]
   },
   agents: {
     label: "Codex / Claude Code",
     steps: [
-      `Add ${PRIVATE_MCP_ENDPOINT} as a remote MCP server, or install kinic-vfs-cli for scripted workflows.`,
-      "Link your memory database once so every coding session recalls past decisions and reusable skills.",
-      "Capture new lessons automatically under /Memory and /Skills."
-    ],
-    tip: "See Docs → CLI & MCP for copy-paste config snippets."
+      "Add the URL above as a remote MCP server.",
+      "Or install kinic-vfs-cli for terminal workflows.",
+      "Recall decisions and skills automatically."
+    ]
   }
 };
 
@@ -73,20 +69,12 @@ export function ConnectAiCard({ defaultCollapsed = false }: { defaultCollapsed?:
       className="rounded-xl border border-accentLine bg-white p-4 shadow-sm sm:p-5"
       aria-labelledby="connect-ai-heading"
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <p className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-accentText">
-            <Sparkles aria-hidden size={13} />
-            <span>Use your memory everywhere</span>
-          </p>
-          <h2 id="connect-ai-heading" className="mt-1 text-base font-semibold text-ink sm:text-lg">
-            Connect your memory to Claude, ChatGPT, or your phone
+          <h2 id="connect-ai-heading" className="inline-flex items-center gap-1.5 text-base font-semibold text-ink">
+            <Sparkles aria-hidden size={15} className="text-accentText" />
+            <span>Connect to Claude or ChatGPT</span>
           </h2>
-          {!collapsed ? (
-            <p className="mt-1 text-xs leading-5 text-muted sm:text-sm">
-              Your memory is most useful when your everyday AI reads it automatically. Copy your private MCP URL once to connect.
-            </p>
-          ) : null}
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -185,10 +173,9 @@ export function ConnectAiCard({ defaultCollapsed = false }: { defaultCollapsed?:
                 ))}
               </ol>
 
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-                <span>{guide.tip}</span>
+              <div className="mt-2.5 flex justify-end text-xs">
                 <a className="font-semibold text-accentText no-underline hover:underline" href="/docs">
-                  Full connection docs →
+                  Docs →
                 </a>
               </div>
             </div>

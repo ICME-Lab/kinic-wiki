@@ -10,15 +10,15 @@ const MOBILE_VIEWPORTS = [
 test("renders the home calls to action and follows internal routes", async ({ page }) => {
   await page.goto("/");
 
-  await expect(page.getByRole("heading", { level: 1, name: "One verified memory across every AI you use." })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /Check real-world legal, tax & platform rules/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "One verified memory for every AI." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Check official rules across 19 verified packs/ })).toBeVisible();
 
   const primaryNavigation = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(primaryNavigation.getByRole("link", { name: "Open Dashboard" })).toHaveAttribute("href", "/dashboard");
 
   const memoryFlow = page.getByRole("link", { name: /See how it works/ });
   await followInternalLink(page, memoryFlow, "#memory-flow", /\/#memory-flow$/);
-  await expect(page.getByRole("heading", { name: "Save the context. Let it organize. Reuse it anywhere." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Save once. Reuse everywhere." })).toBeVisible();
 
   await expectExternalLink(page.getByRole("link", { name: "Get the iOS app" }), APP_STORE_URL);
   await expectExternalLink(page.getByRole("link", { name: "Install Clipper" }), CLIPPER_STORE_URL);

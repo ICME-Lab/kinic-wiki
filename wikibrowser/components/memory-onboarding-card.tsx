@@ -29,13 +29,13 @@ export function MemoryOnboardingCard({
             <Sparkles aria-hidden size={13} />
             <span>First 5 minutes</span>
           </p>
-          <h2 id="memory-onboarding-heading" className="mt-1.5 text-lg font-semibold text-ink sm:text-xl">
-            Start your first personal AI memory{freeGrantAvailable ? " — free" : ""}
+          <h2 id="memory-onboarding-heading" className="mt-1 text-lg font-semibold text-ink">
+            Create your personal AI memory{freeGrantAvailable ? " (free)" : ""}
           </h2>
-          <p className="mt-1.5 text-sm leading-6 text-muted">
+          <p className="mt-1 text-xs text-muted">
             {freeGrantAvailable
-              ? "Your account includes a free starter memory — no wallet or token setup needed. Create it in one click, add 3 lines about yourself, and try asking it a question."
-              : "Create a personal memory workspace to save articles, preferences, and AI chats in one inspectable place."}
+              ? "Free starter memory included — no wallet or token needed."
+              : "Keep your notes, profile, and saved rules in one place."}
           </p>
         </div>
 
@@ -62,33 +62,27 @@ export function MemoryOnboardingCard({
         </div>
       </div>
 
-      <ol className="mt-5 grid gap-3 sm:grid-cols-3">
-        <li className="rounded-lg border border-line bg-white p-3.5">
+      <ol className="mt-4 grid gap-2.5 sm:grid-cols-3">
+        <li className="rounded-lg border border-line bg-white p-3">
           <div className="flex items-center gap-2 text-xs font-semibold text-ink">
             <UserRound aria-hidden size={14} className="text-accentText" />
-            <span>1. Add a 3-line profile</span>
+            <span>1. 3-line profile</span>
           </div>
-          <p className="mt-1.5 text-xs leading-5 text-muted">
-            Save your role, current focus, and preferred writing style under <code className="rounded bg-paper px-1">/Memory/profile.md</code>.
-          </p>
+          <p className="mt-1 text-xs text-muted">Save your role and style once.</p>
         </li>
-        <li className="rounded-lg border border-line bg-white p-3.5">
+        <li className="rounded-lg border border-line bg-white p-3">
           <div className="flex items-center gap-2 text-xs font-semibold text-ink">
             <BookOpen aria-hidden size={14} className="text-accentText" />
-            <span>2. Drop a URL or quick note</span>
+            <span>2. Drop a note or URL</span>
           </div>
-          <p className="mt-1.5 text-xs leading-5 text-muted">
-            Use Quick Capture in the sidebar (or Chrome Clipper / iOS Share) and let Kinic file it into the right store automatically.
-          </p>
+          <p className="mt-1 text-xs text-muted">Auto-sorted into clean Markdown.</p>
         </li>
-        <li className="rounded-lg border border-line bg-white p-3.5">
+        <li className="rounded-lg border border-line bg-white p-3">
           <div className="flex items-center gap-2 text-xs font-semibold text-ink">
             <MessageSquareText aria-hidden size={14} className="text-accentText" />
-            <span>3. Ask &amp; verify with citations</span>
+            <span>3. Ask with citations</span>
           </div>
-          <p className="mt-1.5 text-xs leading-5 text-muted">
-            Ask a question in the Query tab or connect Claude / ChatGPT via MCP — every answer links back to notes you can fix in one click.
-          </p>
+          <p className="mt-1 text-xs text-muted">Verify and fix notes in 1 click.</p>
         </li>
       </ol>
     </section>
