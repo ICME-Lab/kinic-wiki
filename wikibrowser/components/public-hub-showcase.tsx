@@ -14,6 +14,7 @@ import {
   CLAUDE_MCP_ADD_COMMAND,
   CODEX_MCP_ADD_COMMAND,
   FEATURED_HUB_PACKS,
+  formatHubSnippetPlainText,
   HUB_DEMO_PRESETS,
   HUB_PACK_GROUPS,
   parseAskHubToolResult,
@@ -325,7 +326,9 @@ export function PublicHubShowcase() {
                             >
                               {node.path}
                             </Link>
-                            <p className="mt-1.5 line-clamp-3 text-xs leading-5 text-muted">{node.content}</p>
+                            <p className="mt-1.5 line-clamp-3 text-xs leading-5 text-muted">
+                              {formatHubSnippetPlainText(node.content)}
+                            </p>
                             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                               <Link
                                 className={`inline-flex min-h-9 items-center gap-1 rounded-md text-xs font-medium text-muted no-underline hover:text-ink ${focusRing}`}

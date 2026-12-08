@@ -11,6 +11,7 @@ import {
   escapeLlmsMarkdownText,
   extractKnowledgePathsFromIndex,
   FEATURED_HUB_PACKS,
+  formatHubSnippetPlainText,
   formatLlmsTxt,
   hasHubDatasetTag,
   HUB_CLIP_STORAGE_KEY,
@@ -320,5 +321,11 @@ describe("public-hub helpers", () => {
     const decoded = decodeURIComponent(launch.chatgpt.split("?q=")[1] ?? "");
     expect(decoded).toContain("Question: EU CRA deadlines");
     expect(decoded).toContain("https://wiki.kinic.xyz/db/db_2twvhhibmnzj/Knowledge/eu-cra.md");
+
+    expect(
+      formatHubSnippetPlainText(
+        "# EU GDPR - **Domain**: `privacy` · **Primary Source**: [[/Sources/eurlex-gdpr.md|EUR-Lex GDPR]] and [Guide](https://example.com)"
+      )
+    ).toBe("EU GDPR - Domain: privacy · Primary Source: EUR-Lex GDPR and Guide");
   });
 });

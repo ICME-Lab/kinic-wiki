@@ -201,6 +201,22 @@ export function buildGroundedPromptForAi(question: string, groups: readonly HubP
 const MAX_SHARE_QUERY_CHARS = 240;
 const MAX_CHAT_LAUNCH_PROMPT_CHARS = 1800;
 
+export function formatHubSnippetPlainText(raw: string): string {
+  return raw
+    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/gu, "$2")
+    .replace(/\[\[([^\]]+)\]\]/gu, (_match, target: string) => {
+      const leaf = target.split("/").pop() ?? target;
+      return leaf.replace(/\.md$/u, "");
+    })
+    .replace(/\[([^\]]+)\]\((?:[^)]+)\)/gu, "$1")
+    .replace(/`([^`]+)`/gu, "$1")
+    .replace(/\*\*([^*]+)\*\*/gu, "$1")
+    .replace(/__([^_]+)__/gu, "$1")
+    .replace(/(^|\s)#{1,6}\s+/gu, "$1")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
 export function buildHubShareUrl(question: string, origin = SITE_ORIGIN): string {
   const trimmed = question.trim().slice(0, MAX_SHARE_QUERY_CHARS);
   const url = new URL("/", origin);
