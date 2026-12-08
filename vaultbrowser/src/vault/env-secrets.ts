@@ -74,7 +74,7 @@ function skipToNextLine(source: string, index: number): number {
 }
 
 export function parseEnvTextStrict(text: string): ParseEnvResult {
-  const source = text.replace(/\r\n?/gu, "\n");
+  const source = text.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n");
   const entries: EnvEntry[] = [];
   let i = 0;
 
@@ -103,8 +103,14 @@ export function parseEnvTextStrict(text: string): ParseEnvResult {
 
     const lineEnd = source.indexOf("\n", i);
     const segmentEnd = lineEnd === -1 ? source.length : lineEnd;
-    const eqIndex = source.indexOf("=", i);
-    if (eqIndex === -1 || eqIndex >= segmentEnd) {
+    let eqIndex = -1;
+    for (let p = i; p < segmentEnd; p += 1) {
+      if (source[p] === "=") {
+        eqIndex = p;
+        break;
+      }
+    }
+    if (eqIndex === -1) {
       i = segmentEnd + 1;
       continue;
     }

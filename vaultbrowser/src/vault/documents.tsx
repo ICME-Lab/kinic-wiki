@@ -799,17 +799,19 @@ function Documents({
                     onChange={(e) => {
                       const nextKind = e.target.value as EditorKind;
                       if (nextKind === "env" && kind === "note") {
-                        if (body.trim()) {
+                        if (!body.trim()) {
+                          setEnvEntries([{ ...emptyEnvEntry, id: nextEnvId.current++ }]);
+                        } else {
                           const parsed = parseEnvTextStrict(body);
-                          if (!parsed.error && parsed.entries.length > 0) {
-                            setEnvEntries(
-                              parsed.entries.map((entry) => ({ ...entry, id: nextEnvId.current++ })),
-                            );
-                          }
+                          if (parsed.error) return;
+                          setEnvEntries(
+                            parsed.entries.length > 0
+                              ? parsed.entries.map((entry) => ({ ...entry, id: nextEnvId.current++ }))
+                              : [{ ...emptyEnvEntry, id: nextEnvId.current++ }],
+                          );
                         }
                       } else if (nextKind === "note" && kind === "env") {
-                        const serialized = serializeEnvEntries(envEntries);
-                        if (serialized) setBody(serialized);
+                        setBody(serializeEnvEntries(envEntries));
                       }
                       setKind(nextKind);
                       changed();

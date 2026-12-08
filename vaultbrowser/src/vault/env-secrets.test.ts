@@ -134,6 +134,21 @@ describe("env-secrets", () => {
     expect(envEntriesProblem([{ key: "OK_KEY", value: "secret" }])).toBeUndefined();
   });
 
+  it("strips leading UTF-8 BOM before parsing export lines and handles many non-assignment lines linearly", () => {
+    const withBom = "\uFEFFexport FIRST=1\nSECOND=2";
+    expect(parseEnvTextStrict(withBom)).toEqual({
+      entries: [
+        { key: "FIRST", value: "1" },
+        { key: "SECOND", value: "2" },
+      ],
+    });
+
+    const manyNonAssignment = `${"plain-line-without-equals\n".repeat(4000)}TAIL=ok`;
+    expect(parseEnvTextStrict(manyNonAssignment)).toEqual({
+      entries: [{ key: "TAIL", value: "ok" }],
+    });
+  });
+
   it("preserves text/x-dotenv mime through Kinic Vault JSON export/import", () => {
     const json = exportVaultToJson(
       [
