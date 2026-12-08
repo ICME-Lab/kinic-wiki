@@ -296,7 +296,15 @@ export function PublicHubShowcase() {
                   );
                 })()}
 
-                <div className="mt-4 grid gap-3 lg:grid-cols-3">
+                <div
+                  className={`mt-4 grid gap-3 ${
+                    demoResult.groups.length === 1
+                      ? "grid-cols-1"
+                      : demoResult.groups.length === 2
+                        ? "lg:grid-cols-2"
+                        : "lg:grid-cols-3"
+                  }`}
+                >
                   {demoResult.groups.map((group) => (
                     <div key={group.databaseId} className="flex min-w-0 flex-col rounded-2xl bg-paper p-4">
                       <div className="flex items-center justify-between gap-2">

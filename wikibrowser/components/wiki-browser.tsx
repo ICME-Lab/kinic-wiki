@@ -10,6 +10,7 @@ import { useAppPathname, useAppSearchParams } from "@/lib/app-router";
 import { GitBranch, PanelRight } from "lucide-react";
 import { DocumentHeader, DocumentPane, type DocumentEditState } from "@/components/document-pane";
 import { PublicPackCtaBar } from "@/components/public-pack-cta-bar";
+import { FEATURED_HUB_PACKS } from "@/lib/public-hub";
 import { NodePublicationControls } from "@/components/node-publication-controls";
 import { LocalImportDialog, type LocalImportDialogState } from "@/components/local-import-dialog";
 import { HelpPanel } from "@/components/help-panel";
@@ -969,7 +970,7 @@ function WikiBrowserContent() {
             <SearchPanel canisterId={canisterId} databaseId={databaseId} query={query} initialKind={searchKind} searchOptions={searchOptions} readIdentity={effectiveReadIdentity} />
           ) : (
             <>
-              {publicDatabaseIds.has(databaseId) && currentDatabaseRole !== "owner" && currentDatabaseRole !== "writer" ? (
+              {(publicDatabaseIds.has(databaseId) || FEATURED_HUB_PACKS.some((pack) => pack.databaseId === databaseId)) && currentDatabaseRole !== "owner" && currentDatabaseRole !== "writer" ? (
                 <PublicPackCtaBar
                   canisterId={canisterId}
                   databaseId={databaseId}
