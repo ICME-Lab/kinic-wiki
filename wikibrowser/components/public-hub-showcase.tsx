@@ -88,6 +88,7 @@ export function PublicHubShowcase() {
             arguments: {
               question: trimmed,
               max_databases: 3,
+              budget_tokens: 12_000,
               include_evidence: true
             }
           }

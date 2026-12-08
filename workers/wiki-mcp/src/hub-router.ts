@@ -501,7 +501,8 @@ export async function routeAndQueryHub(env: RuntimeEnv, input: AskHubInput, deps
 
   const publicOrigin = (env.KINIC_WIKI_PUBLIC_ORIGIN ?? "https://wiki.kinic.xyz").replace(/\/+$/u, "");
   const buildUrl = deps.databaseUrl ?? ((_e, id) => `${publicOrigin}/db/${encodeURIComponent(id)}`);
-  const perDbBudget = Math.floor(clamp(input.budget_tokens, 4_000, 1_000, 16_000) / candidates.length);
+  const defaultTotalBudget = Math.min(16_000, 4_000 * candidates.length);
+  const perDbBudget = Math.floor(clamp(input.budget_tokens, defaultTotalBudget, 1_000, 16_000) / candidates.length);
   const questionTokens = tokenizeMultilingual(question);
   const searchTermTokens = searchTerms.length ? tokenizeMultilingual(searchTerms.join(" ")) : [];
   const tokens = [...new Set([...questionTokens, ...searchTermTokens])];

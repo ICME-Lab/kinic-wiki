@@ -3,7 +3,7 @@
 // Why: Crawlers and OGP consumers cannot see VFS content fetched only by the client WikiBrowser shell.
 
 import { canonicalDatabaseId, hrefForPath } from "@/lib/paths";
-import { buildWikiDatabaseJsonLd, PUBLIC_HUB_MCP_URL, serializeJsonLd } from "@/lib/public-hub";
+import { buildWikiDatabaseJsonLd, PUBLIC_HUB_MCP_URL, serializeJsonLd, SITE_ORIGIN } from "@/lib/public-hub";
 import { databaseRouteBase } from "@/lib/share-links";
 import type { ChildNode } from "@/lib/types";
 import { fetchPublicSeoPayload } from "@/lib/public-seo-http";
@@ -23,8 +23,11 @@ export async function generateMetadata({ params }: WikiDatabasePageProps): Promi
   const data = await loadWikiDatabasePageData(databaseId, segments);
   const { canisterId, databaseId: canonicalId, route, summary } = data;
   const { title, description } = summary;
-  const canonical = route.indexable ? hrefForPath(canisterId, canonicalId, route.nodePath) : databaseRouteBase(canonicalId);
+  const canonicalPath = route.indexable ? hrefForPath(canisterId, canonicalId, route.nodePath) : databaseRouteBase(canonicalId);
+  const canonical = new URL(canonicalPath, SITE_ORIGIN).toString();
   const imageBase = databaseRouteBase(canonicalId);
+  const ogImageUrl = new URL(`${imageBase}/opengraph-image`, SITE_ORIGIN).toString();
+  const twitterImageUrl = new URL(`${imageBase}/twitter-image`, SITE_ORIGIN).toString();
   const imageAlt = `${title} link preview`;
   return {
     title,
@@ -44,7 +47,7 @@ export async function generateMetadata({ params }: WikiDatabasePageProps): Promi
       url: canonical,
       images: [
         {
-          url: `${imageBase}/opengraph-image`,
+          url: ogImageUrl,
           width: 1200,
           height: 630,
           alt: imageAlt
@@ -57,7 +60,7 @@ export async function generateMetadata({ params }: WikiDatabasePageProps): Promi
       description,
       images: [
         {
-          url: `${imageBase}/twitter-image`,
+          url: twitterImageUrl,
           alt: imageAlt
         }
       ]
@@ -144,8 +147,10 @@ export function WikiDatabaseDocument({ data }: { data: WikiDatabasePageData }) {
 export function wikiDatabaseHead(data: WikiDatabasePageData) {
   const { canisterId, databaseId, route, summary } = data;
   const { title, description } = summary;
-  const canonical = route.indexable ? hrefForPath(canisterId, databaseId, route.nodePath) : databaseRouteBase(databaseId);
-  const image = `${databaseRouteBase(databaseId)}/opengraph-image`;
+  const canonicalPath = route.indexable ? hrefForPath(canisterId, databaseId, route.nodePath) : databaseRouteBase(databaseId);
+  const canonicalUrl = new URL(canonicalPath, SITE_ORIGIN).toString();
+  const ogImageUrl = new URL(`${databaseRouteBase(databaseId)}/opengraph-image`, SITE_ORIGIN).toString();
+  const twitterImageUrl = new URL(`${databaseRouteBase(databaseId)}/twitter-image`, SITE_ORIGIN).toString();
   const scripts = route.indexable && data.hasContent
     ? [
         {
@@ -156,7 +161,7 @@ export function wikiDatabaseHead(data: WikiDatabasePageData) {
               nodePath: route.nodePath,
               title,
               description,
-              canonicalPath: canonical
+              canonicalPath
             })
           )
         }
@@ -170,14 +175,14 @@ export function wikiDatabaseHead(data: WikiDatabasePageData) {
       { property: "og:title", content: title },
       { property: "og:description", content: description },
       { property: "og:type", content: "article" },
-      { property: "og:url", content: canonical },
-      { property: "og:image", content: image },
+      { property: "og:url", content: canonicalUrl },
+      { property: "og:image", content: ogImageUrl },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:title", content: title },
       { name: "twitter:description", content: description },
-      { name: "twitter:image", content: `${databaseRouteBase(databaseId)}/twitter-image` }
+      { name: "twitter:image", content: twitterImageUrl }
     ],
-    links: [{ rel: "canonical", href: canonical }],
+    links: [{ rel: "canonical", href: canonicalUrl }],
     scripts
   };
 }

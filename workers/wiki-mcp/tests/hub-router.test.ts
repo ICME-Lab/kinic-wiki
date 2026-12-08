@@ -986,4 +986,39 @@ describe("hub-router", () => {
     expect(callCount).toBe(2);
     expect(res.results[0]?.context?.nodes.map((n) => n.path)).toEqual(["/Knowledge/cf-workers/workers-runtime-and-limits/rules.md"]);
   });
+
+  it("allocates 4,000 default tokens per selected database when budget_tokens is omitted, while respecting explicit budget_tokens", async () => {
+    const dbs: DatabaseSummary[] = [
+      { databaseId: "db_eu", name: "EU Digital Regulation Pack", description: "EU CRA rules", llmSummary: "", tagsJson: JSON.stringify(["eu", "cra"]), status: "active" },
+      { databaseId: "db_privacy", name: "Global Privacy Pack", description: "EU GDPR rules", llmSummary: "", tagsJson: JSON.stringify(["eu", "gdpr"]), status: "active" },
+      { databaseId: "db_store", name: "App Store Review Pack", description: "EU DMA and IAP rules", llmSummary: "", tagsJson: JSON.stringify(["eu", "iap"]), status: "active" }
+    ];
+    const defaultBudgets: number[] = [];
+    await routeAndQueryHub(
+      {},
+      { question: "EU CRA GDPR IAP rules", max_databases: 3 },
+      {
+        listDatabases: async () => dbs,
+        queryContext: async (_env, input) => {
+          defaultBudgets.push(input.budgetTokens);
+          return mockContext(input.task, `/Knowledge/${input.databaseId}/rules.md`, "Rule body", true);
+        }
+      }
+    );
+    expect(defaultBudgets).toEqual([4000, 4000, 4000]);
+
+    const explicitBudgets: number[] = [];
+    await routeAndQueryHub(
+      {},
+      { question: "EU CRA GDPR IAP rules", max_databases: 3, budget_tokens: 6000 },
+      {
+        listDatabases: async () => dbs,
+        queryContext: async (_env, input) => {
+          explicitBudgets.push(input.budgetTokens);
+          return mockContext(input.task, `/Knowledge/${input.databaseId}/rules.md`, "Rule body", true);
+        }
+      }
+    );
+    expect(explicitBudgets).toEqual([2000, 2000, 2000]);
+  });
 });
