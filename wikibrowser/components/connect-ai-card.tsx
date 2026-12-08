@@ -3,11 +3,12 @@
 // Why: Make everyday AI reuse (Remote MCP) discoverable in one click instead of burying it in CLI docs.
 "use client";
 
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, ChevronUp, Copy, ExternalLink, Sparkles } from "lucide-react";
 import { PRIVATE_MCP_ENDPOINT } from "@/lib/memory-activation";
 
 type AiClientTab = "claude" | "chatgpt" | "agents";
+const CLIENT_TAB_ORDER: AiClientTab[] = ["claude", "chatgpt", "agents"];
 
 const APP_STORE_URL = "https://apps.apple.com/us/app/kinicwiki-ai-memory/id6785718977";
 const CLIPPER_STORE_URL = "https://chromewebstore.google.com/detail/kinic-wiki-clipper/moebdnadaffhlddnhifmmdoecifhcbdi";
@@ -140,12 +141,20 @@ export function ConnectAiCard({ defaultCollapsed = false }: { defaultCollapsed?:
 
           <div className="mt-4">
             <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="AI client setup instructions">
-              {(Object.keys(CLIENT_GUIDES) as AiClientTab[]).map((tabKey) => {
+              {CLIENT_TAB_ORDER.map((tabKey, tabIndex) => {
                 const selected = activeTab === tabKey;
+                const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+                  if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+                  event.preventDefault();
+                  const delta = event.key === "ArrowRight" ? 1 : -1;
+                  setActiveTab(CLIENT_TAB_ORDER[(tabIndex + delta + CLIENT_TAB_ORDER.length) % CLIENT_TAB_ORDER.length]!);
+                };
                 return (
                   <button
                     key={tabKey}
+                    id={`connect-ai-tab-${tabKey}`}
                     role="tab"
+                    aria-controls={`connect-ai-panel-${tabKey}`}
                     aria-selected={selected}
                     className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
                       selected
@@ -154,6 +163,7 @@ export function ConnectAiCard({ defaultCollapsed = false }: { defaultCollapsed?:
                     }`}
                     type="button"
                     onClick={() => setActiveTab(tabKey)}
+                    onKeyDown={handleKeyDown}
                   >
                     {CLIENT_GUIDES[tabKey].label}
                   </button>
@@ -161,20 +171,26 @@ export function ConnectAiCard({ defaultCollapsed = false }: { defaultCollapsed?:
               })}
             </div>
 
-            <ol className="mt-3 grid gap-2 text-xs leading-5 text-ink sm:grid-cols-3">
-              {guide.steps.map((step, index) => (
-                <li key={step} className="rounded-lg border border-line bg-paper/70 p-3">
-                  <span className="font-mono text-[10px] font-semibold text-accentText">STEP 0{index + 1}</span>
-                  <p className="mt-1 text-muted">{step}</p>
-                </li>
-              ))}
-            </ol>
+            <div
+              id={`connect-ai-panel-${activeTab}`}
+              role="tabpanel"
+              aria-labelledby={`connect-ai-tab-${activeTab}`}
+            >
+              <ol className="mt-3 grid gap-2 text-xs leading-5 text-ink sm:grid-cols-3">
+                {guide.steps.map((step, index) => (
+                  <li key={step} className="rounded-lg border border-line bg-paper/70 p-3">
+                    <span className="font-mono text-[10px] font-semibold text-accentText">STEP 0{index + 1}</span>
+                    <p className="mt-1 text-muted">{step}</p>
+                  </li>
+                ))}
+              </ol>
 
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-              <span>{guide.tip}</span>
-              <a className="font-semibold text-accentText no-underline hover:underline" href="/docs">
-                Full connection docs →
-              </a>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+                <span>{guide.tip}</span>
+                <a className="font-semibold text-accentText no-underline hover:underline" href="/docs">
+                  Full connection docs →
+                </a>
+              </div>
             </div>
           </div>
         </>

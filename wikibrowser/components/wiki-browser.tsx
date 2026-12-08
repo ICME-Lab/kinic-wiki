@@ -954,6 +954,8 @@ function WikiBrowserContent() {
             databaseCyclesError={currentDatabaseCycleReason}
             explorerRevision={explorerRevision}
             explorerSortOrder={explorerSortOrder}
+            canWriteDatabase={currentDatabaseRole === "owner" || currentDatabaseRole === "writer"}
+            onExplorerMutated={() => setExplorerRevision((value) => value + 1)}
             onSelectedExplorerNode={rememberSelectedExplorerNode}
           />
         </aside>
@@ -1134,14 +1136,14 @@ function ModeTabs({
 }
 
 function tabTitle(tab: ModeTab): string {
-  if (tab === "query") return "Query";
-  if (tab === "source-capture") return "Source Capture";
+  if (tab === "query") return "Ask & Query";
+  if (tab === "source-capture") return "Memory Inbox";
   return "Explorer";
 }
 
 function tabLabel(tab: ModeTab): string {
-  if (tab === "query") return "query";
-  if (tab === "source-capture") return "capture";
+  if (tab === "query") return "ask";
+  if (tab === "source-capture") return "inbox";
   return tab;
 }
 

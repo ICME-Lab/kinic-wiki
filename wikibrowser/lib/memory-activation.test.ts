@@ -4,6 +4,7 @@ import {
   buildMemoryDigestMarkdown,
   buildStarterProfileMarkdown,
   classifyInboxCapture,
+  mergeStarterProfileMarkdown,
   parentFolderChain,
   parseNodeTimestampMs,
   parseStarterProfileMarkdown,
@@ -151,5 +152,39 @@ describe("memory-activation", () => {
       focus: "Kinic Wiki",
       style: "Concise Japanese"
     });
+
+    const existingWithExtra = `${md}\n## Custom Rules\n\nKeep citations visible.\n`;
+    const merged = mergeStarterProfileMarkdown(
+      existingWithExtra,
+      { role: "Staff Engineer", focus: "Kinic Wiki", style: "Concise Japanese" },
+      fixedDate
+    );
+    expect(merged).toContain("Staff Engineer");
+    expect(merged).toContain("## Custom Rules");
+    expect(merged).toContain("Keep citations visible.");
+  });
+
+  it("includes source-kind nodes in digest and detects Japanese duplicate filenames", () => {
+    const nowNs = String(BigInt(fixedDate.getTime()) * 1_000_000n);
+    const { markdown } = buildMemoryDigestMarkdown({
+      databaseName: "My Memory",
+      memoryNodes: [],
+      knowledgeNodes: [],
+      sourceNodes: [makeNode("/Sources/web/clipped.md", nowNs, "source")],
+      now: fixedDate
+    });
+    expect(markdown).toContain("[[/Sources/web/clipped.md]]");
+
+    const report = analyzeMemoryHealth({
+      memoryNodes: [makeNode("/Memory/議事録.md", nowNs)],
+      knowledgeNodes: [makeNode("/Knowledge/議事録.md", nowNs)],
+      nowMs: fixedDate.getTime()
+    });
+    expect(report.duplicateGroups).toEqual([
+      {
+        key: "議事録",
+        paths: ["/Knowledge/議事録.md", "/Memory/議事録.md"]
+      }
+    ]);
   });
 });

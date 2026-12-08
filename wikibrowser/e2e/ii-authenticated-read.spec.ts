@@ -33,7 +33,7 @@ testWithII("creates and activates a paid second database from Internet Identity 
   await installVirtualAuthenticator(page);
   await page.goto("/dashboard");
   await createLocalIdentity(page);
-  await expect(page.getByRole("heading", { name: "My databases", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "My memories", exact: true })).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.getItem("kinic-wiki.wallet-session"))).toBeNull();
   const principalLabel = await page.locator('[aria-label^="Principal "]').getAttribute("aria-label");
   const principal = principalLabel?.slice("Principal ".length) ?? "";
@@ -67,7 +67,7 @@ testWithII("reads a private database after Internet Identity login", async ({ pa
   await installVirtualAuthenticator(page);
   await page.goto("/dashboard");
   await createLocalIdentity(page);
-  await expect(page.getByRole("heading", { name: "My databases", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "My memories", exact: true })).toBeVisible();
 
   const principalLabel = await page.locator('[aria-label^="Principal "]').getAttribute("aria-label");
   const principal = principalLabel?.slice("Principal ".length) ?? "";

@@ -457,6 +457,66 @@ describe("DashboardHomeClient database creation", () => {
     expect(mocks.refreshWalletBalance).not.toHaveBeenCalled();
     expect(mocks.push).not.toHaveBeenCalled();
   });
+
+  it("quick-creates My Memory from the onboarding card and navigates to inbox", async () => {
+    mocks.createDatabaseAuthenticated.mockResolvedValue({
+      database_id: "db_quick_free",
+      name: "My Memory",
+      status: "active",
+      initial_free_grant_applied: true
+    });
+    render(<DashboardHomeClient />);
+
+    const quickButton = await enabledButton("Create My Memory (Free)");
+    fireEvent.click(quickButton);
+
+    await waitFor(() => expect(mocks.createDatabaseAuthenticated).toHaveBeenCalledWith("aaaaa-aa", mocks.identity, "My Memory"));
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/db/db_quick_free/Knowledge?tab=source-capture"));
+  });
+
+  it("shows pending funding guidance when quick-create returns pending without triggering wallet approval", async () => {
+    mocks.createDatabaseAuthenticated.mockResolvedValue({
+      database_id: "db_quick_pending",
+      name: "My Memory",
+      status: "pending",
+      initial_free_grant_applied: false
+    });
+    render(<DashboardHomeClient />);
+
+    fireEvent.click(await enabledButton("Create My Memory (Free)"));
+
+    await waitFor(() =>
+      expect(screen.getByText("Database created pending. Fund it from Cycles before opening /Knowledge.")).toBeTruthy()
+    );
+    expect(mocks.purchaseCyclesWithFundingSource).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it("ignores quick-create completion after principal switches", async () => {
+    const createResult = deferred<{
+      database_id: string;
+      name: string;
+      status: string;
+      initial_free_grant_applied: boolean;
+    }>();
+    mocks.createDatabaseAuthenticated.mockReturnValue(createResult.promise);
+    const rendered = render(<DashboardHomeClient />);
+
+    fireEvent.click(await enabledButton("Create My Memory (Free)"));
+    await waitFor(() => expect(mocks.createDatabaseAuthenticated).toHaveBeenCalledTimes(1));
+
+    mocks.session.principal = "principal-2";
+    rendered.rerender(<DashboardHomeClient />);
+    createResult.resolve({
+      database_id: "db_old_quick",
+      name: "My Memory",
+      status: "active",
+      initial_free_grant_applied: true
+    });
+
+    await enabledButton("Create database");
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
 });
 
 function deferred<T>() {

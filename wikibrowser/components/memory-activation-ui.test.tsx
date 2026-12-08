@@ -232,4 +232,106 @@ describe("SourceCapturePanel memory activation flows", () => {
     expect((screen.getByLabelText(/What you are working on/) as HTMLInputElement).value).toBe("Mobile UX");
     expect((screen.getByLabelText(/Preferred tone/) as HTMLInputElement).value).toBe("Short answers");
   });
+
+  it("preserves unmanaged profile sections, metadataJson, and loaded etag on save", async () => {
+    mocks.readNode.mockResolvedValue({
+      path: "/Memory/profile.md",
+      etag: "etag-original",
+      metadataJson: JSON.stringify({ custom: true }),
+      content: "## Role & Background\n\nDesigner\n\n## Custom Notes\n\nDo not delete me.\n"
+    });
+    mocks.writeNodeAuthenticated.mockResolvedValue({ created: false, node: { path: "/Memory/profile.md", etag: "etag-next" } });
+
+    render(
+      <SourceCapturePanel
+        canisterId="aaaaa-aa"
+        databaseCyclesError={null}
+        databaseId="db_1"
+        readIdentity={FAKE_IDENTITY}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "Profile" }));
+    await waitFor(() => expect((screen.getByLabelText(/Your role/) as HTMLInputElement).value).toBe("Designer"));
+    fireEvent.change(screen.getByLabelText(/Your role/), { target: { value: "Lead Designer" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save 3-line profile" }));
+
+    await waitFor(() => expect(mocks.writeNodeAuthenticated).toHaveBeenCalledTimes(1));
+    expect(mocks.writeNodeAuthenticated.mock.calls[0]?.[2]).toMatchObject({
+      path: "/Memory/profile.md",
+      expectedEtag: "etag-original",
+      metadataJson: JSON.stringify({ custom: true })
+    });
+    expect(mocks.writeNodeAuthenticated.mock.calls[0]?.[2]?.content).toContain("Do not delete me.");
+  });
+
+  it("resets profile and curator state when switching principals", async () => {
+    mocks.readNode.mockResolvedValueOnce({
+      path: "/Memory/profile.md",
+      etag: "etag-a",
+      metadataJson: "{}",
+      content: "## Role & Background\n\nUser A\n"
+    });
+
+    const rendered = render(
+      <SourceCapturePanel
+        canisterId="aaaaa-aa"
+        databaseCyclesError={null}
+        databaseId="db_1"
+        readIdentity={FAKE_IDENTITY}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "Profile" }));
+    await waitFor(() => expect((screen.getByLabelText(/Your role/) as HTMLInputElement).value).toBe("User A"));
+
+    const secondIdentity = {
+      getPrincipal: () => ({ toText: () => "principal-user-b" })
+    } as unknown as Identity;
+    mocks.readNode.mockResolvedValueOnce(null);
+
+    rendered.rerender(
+      <SourceCapturePanel
+        canisterId="aaaaa-aa"
+        databaseCyclesError={null}
+        databaseId="db_1"
+        readIdentity={secondIdentity}
+      />
+    );
+
+    await waitFor(() => expect((screen.getByLabelText(/Your role/) as HTMLInputElement).value).toBe(""));
+  });
+
+  it("aborts digest generation on list failure and scans nested /Sources/web source nodes", async () => {
+    mocks.listChildren.mockRejectedValueOnce(new Error("network down"));
+
+    render(
+      <SourceCapturePanel
+        canisterId="aaaaa-aa"
+        databaseCyclesError={null}
+        databaseId="db_1"
+        readIdentity={FAKE_IDENTITY}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "Tools" }));
+    fireEvent.click(screen.getByRole("button", { name: "Generate Weekly Digest" }));
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("network down"));
+    expect(mocks.writeNodeAuthenticated).not.toHaveBeenCalled();
+
+    const nowNs = String(BigInt(Date.now()) * 1_000_000n);
+    mocks.listChildren.mockImplementation(async (_canisterId: string, _dbId: string, path: string) => {
+      if (path === "/Sources") {
+        return [{ path: "/Sources/web", name: "web", kind: "folder", updatedAt: nowNs, etag: "ef", sizeBytes: "0", isVirtual: false, hasChildren: true, isPublished: false }];
+      }
+      if (path === "/Sources/web") {
+        return [{ path: "/Sources/web/clipped.md", name: "clipped.md", kind: "source", updatedAt: nowNs, etag: "es", sizeBytes: "50", isVirtual: false, hasChildren: false, isPublished: false }];
+      }
+      return [];
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Generate Weekly Digest" }));
+    await waitFor(() => expect(mocks.writeNodeAuthenticated).toHaveBeenCalledTimes(1));
+    expect(mocks.writeNodeAuthenticated.mock.calls[0]?.[2]?.content).toContain("[[/Sources/web/clipped.md]]");
+  });
 });

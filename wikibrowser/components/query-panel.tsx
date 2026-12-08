@@ -35,6 +35,7 @@ export function QueryPanel({
   currentNode,
   readIdentity,
   writeIdentity,
+  canWriteDatabase,
   readIdentityMode,
   databaseCyclesError
 }: {
@@ -44,6 +45,7 @@ export function QueryPanel({
   currentNode: WikiNode | null;
   readIdentity: Identity | null;
   writeIdentity: Identity | null;
+  canWriteDatabase?: boolean;
   readIdentityMode: ReadIdentityMode;
   databaseCyclesError: string | null;
 }) {
@@ -230,7 +232,12 @@ export function QueryPanel({
         </div>
       </form>
       {previewAction ? <ActionPreview action={previewAction} busy={busy} onConfirm={pendingAction ? () => void confirmQueueUrl(pendingAction) : null} /> : null}
-      <QueryResultView canEdit={Boolean(writeIdentity)} canisterId={canisterId} databaseId={databaseId} result={result} />
+      <QueryResultView
+        canEdit={Boolean(writeIdentity) && (canWriteDatabase ?? false) && !databaseCyclesError}
+        canisterId={canisterId}
+        databaseId={databaseId}
+        result={result}
+      />
     </div>
   );
 }
@@ -297,23 +304,26 @@ function QueryResultView({
         {result.citations.length > 0 ? (
           <div className="space-y-1.5 border-t border-line pt-2.5">
             <p className="text-xs font-semibold text-muted">Sources used (open or fix in one click)</p>
-            {result.citations.map((path) => (
-              <div key={path} className="flex items-center justify-between gap-2 rounded-md border border-line bg-paper px-2 py-1.5 text-xs">
-                <a className="min-w-0 flex-1 truncate font-mono text-accent no-underline hover:underline" href={hrefForPath(canisterId, databaseId, path, undefined, "query")}>
-                  {path}
-                </a>
-                {canEdit ? (
-                  <a
-                    className="inline-flex shrink-0 items-center gap-1 rounded border border-line bg-white px-2 py-0.5 text-[11px] font-semibold text-ink no-underline hover:border-accent hover:text-accentText"
-                    href={hrefForPath(canisterId, databaseId, path, "edit", "query")}
-                    title={`Edit ${path}`}
-                  >
-                    <Pencil aria-hidden size={11} />
-                    <span>Fix note</span>
+            {result.citations.map((path) => {
+              const editableCitation = canEdit && !path.startsWith("/Sources/") && path !== "/Sources";
+              return (
+                <div key={path} className="flex items-center justify-between gap-2 rounded-md border border-line bg-paper px-2 py-1.5 text-xs">
+                  <a className="min-w-0 flex-1 truncate font-mono text-accent no-underline hover:underline" href={hrefForPath(canisterId, databaseId, path, undefined, "query")}>
+                    {path}
                   </a>
-                ) : null}
-              </div>
-            ))}
+                  {editableCitation ? (
+                    <a
+                      className="inline-flex shrink-0 items-center gap-1 rounded border border-line bg-white px-2 py-0.5 text-[11px] font-semibold text-ink no-underline hover:border-accent hover:text-accentText"
+                      href={hrefForPath(canisterId, databaseId, path, "edit", "query")}
+                      title={`Edit ${path}`}
+                    >
+                      <Pencil aria-hidden size={11} />
+                      <span>Fix note</span>
+                    </a>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
         ) : null}
       </div>

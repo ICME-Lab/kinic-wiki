@@ -221,55 +221,63 @@ export default function HomePage() {
         <div className="mx-auto max-w-[1180px]">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div className="max-w-[700px]">
-              <p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-accentText">Works where you already work</p>
+              <p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-accentText">Start with zero installs</p>
               <h2 className="mt-3 text-3xl font-semibold leading-tight tracking-[-0.022em] text-ink sm:text-4xl">
-                One personal memory, three everyday entry points.
+                Use it in your browser today. Add shortcuts only if you want them.
               </h2>
             </div>
-            <p className="max-w-[400px] text-sm leading-6 text-muted">Start with the tool you use most today. Everything syncs to the same inspectable memory.</p>
+            <p className="max-w-[400px] text-sm leading-6 text-muted">No app or extension required to get started. Everything syncs to the same inspectable memory.</p>
           </div>
 
           <div className="mt-10 grid gap-4 lg:grid-cols-3">
             <SurfaceCard
-              subtitle="Browser capture"
-              title="Wiki Clipper"
-              description="Save ChatGPT, Claude, and Gemini conversations or any open web page in one click, with the source preserved."
+              subtitle="No install · Ready in 30 seconds"
+              title="Web Memory"
+              description="Create your free memory right in the browser, paste a link or a 3-line profile, and ask grounded questions immediately."
               marker="WEB"
             >
-              <a className={`inline-flex min-h-11 items-center justify-center rounded-lg border border-line bg-white px-4 text-sm font-bold text-ink no-underline hover:border-accent hover:bg-accentSoft ${focusRing}`} href={CLIPPER_STORE_URL} rel="noopener noreferrer" target="_blank">
-                Install Clipper
-              </a>
-              <Link className={`inline-flex min-h-11 items-center text-sm font-semibold text-muted underline-offset-4 hover:text-accentText hover:underline ${focusRing}`} href="/docs/clipper">
-                Read the Clipper guide →
+              <Link className={`inline-flex min-h-11 items-center justify-center rounded-lg border border-action bg-action px-4 text-sm font-bold text-onAction no-underline hover:border-actionHover hover:bg-actionHover ${focusRing}`} href="/dashboard">
+                Start Free Memory
               </Link>
+              <a className={`inline-flex min-h-11 items-center text-sm font-semibold text-muted underline-offset-4 hover:text-accentText hover:underline ${focusRing}`} href="#memory-flow">
+                How it works →
+              </a>
             </SurfaceCard>
 
             <SurfaceCard
-              subtitle="iPhone + iPad"
-              title="KinicWiki for iOS"
-              description="Save links from Safari via the Share Sheet, browse your notes on the go, and ask questions with cited sources."
-              marker="IOS"
-            >
-              <a className={`inline-flex min-h-11 items-center justify-center rounded-lg border border-line bg-white px-4 text-sm font-bold text-ink no-underline hover:border-accent hover:bg-accentSoft ${focusRing}`} href={APP_STORE_URL} rel="noopener noreferrer" target="_blank">
-                Get the iOS app
-              </a>
-              <Link className={`inline-flex min-h-11 items-center text-sm font-semibold text-muted underline-offset-4 hover:text-accentText hover:underline ${focusRing}`} href="/docs/ios">
-                iOS setup &amp; troubleshooting →
-              </Link>
-            </SurfaceCard>
-
-            <SurfaceCard
-              subtitle="Claude, ChatGPT & AI apps"
+              subtitle="No install · Claude & ChatGPT"
               title="Connect your AI"
-              description="Connect your personal memory from Claude or ChatGPT settings in a few clicks with one-time sign-in — no copy-pasting needed."
+              description="Paste one URL into Claude or ChatGPT settings and sign in once — your everyday AI starts reading and updating your memory automatically."
               marker="AI"
             >
-              <Link className={`inline-flex min-h-11 items-center justify-center rounded-lg border border-action bg-action px-4 text-sm font-bold text-onAction no-underline hover:border-actionHover hover:bg-actionHover ${focusRing}`} href="/dashboard">
+              <Link className={`inline-flex min-h-11 items-center justify-center rounded-lg border border-line bg-white px-4 text-sm font-bold text-ink no-underline hover:border-accent hover:bg-accentSoft ${focusRing}`} href="/dashboard">
                 Connect in Dashboard
               </Link>
               <Link className={`inline-flex min-h-11 items-center text-sm font-semibold text-muted underline-offset-4 hover:text-accentText hover:underline ${focusRing}`} href="/docs">
                 Connection guide →
               </Link>
+            </SurfaceCard>
+
+            <SurfaceCard
+              subtitle="Optional shortcuts"
+              title="Chrome Clipper & iOS"
+              description="Once you use Kinic daily, add one-tap capture from Chrome (ChatGPT, Claude, Gemini, web pages) or Safari Share Sheet on iPhone and iPad."
+              marker="APP"
+            >
+              <a className={`inline-flex min-h-10 items-center justify-center rounded-lg border border-line bg-white px-3.5 text-xs font-bold text-ink no-underline hover:border-accent hover:bg-accentSoft ${focusRing}`} href={CLIPPER_STORE_URL} rel="noopener noreferrer" target="_blank">
+                Install Clipper
+              </a>
+              <a className={`inline-flex min-h-10 items-center justify-center rounded-lg border border-line bg-white px-3.5 text-xs font-bold text-ink no-underline hover:border-accent hover:bg-accentSoft ${focusRing}`} href={APP_STORE_URL} rel="noopener noreferrer" target="_blank">
+                Get the iOS app
+              </a>
+              <div className="flex w-full flex-wrap gap-x-4 gap-y-1 pt-1 text-xs font-semibold text-muted">
+                <Link className={`underline-offset-4 hover:text-accentText hover:underline ${focusRing}`} href="/docs/clipper">
+                  Read the Clipper guide →
+                </Link>
+                <Link className={`underline-offset-4 hover:text-accentText hover:underline ${focusRing}`} href="/docs/ios">
+                  iOS setup &amp; troubleshooting →
+                </Link>
+              </div>
             </SurfaceCard>
           </div>
         </div>

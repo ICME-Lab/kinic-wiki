@@ -1,18 +1,18 @@
 // Where: wikibrowser/components/source-capture-panel.tsx
 // What: Sidebar capture & memory activation panel: auto-sorting Quick Capture inbox, 3-line starter profile, Weekly Digest generator, and lightweight Curator cleanup.
-// Why: Hide raw VFS folder routing behind an effortless drop-in workflow and give everyday users active outputs (digests) and one-click maintenance.
+// Why: Hide raw VFS folder routing behind an effortless drop-in workflow and give everyday users active outputs (digests) and safe, etag-guarded maintenance.
 "use client";
 
 import type { Identity } from "@icp-sdk/core/agent";
-import type { FormEvent } from "react";
+import type { FormEvent, KeyboardEvent } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Archive, FileText, LoaderCircle, Sparkles, UserRound, Wrench } from "lucide-react";
 import { toast } from "@/components/ui/toast";
 import {
   analyzeMemoryHealth,
   buildMemoryDigestMarkdown,
-  buildStarterProfileMarkdown,
   classifyInboxCapture,
+  mergeStarterProfileMarkdown,
   parentFolderChain,
   parseStarterProfileMarkdown,
   retargetInboxCapture,
@@ -20,14 +20,20 @@ import {
   storeLabelForKind,
   withUniquePathSuffix,
   type MemoryHealthReport,
-  type NoteStoreKind
+  type NoteStoreKind,
+  type StaleMemoryCandidate
 } from "@/lib/memory-activation";
 import { hrefForPath } from "@/lib/paths";
 import { createSourceCaptureRequest } from "@/lib/source-capture";
 import type { ChildNode } from "@/lib/types";
 import { listChildren, mkdirNodeAuthenticated, moveNodeAuthenticated, readNode, writeNodeAuthenticated } from "@/lib/vfs-client";
+import { isNotFoundError } from "@/lib/wiki-helpers";
 
 type PanelSection = "capture" | "profile" | "tools";
+
+const SECTION_ORDER: PanelSection[] = ["capture", "profile", "tools"];
+const MAX_SCAN_FOLDERS = 24;
+const MAX_SCAN_DEPTH = 3;
 
 const NOTE_STORE_CHOICES: Array<{ kind: NoteStoreKind; label: string }> = [
   { kind: "memory", label: "Memory" },
@@ -48,6 +54,11 @@ export function SourceCapturePanel({
   databaseCyclesError: string | null;
   onPathMutated?: (paths: string[]) => void;
 }) {
+  const principalText = readIdentity?.getPrincipal().toText() ?? "";
+  const scopeKey = `${canisterId}\n${databaseId}\n${principalText}`;
+  const scopeKeyRef = useRef(scopeKey);
+  scopeKeyRef.current = scopeKey;
+
   const [section, setSection] = useState<PanelSection>("capture");
   const [inboxText, setInboxText] = useState("");
   const [overrideKind, setOverrideKind] = useState<NoteStoreKind | null>(null);
@@ -57,6 +68,9 @@ export function SourceCapturePanel({
   const [profileRole, setProfileRole] = useState("");
   const [profileFocus, setProfileFocus] = useState("");
   const [profileStyle, setProfileStyle] = useState("");
+  const [profileEtag, setProfileEtag] = useState<string | null>(null);
+  const [profileExistingContent, setProfileExistingContent] = useState<string | null>(null);
+  const [profileExistingMetadataJson, setProfileExistingMetadataJson] = useState<string | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
   const loadedProfileKeyRef = useRef<string | null>(null);
@@ -67,32 +81,70 @@ export function SourceCapturePanel({
   const [archivingPath, setArchivingPath] = useState<string | null>(null);
   const [healthReport, setHealthReport] = useState<MemoryHealthReport | null>(null);
 
+  // Reset all workspace-scoped state whenever canister, database, or principal changes.
+  useEffect(() => {
+    loadedProfileKeyRef.current = null;
+    setInboxText("");
+    setOverrideKind(null);
+    setBusy(false);
+    setLastSavedPath(null);
+    setProfileRole("");
+    setProfileFocus("");
+    setProfileStyle("");
+    setProfileEtag(null);
+    setProfileExistingContent(null);
+    setProfileExistingMetadataJson(null);
+    setProfileLoading(false);
+    setProfileBusy(false);
+    setDigestBusy(false);
+    setLastDigestPath(null);
+    setCuratorBusy(false);
+    setArchivingPath(null);
+    setHealthReport(null);
+  }, [scopeKey]);
+
   useEffect(() => {
     if (section !== "profile" || !readIdentity) return;
-    const key = `${canisterId}:${databaseId}:${readIdentity.getPrincipal().toText()}`;
-    if (loadedProfileKeyRef.current === key) return;
+    const targetScope = scopeKey;
+    if (loadedProfileKeyRef.current === targetScope) return;
     let cancelled = false;
     setProfileLoading(true);
     void readNode(canisterId, databaseId, STARTER_PROFILE_PATH, readIdentity)
       .then((node) => {
-        if (cancelled) return;
-        loadedProfileKeyRef.current = key;
-        if (!node) return;
+        if (cancelled || scopeKeyRef.current !== targetScope) return;
+        loadedProfileKeyRef.current = targetScope;
+        if (!node) {
+          setProfileRole("");
+          setProfileFocus("");
+          setProfileStyle("");
+          setProfileEtag(null);
+          setProfileExistingContent(null);
+          setProfileExistingMetadataJson(null);
+          return;
+        }
         const parsed = parseStarterProfileMarkdown(node.content);
         setProfileRole(parsed.role);
         setProfileFocus(parsed.focus);
         setProfileStyle(parsed.style);
+        setProfileEtag(node.etag);
+        setProfileExistingContent(node.content);
+        setProfileExistingMetadataJson(node.metadataJson || null);
       })
-      .catch(() => {
-        // Leave inputs editable if profile does not exist yet or cannot be read.
+      .catch((cause) => {
+        if (cancelled || scopeKeyRef.current !== targetScope) return;
+        if (!isNotFoundError(cause)) {
+          toast.error(cause instanceof Error ? cause.message : "Failed to load existing profile.");
+        }
       })
       .finally(() => {
-        if (!cancelled) setProfileLoading(false);
+        if (!cancelled && scopeKeyRef.current === targetScope) {
+          setProfileLoading(false);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [canisterId, databaseId, readIdentity, section]);
+  }, [canisterId, databaseId, readIdentity, scopeKey, section]);
 
   const classified = useMemo(() => {
     const base = classifyInboxCapture(inboxText);
@@ -101,12 +153,34 @@ export function SourceCapturePanel({
     return retargetInboxCapture(base, overrideKind, inboxText);
   }, [inboxText, overrideKind]);
 
-  async function safeListChildren(identity: Identity, path: string): Promise<ChildNode[]> {
-    try {
-      return await listChildren(canisterId, databaseId, path, identity);
-    } catch {
-      return [];
+  async function listTreeNodes(identity: Identity, rootPath: string): Promise<ChildNode[]> {
+    const collected: ChildNode[] = [];
+    const queue: Array<{ path: string; depth: number }> = [{ path: rootPath, depth: 0 }];
+    let scannedFolders = 0;
+
+    while (queue.length > 0 && scannedFolders < MAX_SCAN_FOLDERS) {
+      const current = queue.shift()!;
+      scannedFolders += 1;
+      let children: ChildNode[];
+      try {
+        children = await listChildren(canisterId, databaseId, current.path, identity);
+      } catch (cause) {
+        if (isNotFoundError(cause)) {
+          continue;
+        }
+        throw cause;
+      }
+      for (const child of children) {
+        if (child.kind === "folder") {
+          if (current.depth < MAX_SCAN_DEPTH && !child.path.startsWith("/Knowledge/archive")) {
+            queue.push({ path: child.path, depth: current.depth + 1 });
+          }
+        } else {
+          collected.push(child);
+        }
+      }
     }
+    return collected;
   }
 
   async function ensureParentFolders(identity: Identity, filePath: string): Promise<void> {
@@ -121,10 +195,23 @@ export function SourceCapturePanel({
   async function resolveUniqueFilePath(identity: Identity, preferredPath: string): Promise<string> {
     for (let attempt = 1; attempt <= 20; attempt += 1) {
       const candidate = withUniquePathSuffix(preferredPath, attempt);
-      const existing = await readNode(canisterId, databaseId, candidate, identity).catch(() => null);
+      let existing = null;
+      try {
+        existing = await readNode(canisterId, databaseId, candidate, identity);
+      } catch (cause) {
+        if (!isNotFoundError(cause)) throw cause;
+      }
       if (!existing) return candidate;
     }
     return withUniquePathSuffix(preferredPath, Date.now());
+  }
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    event.preventDefault();
+    const delta = event.key === "ArrowRight" ? 1 : -1;
+    const nextSection = SECTION_ORDER[(currentIndex + delta + SECTION_ORDER.length) % SECTION_ORDER.length]!;
+    setSection(nextSection);
   }
 
   async function submitCapture(event: FormEvent<HTMLFormElement>) {
@@ -134,10 +221,12 @@ export function SourceCapturePanel({
       toast.error(databaseCyclesError);
       return;
     }
+    const targetScope = scopeKey;
     setBusy(true);
     try {
       if (classified.kind === "source") {
         const created = await createSourceCaptureRequest(canisterId, databaseId, readIdentity, classified.url);
+        if (scopeKeyRef.current !== targetScope) return;
         if (created.triggered) {
           toast.success(`Queued and accepted ${created.requestPath}`);
         } else {
@@ -147,7 +236,9 @@ export function SourceCapturePanel({
         onPathMutated?.([created.requestPath]);
       } else {
         const uniquePath = await resolveUniqueFilePath(readIdentity, classified.targetPath);
+        if (scopeKeyRef.current !== targetScope) return;
         await ensureParentFolders(readIdentity, uniquePath);
+        if (scopeKeyRef.current !== targetScope) return;
         await writeNodeAuthenticated(canisterId, readIdentity, {
           databaseId,
           path: uniquePath,
@@ -156,6 +247,7 @@ export function SourceCapturePanel({
           metadataJson: JSON.stringify({ captured_via: "quick-inbox", store: classified.kind }),
           expectedEtag: null
         });
+        if (scopeKeyRef.current !== targetScope) return;
         toast.success(`Saved to ${uniquePath}`);
         setLastSavedPath(uniquePath);
         onPathMutated?.([uniquePath]);
@@ -163,9 +255,10 @@ export function SourceCapturePanel({
       setInboxText("");
       setOverrideKind(null);
     } catch (cause) {
+      if (scopeKeyRef.current !== targetScope) return;
       toast.error(cause instanceof Error ? cause.message : "Capture failed.");
     } finally {
-      setBusy(false);
+      if (scopeKeyRef.current === targetScope) setBusy(false);
     }
   }
 
@@ -177,30 +270,35 @@ export function SourceCapturePanel({
       toast.error(databaseCyclesError);
       return;
     }
+    const targetScope = scopeKey;
     setProfileBusy(true);
     try {
-      const markdown = buildStarterProfileMarkdown({
+      const markdown = mergeStarterProfileMarkdown(profileExistingContent, {
         role: profileRole,
         focus: profileFocus,
         style: profileStyle
       });
       await ensureParentFolders(readIdentity, STARTER_PROFILE_PATH);
-      const existing = await readNode(canisterId, databaseId, STARTER_PROFILE_PATH, readIdentity).catch(() => null);
-      await writeNodeAuthenticated(canisterId, readIdentity, {
+      if (scopeKeyRef.current !== targetScope) return;
+      const result = await writeNodeAuthenticated(canisterId, readIdentity, {
         databaseId,
         path: STARTER_PROFILE_PATH,
         kind: "file",
         content: markdown,
-        metadataJson: JSON.stringify({ kind: "memory", starter_profile: true }),
-        expectedEtag: existing?.etag ?? null
+        metadataJson: profileExistingMetadataJson ?? JSON.stringify({ kind: "memory", starter_profile: true }),
+        expectedEtag: profileEtag
       });
+      if (scopeKeyRef.current !== targetScope) return;
+      setProfileEtag(result.node.etag);
+      setProfileExistingContent(markdown);
       toast.success(`Saved your profile to ${STARTER_PROFILE_PATH}`);
       setLastSavedPath(STARTER_PROFILE_PATH);
       onPathMutated?.([STARTER_PROFILE_PATH]);
     } catch (cause) {
+      if (scopeKeyRef.current !== targetScope) return;
       toast.error(cause instanceof Error ? cause.message : "Failed to save profile.");
     } finally {
-      setProfileBusy(false);
+      if (scopeKeyRef.current === targetScope) setProfileBusy(false);
     }
   }
 
@@ -210,13 +308,15 @@ export function SourceCapturePanel({
       toast.error(databaseCyclesError);
       return;
     }
+    const targetScope = scopeKey;
     setDigestBusy(true);
     try {
       const [memoryNodes, knowledgeNodes, sourceNodes] = await Promise.all([
-        safeListChildren(readIdentity, "/Memory"),
-        safeListChildren(readIdentity, "/Knowledge"),
-        safeListChildren(readIdentity, "/Sources")
+        listTreeNodes(readIdentity, "/Memory"),
+        listTreeNodes(readIdentity, "/Knowledge"),
+        listTreeNodes(readIdentity, "/Sources")
       ]);
+      if (scopeKeyRef.current !== targetScope) return;
       const { path, markdown } = buildMemoryDigestMarkdown({
         databaseName: databaseId,
         memoryNodes,
@@ -224,7 +324,14 @@ export function SourceCapturePanel({
         sourceNodes
       });
       await ensureParentFolders(readIdentity, path);
-      const existing = await readNode(canisterId, databaseId, path, readIdentity).catch(() => null);
+      if (scopeKeyRef.current !== targetScope) return;
+      let existing = null;
+      try {
+        existing = await readNode(canisterId, databaseId, path, readIdentity);
+      } catch (cause) {
+        if (!isNotFoundError(cause)) throw cause;
+      }
+      if (scopeKeyRef.current !== targetScope) return;
       await writeNodeAuthenticated(canisterId, readIdentity, {
         databaseId,
         path,
@@ -233,65 +340,79 @@ export function SourceCapturePanel({
         metadataJson: JSON.stringify({ kind: "digest" }),
         expectedEtag: existing?.etag ?? null
       });
+      if (scopeKeyRef.current !== targetScope) return;
       setLastDigestPath(path);
       onPathMutated?.([path]);
       toast.success(`Generated weekly digest at ${path}`);
     } catch (cause) {
+      if (scopeKeyRef.current !== targetScope) return;
       toast.error(cause instanceof Error ? cause.message : "Failed to generate digest.");
     } finally {
-      setDigestBusy(false);
+      if (scopeKeyRef.current === targetScope) setDigestBusy(false);
     }
   }
 
   async function runCuratorCheck() {
     if (!readIdentity) return;
+    const targetScope = scopeKey;
     setCuratorBusy(true);
     try {
       const [memoryNodes, knowledgeNodes] = await Promise.all([
-        safeListChildren(readIdentity, "/Memory"),
-        safeListChildren(readIdentity, "/Knowledge")
+        listTreeNodes(readIdentity, "/Memory"),
+        listTreeNodes(readIdentity, "/Knowledge")
       ]);
+      if (scopeKeyRef.current !== targetScope) return;
       setHealthReport(analyzeMemoryHealth({ memoryNodes, knowledgeNodes }));
     } catch (cause) {
+      if (scopeKeyRef.current !== targetScope) return;
       toast.error(cause instanceof Error ? cause.message : "Failed to scan memory health.");
     } finally {
-      setCuratorBusy(false);
+      if (scopeKeyRef.current === targetScope) setCuratorBusy(false);
     }
   }
 
-  async function archiveStaleNote(fromPath: string, preferredToPath: string) {
+  async function archiveStaleNote(item: StaleMemoryCandidate) {
     if (!readIdentity) return;
     if (databaseCyclesError) {
       toast.error(databaseCyclesError);
       return;
     }
-    setArchivingPath(fromPath);
+    if (!item.etag) {
+      toast.error("Cannot archive without a verified version tag. Run Scan memory health again.");
+      return;
+    }
+    const targetScope = scopeKey;
+    setArchivingPath(item.path);
     try {
-      const toPath = await resolveUniqueFilePath(readIdentity, preferredToPath);
+      const toPath = await resolveUniqueFilePath(readIdentity, item.archivePath);
+      if (scopeKeyRef.current !== targetScope) return;
       await ensureParentFolders(readIdentity, toPath);
-      const existing = await readNode(canisterId, databaseId, fromPath, readIdentity).catch(() => null);
+      if (scopeKeyRef.current !== targetScope) return;
       await moveNodeAuthenticated(canisterId, readIdentity, {
         databaseId,
-        fromPath,
+        fromPath: item.path,
         toPath,
-        expectedEtag: existing?.etag ?? null,
+        expectedEtag: item.etag,
         expectedTargetEtag: null,
         overwrite: false
       });
-      toast.success(`Archived ${fromPath} to ${toPath}`);
-      onPathMutated?.([fromPath, toPath]);
+      if (scopeKeyRef.current !== targetScope) return;
+      toast.success(`Archived ${item.path} to ${toPath}`);
+      onPathMutated?.([item.path, toPath]);
       setHealthReport((current) =>
         current
           ? {
               ...current,
-              staleCandidates: current.staleCandidates.filter((item) => item.path !== fromPath)
+              staleCandidates: current.staleCandidates.filter((candidate) => candidate.path !== item.path)
             }
           : null
       );
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : "Failed to archive note.");
+      if (scopeKeyRef.current !== targetScope) return;
+      const message = cause instanceof Error ? cause.message : "Failed to archive note.";
+      toast.error(/etag|conflict/i.test(message) ? "Note changed since the last scan. Run Scan memory health again." : message);
     } finally {
-      setArchivingPath(null);
+      if (scopeKeyRef.current === targetScope) setArchivingPath(null);
     }
   }
 
@@ -313,37 +434,46 @@ export function SourceCapturePanel({
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3.5 text-sm">
       <div className="grid grid-cols-3 gap-1 rounded-lg border border-line bg-paper p-1" role="tablist" aria-label="Memory capture sections">
         <button
+          id="memory-tab-capture"
           role="tab"
+          aria-controls="memory-panel-capture"
           aria-selected={section === "capture"}
           className={`inline-flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold ${
             section === "capture" ? "bg-white text-ink shadow-sm" : "text-muted hover:text-ink"
           }`}
           type="button"
           onClick={() => setSection("capture")}
+          onKeyDown={(event) => handleTabKeyDown(event, 0)}
         >
           <Sparkles aria-hidden size={12} />
           <span>Inbox</span>
         </button>
         <button
+          id="memory-tab-profile"
           role="tab"
+          aria-controls="memory-panel-profile"
           aria-selected={section === "profile"}
           className={`inline-flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold ${
             section === "profile" ? "bg-white text-ink shadow-sm" : "text-muted hover:text-ink"
           }`}
           type="button"
           onClick={() => setSection("profile")}
+          onKeyDown={(event) => handleTabKeyDown(event, 1)}
         >
           <UserRound aria-hidden size={12} />
           <span>Profile</span>
         </button>
         <button
+          id="memory-tab-tools"
           role="tab"
+          aria-controls="memory-panel-tools"
           aria-selected={section === "tools"}
           className={`inline-flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold ${
             section === "tools" ? "bg-white text-ink shadow-sm" : "text-muted hover:text-ink"
           }`}
           type="button"
           onClick={() => setSection("tools")}
+          onKeyDown={(event) => handleTabKeyDown(event, 2)}
         >
           <Wrench aria-hidden size={12} />
           <span>Tools</span>
@@ -351,7 +481,7 @@ export function SourceCapturePanel({
       </div>
 
       {section === "capture" ? (
-        <form className="grid gap-3" onSubmit={submitCapture}>
+        <form id="memory-panel-capture" role="tabpanel" aria-labelledby="memory-tab-capture" className="grid gap-3" onSubmit={submitCapture}>
           <div>
             <label className="text-xs font-semibold uppercase tracking-[0.12em] text-muted" htmlFor="source-capture-url">
               Drop a URL, preference, note, or workflow
@@ -423,7 +553,7 @@ export function SourceCapturePanel({
       ) : null}
 
       {section === "profile" ? (
-        <form className="grid gap-3" onSubmit={submitProfile}>
+        <form id="memory-panel-profile" role="tabpanel" aria-labelledby="memory-tab-profile" className="grid gap-3" onSubmit={submitProfile}>
           <p className="text-xs leading-5 text-muted">
             Tell every AI who you are once. Saved to <code className="rounded bg-paper px-1">{STARTER_PROFILE_PATH}</code> so Claude, ChatGPT, and Ask AI can recall it automatically.
           </p>
@@ -483,7 +613,7 @@ export function SourceCapturePanel({
       ) : null}
 
       {section === "tools" ? (
-        <div className="grid gap-3">
+        <div id="memory-panel-tools" role="tabpanel" aria-labelledby="memory-tab-tools" className="grid gap-3">
           <div className="rounded-xl border border-line bg-white p-3">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
               <FileText aria-hidden size={14} className="text-accentText" />
@@ -566,7 +696,7 @@ export function SourceCapturePanel({
                           className="shrink-0 rounded border border-line bg-white px-2 py-1 text-[11px] font-semibold text-ink hover:border-accent hover:text-accentText disabled:opacity-60"
                           disabled={archivingPath === item.path || Boolean(databaseCyclesError)}
                           type="button"
-                          onClick={() => void archiveStaleNote(item.path, item.archivePath)}
+                          onClick={() => void archiveStaleNote(item)}
                         >
                           {archivingPath === item.path ? "Archiving..." : "Archive"}
                         </button>

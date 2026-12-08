@@ -40,6 +40,7 @@ export type StaleMemoryCandidate = {
   path: string;
   name: string;
   daysOld: number;
+  etag: string | null;
   archivePath: string;
 };
 
@@ -290,6 +291,35 @@ export function parseStarterProfileMarkdown(markdown: string): StarterProfileInp
   };
 }
 
+export function mergeStarterProfileMarkdown(
+  existingMarkdown: string | null,
+  profile: StarterProfileInput,
+  now: Date = new Date()
+): string {
+  if (!existingMarkdown || !existingMarkdown.trim()) {
+    return buildStarterProfileMarkdown(profile, now);
+  }
+  const managed: Array<{ heading: string; value: string }> = [
+    { heading: "Role & Background", value: profile.role.trim() },
+    { heading: "Current Focus", value: profile.focus.trim() },
+    { heading: "Preferred Style & Rules", value: profile.style.trim() }
+  ];
+  let next = existingMarkdown;
+  for (const { heading, value } of managed) {
+    const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const sectionPattern = new RegExp(`(^##\\s+${escaped}\\s*\\r?\\n+)([\\s\\S]*?)(?=^##\\s+|$)`, "mu");
+    if (sectionPattern.test(next)) {
+      next = next.replace(sectionPattern, (_full, header: string) =>
+        value ? `${header}${value}\n\n` : ""
+      );
+    } else if (value) {
+      const separator = next.endsWith("\n\n") ? "" : next.endsWith("\n") ? "\n" : "\n\n";
+      next = `${next}${separator}## ${heading}\n\n${value}\n`;
+    }
+  }
+  return `${next.replace(/\n{3,}/g, "\n\n").trimEnd()}\n`;
+}
+
 export function parseNodeTimestampMs(updatedAt: string | null): number | null {
   if (!updatedAt || !/^\d+$/.test(updatedAt.trim())) return null;
   const raw = BigInt(updatedAt.trim());
@@ -323,14 +353,19 @@ export function buildMemoryDigestMarkdown({
   const date = isoDate(now);
   const path = `/Knowledge/digests/weekly-${date}.md`;
 
-  const sortRecent = (nodes: ChildNode[]) =>
+  const sortRecent = (nodes: ChildNode[], includeSourceKind = false) =>
     nodes
-      .filter((node) => node.kind === "file" && !node.path.startsWith("/Knowledge/digests/") && !node.path.startsWith("/Knowledge/archive/"))
+      .filter(
+        (node) =>
+          (node.kind === "file" || (includeSourceKind && node.kind === "source")) &&
+          !node.path.startsWith("/Knowledge/digests/") &&
+          !node.path.startsWith("/Knowledge/archive/")
+      )
       .sort((left, right) => (parseNodeTimestampMs(right.updatedAt) ?? 0) - (parseNodeTimestampMs(left.updatedAt) ?? 0));
 
   const recentMemory = sortRecent(memoryNodes).slice(0, 8);
   const recentKnowledge = sortRecent(knowledgeNodes).slice(0, 12);
-  const recentSources = sortRecent(sourceNodes).slice(0, 8);
+  const recentSources = sortRecent(sourceNodes, true).slice(0, 8);
 
   const formatList = (nodes: ChildNode[], emptyText: string) =>
     nodes.length === 0
@@ -372,10 +407,11 @@ export function buildMemoryDigestMarkdown({
 
 function normalizeDuplicateKey(name: string): string {
   return name
+    .normalize("NFKC")
     .toLowerCase()
     .replace(/\.md$/u, "")
     .replace(/\b(20\d{2}[-_]?\d{2}[-_]?\d{2}|v\d+|copy|draft|final|new|old)\b/gu, "")
-    .replace(/[^a-z0-9]+/gu, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim()
     .replace(/\s+/gu, "-");
 }
@@ -413,12 +449,13 @@ export function analyzeMemoryHealth({
         path: node.path,
         name: fileName,
         daysOld,
+        etag: node.etag,
         archivePath: `/Knowledge/archive/${storePrefix}${fileName}`
       });
     }
 
     const key = normalizeDuplicateKey(node.name);
-    if (key.length >= 3) {
+    if (key.length >= 2) {
       const existing = byDuplicateKey.get(key) ?? [];
       existing.push(node.path);
       byDuplicateKey.set(key, existing);
