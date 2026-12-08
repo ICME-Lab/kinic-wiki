@@ -11,6 +11,8 @@ import { CreateDatabaseDialog } from "../create-database-dialog";
 import { balanceCanFund, KinicFundingSourceSelector, useFundingSourceChoice } from "../kinic-funding-source-selector";
 import { DatabaseBody, StatusPanel } from "../home-ui";
 import { AdminContent } from "@/components/admin-shell";
+import { ConnectAiCard } from "@/components/connect-ai-card";
+import { MemoryOnboardingCard } from "@/components/memory-onboarding-card";
 import { formatRawCycles, KINIC_LEDGER_FEE_E8S } from "@/lib/cycles";
 import { parseKinicAmountE8sInput } from "@/lib/cycles-url";
 import { KinicAfterApproveError, purchaseCyclesWithFundingSource, type KinicFundingSource } from "@/lib/kinic-wallet";
@@ -320,6 +322,34 @@ export function DashboardHomeClient() {
     </button>
   );
 
+  async function quickCreateFreeMemory() {
+    if (!authClient || !canisterId || !principal || creating || !freeGrantAvailable) return;
+    const identity = authClient.getIdentity();
+    const principalAtSubmit = principal;
+    setCreating(true);
+    setError(null);
+    setWalletMessage(null);
+    try {
+      const result = await createDatabaseAuthenticated(canisterId, identity, "My Memory");
+      if (principalRef.current !== principalAtSubmit) return;
+      if (result.initial_free_grant_applied || result.status === "active") {
+        toast.success("Your free My Memory workspace is ready.");
+        await refreshDatabases(authClient);
+        if (principalRef.current !== principalAtSubmit) return;
+        router.push(hrefForPath(canisterId, result.database_id, "/Knowledge", undefined, "source-capture"));
+        return;
+      }
+      setWalletMessage("Database created pending. Fund it from Cycles before opening /Knowledge.");
+      await refreshDatabases(authClient);
+    } catch (cause) {
+      if (principalRef.current !== principalAtSubmit) return;
+      setError(errorMessage(cause));
+      setLoadState("error");
+    } finally {
+      setCreating(false);
+    }
+  }
+
   return (
     <AdminContent>
         {authError ? <StatusPanel tone="error" message={authError} /> : null}
@@ -396,27 +426,45 @@ export function DashboardHomeClient() {
         />
 
         {principal ? (
-          <DatabaseBody
-            createDatabaseAction={createDatabaseAction}
-            cyclesConfig={cyclesConfig}
-            loading={loadState === "loading"}
-            myDatabases={myDatabases}
-            principal={principal}
-            publicDatabases={publicDatabases}
-            publicError={publicError}
-            purchasedDatabases={purchasedDatabases}
-          />
+          <div className="grid gap-5">
+            {loadState === "ready" && myDatabases.length === 0 ? (
+              <MemoryOnboardingCard
+                creating={creating}
+                disabled={createUnavailable}
+                freeGrantAvailable={freeGrantAvailable}
+                onOpenCustomCreate={() => {
+                  fundingChoice.reset();
+                  setCreateDialogOpen(true);
+                }}
+                onQuickCreateFreeMemory={() => void quickCreateFreeMemory()}
+              />
+            ) : null}
+            <ConnectAiCard defaultCollapsed={myDatabases.length > 0} key={myDatabases.length > 0 ? "has-memories" : "no-memories"} />
+            <DatabaseBody
+              createDatabaseAction={createDatabaseAction}
+              cyclesConfig={cyclesConfig}
+              loading={loadState === "loading"}
+              myDatabases={myDatabases}
+              principal={principal}
+              publicDatabases={publicDatabases}
+              publicError={publicError}
+              purchasedDatabases={purchasedDatabases}
+            />
+          </div>
         ) : (
-          <section className="rounded-lg border border-line bg-paper shadow-sm">
-            <div className="flex flex-col gap-3 border-b border-line px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="text-sm font-semibold text-ink">Public databases</h2>
-                <p className="mt-1 text-xs leading-5 text-muted">Public databases open without login. Login with Internet Identity to show My databases linked to your principal.</p>
+          <div className="grid gap-5">
+            <ConnectAiCard />
+            <section className="rounded-lg border border-line bg-paper shadow-sm">
+              <div className="flex flex-col gap-3 border-b border-line px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="text-sm font-semibold text-ink">Public databases</h2>
+                  <p className="mt-1 text-xs leading-5 text-muted">Browse public knowledge without signing in, or sign in with your passkey / Internet Identity to create your free personal memory.</p>
+                </div>
+                {createDatabaseAction}
               </div>
-              {createDatabaseAction}
-            </div>
-            <DatabaseBody createDatabaseAction={createDatabaseAction} cyclesConfig={cyclesConfig} loading={loadState === "loading"} myDatabases={myDatabases} principal={principal} publicDatabases={publicDatabases} publicError={publicError} purchasedDatabases={purchasedDatabases} />
-          </section>
+              <DatabaseBody createDatabaseAction={createDatabaseAction} cyclesConfig={cyclesConfig} loading={loadState === "loading"} myDatabases={myDatabases} principal={principal} publicDatabases={publicDatabases} publicError={publicError} purchasedDatabases={purchasedDatabases} />
+            </section>
+          </div>
         )}
     </AdminContent>
   );

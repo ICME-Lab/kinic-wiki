@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/u
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { parseExplorerSortOrder, type ExplorerSortOrder } from "@/lib/child-sort";
 import { parentPath } from "@/lib/paths";
+import { nodeRequestKey } from "@/lib/request-keys";
 import type { ChildNode, DatabaseRole, WikiNode } from "@/lib/types";
 import { isReservedFolderIndexName, visibleChildren } from "@/lib/folder-index";
 import {
@@ -35,6 +36,8 @@ export function LeftPane({
   databaseCyclesError,
   explorerRevision,
   explorerSortOrder,
+  canWriteDatabase,
+  onExplorerMutated,
   onSelectedExplorerNode
 }: {
   tab: ModeTab;
@@ -50,6 +53,8 @@ export function LeftPane({
   databaseCyclesError: string | null;
   explorerRevision: number;
   explorerSortOrder: ExplorerSortOrder;
+  canWriteDatabase?: boolean;
+  onExplorerMutated?: () => void;
   onSelectedExplorerNode: (node: ChildNode) => void;
 }) {
   if (tab === "query") {
@@ -61,18 +66,35 @@ export function LeftPane({
         currentNode={currentNode}
         readIdentity={effectiveReadIdentity}
         writeIdentity={readIdentity}
+        canWriteDatabase={canWriteDatabase}
         readIdentityMode={readIdentityMode}
         databaseCyclesError={databaseCyclesError}
       />
     );
   }
   if (tab === "source-capture") {
+    const cachePrincipals = [effectiveReadIdentity?.getPrincipal().toText() ?? null, readIdentity?.getPrincipal().toText() ?? null, null];
     return (
       <SourceCapturePanel
         canisterId={canisterId}
         databaseId={databaseId}
         readIdentity={readIdentity}
         databaseCyclesError={databaseCyclesError}
+        onPathMutated={(paths) => {
+          const folders = new Set<string>();
+          for (const mutatedPath of paths) {
+            const parent = parentPath(mutatedPath);
+            if (parent) folders.add(parent);
+            const segments = mutatedPath.split("/").filter(Boolean);
+            if (segments.length > 0) folders.add(`/${segments[0]}`);
+          }
+          for (const folder of folders) {
+            for (const principal of cachePrincipals) {
+              childNodesCache.current.delete(nodeRequestKey(canisterId, databaseId, folder, principal));
+            }
+          }
+          onExplorerMutated?.();
+        }}
       />
     );
   }

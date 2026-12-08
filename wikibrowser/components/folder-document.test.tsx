@@ -83,4 +83,18 @@ describe("folder catalogs and descriptions", () => {
     const html = renderToStaticMarkup(<DocumentPane {...defaults} node={state(node("/Knowledge/demo/index.md", "# Agent catalog"))} />);
     expect(html).toContain("Agent catalog");
   });
+
+  it("shows starter shortcuts when /Knowledge is empty", () => {
+    const html = renderToStaticMarkup(
+      <DocumentPane
+        {...defaults}
+        node={{ path: "/Knowledge", data: node("/Knowledge", "", "folder"), loading: false, error: null }}
+        childrenState={{ path: "/Knowledge", data: [], loading: false, error: null }}
+      />
+    );
+    expect(html).toContain("Your memory is ready");
+    expect(html).toContain("Drop a URL or quick note");
+    expect(html).toContain("Write a 3-line profile");
+    expect(html).toContain("Ask with citations");
+  });
 });

@@ -10,29 +10,29 @@ const MOBILE_VIEWPORTS = [
 test("renders the home calls to action and follows internal routes", async ({ page }) => {
   await page.goto("/");
 
-  await expect(page.getByRole("heading", { level: 1, name: "AI memory that keeps its sources." })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Every answer has a route back to evidence." })).toBeVisible();
-  const memoryMap = page.getByRole("figure", { name: "Every answer has a route back to evidence." });
-  for (const stage of ["iOS", "Clipper", "CLI", "/Sources", "/Knowledge", "cited answer", "Dashboard"]) {
-    await expect(memoryMap).toContainText(stage);
+  await expect(page.getByRole("heading", { level: 1, name: "One memory across every AI you use." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "From one saved chat to a cited answer in another AI." })).toBeVisible();
+  const preview = page.getByRole("figure", { name: "From one saved chat to a cited answer in another AI." });
+  for (const label of ["Saved from Chrome", "Organized in Kinic", "Asked in Claude later", "Fix note"]) {
+    await expect(preview).toContainText(label);
   }
 
   const primaryNavigation = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(primaryNavigation.getByRole("link", { name: "Open Dashboard" })).toHaveAttribute("href", "/dashboard");
 
-  const memoryFlow = page.getByRole("link", { name: "See how it works" });
+  const memoryFlow = page.getByRole("link", { name: /See how it works/ });
   await followInternalLink(page, memoryFlow, "#memory-flow", /\/#memory-flow$/);
-  await expect(page.getByRole("heading", { name: "Capture the context. Maintain the knowledge. Check the answer." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Save the context. Let it organize. Reuse it anywhere." })).toBeVisible();
 
   await expectExternalLink(page.getByRole("link", { name: "Get the iOS app" }), APP_STORE_URL);
   await expectExternalLink(page.getByRole("link", { name: "Install Clipper" }), CLIPPER_STORE_URL);
   await expect(page.getByRole("link", { name: "Install the CLI" })).toHaveAttribute("href", "/docs/cli");
 
-  await followInternalLink(page, page.getByRole("link", { name: "iOS setup & troubleshooting" }), "/docs/ios", /\/docs\/ios$/);
+  await followInternalLink(page, page.getByRole("link", { name: /iOS setup & troubleshooting/ }), "/docs/ios", /\/docs\/ios$/);
   await expect(page.getByRole("heading", { level: 1, name: "Set up Save to KinicWiki." })).toBeVisible();
 
   await page.goto("/");
-  await followInternalLink(page, page.getByRole("link", { name: "Read the Clipper guide" }), "/docs/clipper", /\/docs\/clipper$/);
+  await followInternalLink(page, page.getByRole("link", { name: /Read the Clipper guide/ }), "/docs/clipper", /\/docs\/clipper$/);
   await expect(page.getByRole("heading", { level: 1, name: "Save browser context with Wiki Clipper" })).toBeVisible();
 
   await page.goto("/");
