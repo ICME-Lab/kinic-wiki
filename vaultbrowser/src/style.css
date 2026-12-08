@@ -1526,7 +1526,7 @@ body {
     flex-wrap: wrap;
     align-items: center;
     gap: 4px;
-    max-height: 150px;
+    max-height: none;
     padding: 4px 6px;
     border-right: 0;
     border-bottom: 1px solid rgb(var(--line));
@@ -1911,6 +1911,34 @@ body {
 }
 
 /* ───────────────── Password Manager Extensions ───────────────── */
+
+.vault-search {
+  display: grid;
+  gap: 6px;
+  padding: 0 8px 8px;
+}
+
+.vault-search-input {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.vault-search-input > svg {
+  position: absolute;
+  left: 10px;
+  color: rgb(var(--muted));
+  pointer-events: none;
+}
+
+.vault-search-input > .vault-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.vault-search-input .vault-input {
+  padding-left: 30px;
+}
 
 .vault-category-filters {
   display: flex;
