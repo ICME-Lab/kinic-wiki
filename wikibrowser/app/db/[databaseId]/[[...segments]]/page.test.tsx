@@ -45,7 +45,10 @@ describe("public article SEO page", () => {
     expect(html).toContain("Label");
     expect(head.meta).toContainEqual({ title: data.summary.title });
     expect(head.meta).toContainEqual({ name: "description", content: data.summary.description });
-    expect(head.links[0].href).toBe("/db/db_alpha/Knowledge/note.md");
+    expect(head.links[0].href).toBe("https://wiki.kinic.xyz/db/db_alpha/Knowledge/note.md");
+    expect(head.meta).toContainEqual({ property: "og:url", content: "https://wiki.kinic.xyz/db/db_alpha/Knowledge/note.md" });
+    expect(head.meta).toContainEqual({ property: "og:image", content: "https://wiki.kinic.xyz/db/db_alpha/opengraph-image" });
+    expect(head.meta).toContainEqual({ name: "twitter:image", content: "https://wiki.kinic.xyz/db/db_alpha/twitter-image" });
     expect(head.scripts).toHaveLength(1);
     expect(head.scripts[0]?.type).toBe("application/ld+json");
     expect(head.scripts[0]?.children).not.toContain("<");
