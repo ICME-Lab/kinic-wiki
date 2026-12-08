@@ -429,9 +429,10 @@ export function parseAskHubToolResult(rawText: string, expectedId: number, maxNo
       if (nodes.length >= maxNodesPerPack) break;
     }
     if (nodes.length > 0) {
+      const featured = FEATURED_HUB_PACKS.find((pack) => pack.databaseId === entry.database_id);
       groups.push({
         databaseId: entry.database_id,
-        databaseName: entry.name || entry.database_id,
+        databaseName: featured?.title || entry.name || entry.database_id,
         nodes
       });
     }

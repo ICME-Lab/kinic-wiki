@@ -55,7 +55,7 @@ describe("PublicPackCtaBar", () => {
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Start My Memory" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create Free Memory" }));
     expect(readPendingHubClip()).toBeNull();
     expect(pushMock).toHaveBeenCalledWith("/dashboard");
   });

@@ -86,7 +86,7 @@ export function PublicPackCtaBar({
           type="button"
         >
           {copied ? <Check aria-hidden size={12} /> : <Copy aria-hidden size={12} />}
-          <span>{copied ? "MCP copied" : "Copy MCP"}</span>
+          <span>{copied ? "MCP URL copied" : "Copy MCP URL"}</span>
         </button>
         <button
           className={`inline-flex min-h-8 items-center gap-1.5 rounded-full bg-action px-3 text-xs font-semibold text-onAction transition-colors hover:bg-actionHover ${focusRing}`}
@@ -94,7 +94,7 @@ export function PublicPackCtaBar({
           type="button"
         >
           <BookmarkPlus aria-hidden size={12} />
-          <span>{canClipCurrentFile ? "Save to My Memory" : "Start My Memory"}</span>
+          <span>{canClipCurrentFile ? "Save to My Memory" : "Create Free Memory"}</span>
         </button>
       </div>
     </div>

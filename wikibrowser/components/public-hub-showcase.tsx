@@ -3,7 +3,7 @@
 // Why: Present the hub as a calm, AI-native command surface (search first, chips second, inline results) and make Kinic Wiki's verified law, tax, and compliance packs immediately usable by everyday founders and professionals without login, while keeping 1-click developer MCP onboarding intact.
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowUpRight, BookmarkPlus, Check, Copy, ExternalLink, Link2, LoaderCircle, Plug, Scale, Search, Sparkles } from "lucide-react";
+import { ArrowUpRight, BookmarkPlus, Check, Copy, Link2, LoaderCircle, Plug, Scale, Search, Sparkles } from "lucide-react";
 import { AppLink as Link } from "@/components/app-link";
 import { useAppNavigate } from "@/lib/app-router";
 import {
@@ -29,7 +29,6 @@ import { databaseRouteBase } from "@/lib/share-links";
 type DemoResponse = {
   question: string;
   groups: HubPromptResultGroup[];
-  elapsedMs: number;
 };
 
 type ConnectTab = "apps" | "cursor" | "cli";
@@ -72,7 +71,6 @@ export function PublicHubShowcase() {
     const seq = (requestSeqRef.current += 1);
     setLoading(true);
     setError(null);
-    const startedAt = performance.now();
     try {
       const response = await fetch(PUBLIC_HUB_MCP_URL, {
         method: "POST",
@@ -104,8 +102,7 @@ export function PublicHubShowcase() {
       if (requestSeqRef.current !== seq) return;
       setDemoResult({
         question: trimmed,
-        groups,
-        elapsedMs: Math.round(performance.now() - startedAt)
+        groups
       });
       if (typeof window !== "undefined") {
         try {
@@ -246,38 +243,42 @@ export function PublicHubShowcase() {
                   return (
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <p className="text-xs text-muted">
-                        <strong className="font-semibold text-ink">{demoResult.groups.length} {demoResult.groups.length === 1 ? "pack" : "packs"}</strong> matched in{" "}
-                        <span className="font-mono text-ink">{demoResult.elapsedMs}ms</span>
+                        <strong className="font-semibold text-ink">
+                          {demoResult.groups.length} {demoResult.groups.length === 1 ? "pack" : "packs"}
+                        </strong>{" "}
+                        matched
                       </p>
                       <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          className={`inline-flex min-h-9 items-center gap-1.5 rounded-full bg-action px-3.5 text-xs font-semibold text-onAction transition-colors hover:bg-actionHover ${focusRing}`}
-                          onClick={() => void copyText("grounded-prompt", buildGroundedPromptForAi(demoResult.question, demoResult.groups))}
-                          type="button"
-                        >
-                          {copiedKey === "grounded-prompt" ? <Check aria-hidden size={13} /> : <Copy aria-hidden size={13} />}
-                          <span>{copiedKey === "grounded-prompt" ? "Copied prompt" : "Copy prompt"}</span>
-                        </button>
                         <a
-                          className={`inline-flex min-h-9 items-center gap-1 rounded-full bg-white px-3 text-xs font-medium text-ink no-underline ring-1 ring-line transition-colors hover:bg-paper ${focusRing}`}
+                          className={`inline-flex min-h-9 items-center gap-1 rounded-full bg-action px-3.5 text-xs font-semibold text-onAction no-underline transition-colors hover:bg-actionHover ${focusRing}`}
                           href={chatUrls.chatgpt}
                           rel="noopener noreferrer"
                           target="_blank"
                         >
-                          <span>ChatGPT</span>
-                          <ArrowUpRight aria-hidden size={12} />
+                          <span>Ask ChatGPT</span>
+                          <ArrowUpRight aria-hidden size={13} />
                         </a>
                         <a
-                          className={`inline-flex min-h-9 items-center gap-1 rounded-full bg-white px-3 text-xs font-medium text-ink no-underline ring-1 ring-line transition-colors hover:bg-paper ${focusRing}`}
+                          className={`inline-flex min-h-9 items-center gap-1 rounded-full bg-white px-3.5 text-xs font-semibold text-ink no-underline ring-1 ring-line transition-colors hover:bg-paper ${focusRing}`}
                           href={chatUrls.claude}
                           rel="noopener noreferrer"
                           target="_blank"
                         >
-                          <span>Claude</span>
-                          <ArrowUpRight aria-hidden size={12} />
+                          <span>Ask Claude</span>
+                          <ArrowUpRight aria-hidden size={13} />
                         </a>
                         <button
-                          className={`inline-flex min-h-9 items-center gap-1.5 rounded-full bg-white px-3 text-xs font-medium text-muted ring-1 ring-line transition-colors hover:bg-paper hover:text-ink ${focusRing}`}
+                          aria-label={copiedKey === "grounded-prompt" ? "Copied prompt" : "Copy prompt"}
+                          className={`inline-flex h-9 w-9 items-center justify-center rounded-full bg-white text-muted ring-1 ring-line transition-colors hover:bg-paper hover:text-ink ${focusRing}`}
+                          onClick={() => void copyText("grounded-prompt", buildGroundedPromptForAi(demoResult.question, demoResult.groups))}
+                          title={copiedKey === "grounded-prompt" ? "Copied prompt" : "Copy prompt"}
+                          type="button"
+                        >
+                          {copiedKey === "grounded-prompt" ? <Check aria-hidden size={14} /> : <Copy aria-hidden size={14} />}
+                        </button>
+                        <button
+                          aria-label={copiedKey === "share-link" ? "Link copied" : "Copy shareable link"}
+                          className={`inline-flex h-9 w-9 items-center justify-center rounded-full bg-white text-muted ring-1 ring-line transition-colors hover:bg-paper hover:text-ink ${focusRing}`}
                           onClick={() =>
                             void copyText(
                               "share-link",
@@ -287,10 +288,10 @@ export function PublicHubShowcase() {
                               )
                             )
                           }
+                          title={copiedKey === "share-link" ? "Link copied" : "Copy shareable link"}
                           type="button"
                         >
-                          {copiedKey === "share-link" ? <Check aria-hidden size={12} /> : <Link2 aria-hidden size={12} />}
-                          <span>{copiedKey === "share-link" ? "Link copied" : "Share"}</span>
+                          {copiedKey === "share-link" ? <Check aria-hidden size={14} /> : <Link2 aria-hidden size={14} />}
                         </button>
                       </div>
                     </div>
@@ -329,14 +330,7 @@ export function PublicHubShowcase() {
                             <p className="mt-1.5 line-clamp-3 text-xs leading-5 text-muted">
                               {formatHubSnippetPlainText(node.content)}
                             </p>
-                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                              <Link
-                                className={`inline-flex min-h-9 items-center gap-1 rounded-md text-xs font-medium text-muted no-underline hover:text-ink ${focusRing}`}
-                                href={node.href}
-                              >
-                                <span>Source</span>
-                                <ExternalLink aria-hidden size={11} />
-                              </Link>
+                            <div className="mt-2.5 flex justify-end">
                               <button
                                 className={`inline-flex min-h-9 items-center gap-1.5 rounded-full bg-white px-3 text-xs font-semibold text-accentText ring-1 ring-accentLine transition-colors hover:bg-accentSoft ${focusRing}`}
                                 onClick={() => handleSaveToMyMemory(group, node)}
