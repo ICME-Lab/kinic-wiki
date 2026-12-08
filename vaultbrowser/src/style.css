@@ -1050,6 +1050,219 @@ body {
   justify-self: start;
 }
 
+/* Env / secrets: KEY=VALUE rows share the credential form's density and tokens. */
+.vault-env-editor,
+.vault-env {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  max-width: 880px;
+  min-width: 0;
+}
+.vault-env-editor {
+  gap: 12px;
+}
+.vault-env-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.vault-env-toolbar-actions,
+.vault-env-toolbar-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.vault-env-toolbar-end {
+  gap: 8px;
+  margin-left: auto;
+}
+.vault-env-toolbar .vault-button,
+.vault-env-action {
+  height: 30px;
+  padding: 0 10px;
+  gap: 6px;
+  white-space: nowrap;
+}
+.vault-env-count {
+  color: hsl(var(--muted));
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.vault-env-feedback {
+  color: hsl(var(--muted));
+  font-size: 12.5px;
+}
+.vault-env-mono,
+.vault-env-key-text,
+.vault-env-value-text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  letter-spacing: 0;
+}
+.vault-env-paste {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid rgb(var(--accent-line));
+  border-radius: var(--vault-radius);
+  background: rgb(var(--surface));
+}
+.vault-env-paste .vault-textarea {
+  font-size: 12.5px;
+}
+.vault-env-columns,
+.vault-env-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+  grid-template-areas: "key value actions";
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.vault-env-columns {
+  /* Mirror the row's padding, border and input inset; 88px = three 28px icon buttons. */
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 88px;
+  padding: 0 6px 0 19px;
+  color: hsl(var(--muted));
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.vault-env-rows {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vault-env-row {
+  padding: 5px 5px 5px 6px;
+  border: 1px solid rgb(var(--line));
+  border-radius: var(--vault-radius);
+  background: rgb(var(--paper) / 0.55);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.vault-env-row:hover {
+  border-color: rgb(var(--mid-line));
+}
+.vault-env-row:focus-within {
+  border-color: rgb(var(--accent-line));
+  background: rgb(var(--surface));
+}
+.vault-env-key {
+  grid-area: key;
+  min-width: 0;
+}
+.vault-env-value {
+  grid-area: value;
+  min-width: 0;
+}
+.vault-env-row-actions {
+  grid-area: actions;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+.vault-env-row .vault-input {
+  height: 32px;
+  background: rgb(var(--surface));
+}
+.vault-env-row .vault-input:disabled {
+  border-color: transparent;
+  box-shadow: none;
+  color: rgb(var(--ink));
+  cursor: default;
+  opacity: 1;
+}
+.vault-env-key .vault-input {
+  font-weight: 600;
+}
+.vault-env-masked::placeholder {
+  letter-spacing: 0;
+}
+.vault-env-remove.vault-icon-button:hover:not(:disabled) {
+  color: hsl(var(--destructive));
+}
+.vault-env-row--readonly {
+  padding: 6px 6px 6px 11px;
+}
+.vault-env-key-text {
+  overflow: hidden;
+  color: rgb(var(--ink));
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vault-env-value-text {
+  display: block;
+  min-width: 0;
+  color: rgb(var(--ink));
+  overflow-wrap: anywhere;
+}
+.vault-env-dots {
+  color: hsl(var(--muted));
+  letter-spacing: 0.12em;
+}
+.vault-env-meta {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+.vault-env-tags {
+  flex: 1 1 auto;
+}
+.vault-env-meta > .vault-icon-button {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 560px) {
+  .vault-env-columns {
+    display: none;
+  }
+  .vault-env-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "key actions"
+      "value value";
+  }
+  .vault-env-row--readonly .vault-env-action {
+    padding: 0 8px;
+  }
+  .vault-env-toolbar-end {
+    margin-left: 0;
+  }
+}
+@media (max-width: 400px) {
+  /* Icon-only read-only actions; the label stays in the accessible name. */
+  .vault-env-action-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .vault-env-row--readonly .vault-env-action {
+    width: 30px;
+    padding: 0;
+  }
+}
+
 /* Attachment */
 .vault-attachment {
   display: grid;

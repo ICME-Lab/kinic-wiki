@@ -9,7 +9,7 @@ import {
   serializeEnvEntries,
   type EnvEntry,
 } from "./env-secrets";
-import { VaultButton } from "./ui";
+import { VaultButton, VaultField } from "./ui";
 
 export type EditableEnvEntry = EnvEntry & { id: number };
 
@@ -117,6 +117,8 @@ export function EnvSecretsEditor({
   const [pasteFeedback, setPasteFeedback] = useState<string | null>(null);
   const [focusKeyId, setFocusKeyId] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const pasteInputRef = useRef<HTMLTextAreaElement>(null);
+  const pasteToggleRef = useRef<HTMLButtonElement>(null);
 
   useLayoutEffect(() => {
     const detach = sensitiveCleanup(() => {
@@ -130,6 +132,17 @@ export function EnvSecretsEditor({
       detach();
     };
   }, [sensitiveCleanup]);
+
+  useLayoutEffect(() => {
+    if (pasteOpen) pasteInputRef.current?.focus();
+  }, [pasteOpen]);
+
+  const closePaste = () => {
+    setPasteOpen(false);
+    setPasteText("");
+    setPasteFeedback(null);
+    pasteToggleRef.current?.focus();
+  };
 
   const toggleReveal = (id: number) => {
     setRevealedIds((prev) => {
@@ -156,6 +169,7 @@ export function EnvSecretsEditor({
     if (applyImportedText(pasteText)) {
       setPasteText("");
       setPasteOpen(false);
+      pasteToggleRef.current?.focus();
     }
   };
 
@@ -176,95 +190,114 @@ export function EnvSecretsEditor({
   const serializedAll = serializeEnvEntries(entries);
   const variableCount = entries.filter((entry) => !isBlankEnvEntry(entry)).length;
 
+  const entryName = (entry: EditableEnvEntry, index: number) => entry.key.trim() || `variable ${index + 1}`;
+  const updateEntry = (id: number, patch: Partial<EnvEntry>) =>
+    onChange(entries.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+
   return (
-    <div className="grid min-w-0 gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          {!readOnly ? (
-            <>
-              <VaultButton
-                size="sm"
-                tone="ghost"
-                disabled={disabled}
-                onClick={() => {
-                  const id = nextId();
-                  setFocusKeyId(id);
-                  onChange([...entries, { ...emptyEnvEntry, id }]);
-                }}
-              >
-                <Plus size={14} aria-hidden />
-                Add variable
-              </VaultButton>
-              <VaultButton
-                size="sm"
-                tone="ghost"
-                aria-expanded={pasteOpen}
-                disabled={disabled}
-                onClick={() => {
-                  setPasteOpen((open) => !open);
-                  setPasteFeedback(null);
-                }}
-              >
-                <ClipboardPaste size={14} aria-hidden />
-                Paste .env
-              </VaultButton>
-              <VaultButton
-                size="sm"
-                tone="ghost"
-                disabled={disabled}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <Upload size={14} aria-hidden />
-                Load .env
-              </VaultButton>
-              <input
-                ref={fileInputRef}
-                type="file"
-                className="sr-only"
-                aria-label="Load .env file"
-                accept=".env,.env.*,text/plain,text/x-dotenv"
-                disabled={disabled}
-                onChange={(event) => {
-                  const selected = event.target.files?.[0];
-                  event.target.value = "";
-                  void handleFileChange(selected);
-                }}
-              />
-            </>
-          ) : null}
-          <span className="text-xs text-muted">
+    <div className="vault-env">
+      <div className="vault-env-toolbar">
+        {!readOnly ? (
+          <div className="vault-env-toolbar-actions">
+            <VaultButton
+              size="sm"
+              tone="ghost"
+              disabled={disabled}
+              onClick={() => {
+                const id = nextId();
+                setFocusKeyId(id);
+                onChange([...entries, { ...emptyEnvEntry, id }]);
+              }}
+            >
+              <Plus size={14} aria-hidden />
+              Add variable
+            </VaultButton>
+            <VaultButton
+              size="sm"
+              tone="ghost"
+              ref={pasteToggleRef}
+              aria-expanded={pasteOpen}
+              aria-controls={pasteOpen ? "vault-env-paste-panel" : undefined}
+              disabled={disabled}
+              onClick={() => {
+                setPasteOpen((open) => !open);
+                setPasteFeedback(null);
+              }}
+            >
+              <ClipboardPaste size={14} aria-hidden />
+              Paste .env
+            </VaultButton>
+            <VaultButton
+              size="sm"
+              tone="ghost"
+              disabled={disabled}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload size={14} aria-hidden />
+              Load .env
+            </VaultButton>
+            <input
+              ref={fileInputRef}
+              type="file"
+              className="sr-only"
+              tabIndex={-1}
+              aria-label="Load .env file"
+              accept=".env,.env.*,text/plain,text/x-dotenv"
+              disabled={disabled}
+              onChange={(event) => {
+                const selected = event.target.files?.[0];
+                event.target.value = "";
+                void handleFileChange(selected);
+              }}
+            />
+          </div>
+        ) : null}
+        <div className="vault-env-toolbar-end">
+          <span className="vault-env-count">
             {variableCount} variable{variableCount === 1 ? "" : "s"}
           </span>
+          <CopyValueButton
+            value={serializedAll}
+            label="Copy as .env"
+            disabled={disabled}
+            size="sm"
+            showLabel
+          />
         </div>
-        <CopyValueButton
-          value={serializedAll}
-          label="Copy as .env"
-          disabled={disabled}
-          size="sm"
-          showLabel
-        />
       </div>
 
       {pasteFeedback ? (
-        <output className="text-xs text-muted" aria-live="polite">
+        <output className="vault-env-feedback" aria-live="polite">
           {pasteFeedback}
         </output>
       ) : null}
 
       {pasteOpen && !readOnly ? (
-        <div className="grid gap-2 rounded-xl border border-line bg-paper p-3">
-          <label className="text-xs font-medium text-muted" htmlFor="vault-env-paste">
-            Paste .env lines (existing keys are updated, new keys are added)
+        <div id="vault-env-paste-panel" className="vault-env-paste">
+          <label className="vault-field">
+            <span>Paste .env lines (existing keys are updated, new keys are added)</span>
+            <textarea
+              id="vault-env-paste"
+              className="vault-textarea vault-textarea--compact vault-env-mono"
+              placeholder={"OPENAI_API_KEY=sk-...\nSTRIPE_SECRET_KEY=rk_live_..."}
+              autoComplete="off"
+              spellCheck={false}
+              ref={pasteInputRef}
+              value={pasteText}
+              disabled={disabled}
+              onChange={(event) => setPasteText(event.target.value)}
+              onKeyDown={(event) => {
+                if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+                  event.preventDefault();
+                  if (pasteText.trim()) handleImportPaste();
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  closePaste();
+                }
+              }}
+            />
           </label>
-          <textarea
-            id="vault-env-paste"
-            className="min-h-[110px] w-full rounded-lg border border-line bg-white p-2.5 font-mono text-xs text-ink"
-            placeholder={"OPENAI_API_KEY=sk-...\nSTRIPE_SECRET_KEY=rk_live_..."}
-            value={pasteText}
-            disabled={disabled}
-            onChange={(event) => setPasteText(event.target.value)}
-          />
-          <div className="flex flex-wrap gap-2">
+          <div className="vault-inline-actions">
             <VaultButton size="sm" tone="primary" disabled={disabled || !pasteText.trim()} onClick={handleImportPaste}>
               Import variables
             </VaultButton>
@@ -272,11 +305,7 @@ export function EnvSecretsEditor({
               size="sm"
               tone="ghost"
               disabled={disabled}
-              onClick={() => {
-                setPasteOpen(false);
-                setPasteText("");
-                setPasteFeedback(null);
-              }}
+              onClick={closePaste}
             >
               Cancel
             </VaultButton>
@@ -284,64 +313,54 @@ export function EnvSecretsEditor({
         </div>
       ) : null}
 
-      <div className="grid min-w-0 gap-2.5">
+      <div className="vault-env-columns" aria-hidden>
+        <span>Key</span>
+        <span>Value</span>
+      </div>
+      <ul className="vault-env-rows" aria-label="Environment variables">
         {entries.map((entry, index) => {
           const revealed = revealedIds.has(entry.id);
+          const name = entryName(entry, index);
           return (
-            <div
-              key={entry.id}
-              className="grid min-w-0 grid-cols-1 gap-2 rounded-xl border border-line bg-paper p-3 sm:grid-cols-[minmax(0,0.42fr)_minmax(0,0.58fr)_auto] sm:items-center"
-            >
-              <label className="min-w-0">
-                <span className="sr-only">Variable key {index + 1}</span>
-                <input
-                  ref={(node) => {
-                    if (node && focusKeyId === entry.id) {
-                      node.focus();
-                      setFocusKeyId(null);
-                    }
-                  }}
-                  className="w-full rounded-lg border border-line bg-white px-2.5 py-2 font-mono text-xs text-ink"
-                  type="text"
-                  placeholder="KEY_NAME"
-                  autoComplete="off"
-                  spellCheck={false}
-                  disabled={readOnly}
-                  value={entry.key}
-                  onChange={(event) =>
-                    onChange(
-                      entries.map((item) =>
-                        item.id === entry.id ? { ...item, key: event.target.value } : item,
-                      ),
-                    )
+            <li key={entry.id} className="vault-env-row">
+              <VaultField
+                ref={(node) => {
+                  if (node && focusKeyId === entry.id) {
+                    node.focus();
+                    setFocusKeyId(null);
                   }
-                />
-              </label>
-              <label className="min-w-0">
-                <span className="sr-only">Variable value {index + 1}</span>
-                <input
-                  className="w-full rounded-lg border border-line bg-white px-2.5 py-2 font-mono text-xs text-ink"
-                  type={revealed ? "text" : "password"}
-                  placeholder="secret value"
-                  autoComplete="off"
-                  spellCheck={false}
-                  disabled={readOnly}
-                  value={entry.value}
-                  onChange={(event) =>
-                    onChange(
-                      entries.map((item) =>
-                        item.id === entry.id ? { ...item, value: event.target.value } : item,
-                      ),
-                    )
-                  }
-                />
-              </label>
-              <div className="flex items-center gap-1">
+                }}
+                fieldClassName="vault-env-key"
+                className="vault-input min-w-0 vault-env-mono"
+                label={`Variable key ${index + 1}`}
+                labelHidden
+                type="text"
+                placeholder="KEY_NAME"
+                spellCheck={false}
+                autoCapitalize="off"
+                disabled={readOnly}
+                value={entry.key}
+                onChange={(event) => updateEntry(entry.id, { key: event.target.value })}
+              />
+              <VaultField
+                fieldClassName="vault-env-value"
+                className={revealed ? "vault-input min-w-0 vault-env-mono" : "vault-input min-w-0 vault-env-mono vault-env-masked"}
+                label={`Variable value ${index + 1}`}
+                labelHidden
+                type={revealed ? "text" : "password"}
+                placeholder="secret value"
+                spellCheck={false}
+                autoCapitalize="off"
+                disabled={readOnly}
+                value={entry.value}
+                onChange={(event) => updateEntry(entry.id, { value: event.target.value })}
+              />
+              <div className="vault-env-row-actions">
                 <VaultButton
                   size="icon"
                   tone="ghost"
                   className="vault-icon-button"
-                  aria-label={revealed ? `Hide ${entry.key || `variable ${index + 1}`}` : `Show ${entry.key || `variable ${index + 1}`}`}
+                  aria-label={revealed ? `Hide ${name}` : `Show ${name}`}
                   aria-pressed={revealed}
                   title={revealed ? "Hide value" : "Show value"}
                   disabled={disabled}
@@ -349,32 +368,33 @@ export function EnvSecretsEditor({
                 >
                   {revealed ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
                 </VaultButton>
-                <CopyValueButton
-                  value={entry.value}
-                  label={`Copy ${entry.key || `variable ${index + 1}`}`}
-                  disabled={disabled}
-                />
+                <CopyValueButton value={entry.value} label={`Copy ${name}`} disabled={disabled} />
                 {!readOnly && entries.length > 1 ? (
                   <VaultButton
                     size="icon"
                     tone="ghost"
-                    className="vault-icon-button"
-                    aria-label={`Remove ${entry.key || `variable ${index + 1}`}`}
+                    className="vault-icon-button vault-env-remove"
+                    aria-label={`Remove ${name}`}
                     title="Remove variable"
                     disabled={disabled}
-                    onClick={() => onChange(entries.filter((item) => item.id !== entry.id))}
+                    onClick={() => {
+                      // Keep keyboard focus in the list instead of dropping it on <body>.
+                      const neighbor = entries[index + 1] ?? entries[index - 1];
+                      if (neighbor) setFocusKeyId(neighbor.id);
+                      onChange(entries.filter((item) => item.id !== entry.id));
+                    }}
                   >
                     <Trash2 size={14} aria-hidden />
                   </VaultButton>
                 ) : null}
               </div>
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ul>
 
       <p className="vault-field-hint">
-        The clipboard is not cleared automatically.
+        Values stay masked until shown. The clipboard is not cleared automatically.
       </p>
     </div>
   );
