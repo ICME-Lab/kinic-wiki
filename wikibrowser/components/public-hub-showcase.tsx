@@ -162,7 +162,7 @@ export function PublicHubShowcase() {
                   setActivePresetId(null);
                   setQuestion(event.target.value);
                 }}
-                placeholder="Ask in English or Japanese (e.g. インボイス2割特例, EU CRA, Form 5472)..."
+                placeholder="Ask about EU CRA, US Form 5472, App Store 3.1.1, or Japan tax..."
                 type="text"
                 value={question}
               />
