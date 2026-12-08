@@ -41,7 +41,6 @@ import {
   envEntriesProblem,
   isBlankEnvEntry,
   isEnvMetadata,
-  parseEnvText,
   parseEnvTextStrict,
   serializeEnvEntries,
 } from "./env-secrets";
@@ -127,8 +126,11 @@ function Documents({
       setNoteView("edit");
       setSaveStatus(undefined);
       setEnvEntries([{ ...emptyEnvEntry, id: 0 }]);
+      setEnvParseError(undefined);
+      draftGeneration.current += 1;
       pendingRename.current = undefined;
       pendingMetadata.current = undefined;
+      pendingDraftGeneration.current = undefined;
     });
     return () => { detach(); };
   }, [client]);
@@ -145,6 +147,9 @@ function Documents({
   const [logins, setLogins] = useState<(CredentialLogin & { id: number; focusUsername?: boolean })[]>([{ ...emptyLogin, id: 0 }]);
   const nextEnvId = useRef(1);
   const [envEntries, setEnvEntries] = useState<EditableEnvEntry[]>([{ ...emptyEnvEntry, id: 0 }]);
+  const [envParseError, setEnvParseError] = useState<string>();
+  const draftGeneration = useRef(0);
+  const pendingDraftGeneration = useRef<number | undefined>(undefined);
   const [extraUrls, setExtraUrls] = useState("");
   const [totp, setTotp] = useState("");
   const [customFields, setCustomFields] = useState<CredentialCustomField[]>([]);
@@ -190,6 +195,8 @@ function Documents({
     setSavedBody("");
     setLogins([{ ...emptyLogin, id: 0 }]);
     setEnvEntries([{ ...emptyEnvEntry, id: 0 }]);
+    setEnvParseError(undefined);
+    draftGeneration.current += 1;
     setExtraUrls("");
     setTotp("");
     setCustomFields([]);
@@ -255,13 +262,19 @@ function Documents({
         setFavorite(record.favorite || doc.metadata.favorite === true);
         setTagsText((record.tags.length ? record.tags : doc.metadata.tags ?? []).join(", "));
       } else if (isEnv) {
-        const parsed = parseEnvText(text);
-        setEnvEntries(
-          (parsed.length > 0 ? parsed : [emptyEnvEntry]).map((entry) => ({
-            ...entry,
-            id: nextEnvId.current++,
-          })),
-        );
+        const parsed = parseEnvTextStrict(text);
+        if (parsed.error) {
+          setEnvParseError(parsed.error);
+          setEnvEntries([{ ...emptyEnvEntry, id: nextEnvId.current++ }]);
+        } else {
+          setEnvParseError(undefined);
+          setEnvEntries(
+            (parsed.entries.length > 0 ? parsed.entries : [emptyEnvEntry]).map((entry) => ({
+              ...entry,
+              id: nextEnvId.current++,
+            })),
+          );
+        }
         setBody(text);
         setSavedBody(text);
         setFavorite(doc.metadata.favorite === true);
@@ -297,6 +310,7 @@ function Documents({
     ticket: number,
     revision: Revision,
     metadata: Metadata = editorMetadata(),
+    savedGeneration?: number,
   ) => {
     client.session.check(ticket);
     const item = { revision, metadata };
@@ -304,12 +318,16 @@ function Documents({
     setCurrent(item);
     setViewedRevision(undefined);
     setViewedMetadata(metadata);
-    setSavedBody(body);
-    setDirty(false);
+    const stillMatches =
+      savedGeneration === undefined || savedGeneration === draftGeneration.current;
+    if (stillMatches) {
+      setSavedBody(body);
+      setDirty(false);
+    }
     setProgress(0);
     setHistory(undefined);
     onCommitted(item);
-    setSaveStatus("saved");
+    if (stillMatches) setSaveStatus("saved");
   };
   const isCurrentBase = (item: Item) =>
     current?.revision.revision === item.revision.revision &&
@@ -417,15 +435,17 @@ function Documents({
         }
         if (kind !== "attachment" && plain.length > 256 * 1024) throw Error("SizeLimit");
         client.session.check(g);
+        const savedGeneration = draftGeneration.current;
         pendingMetadata.current = metadata;
+        pendingDraftGeneration.current = savedGeneration;
         const revision = await client.save(metadata, plain, current, (n) => {
           client.session.check(g);
           setProgress(n);
         });
         client.session.check(g);
-        confirmed(g, revision, metadata);
+        confirmed(g, revision, metadata, savedGeneration);
         if (kind === "credential") setLogins(current => current.filter(login => !isBlankLogin(login)));
-        if (kind === "env") {
+        if (kind === "env" && savedGeneration === draftGeneration.current) {
           if (savedEnvText !== undefined) {
             setBody(savedEnvText);
             setSavedBody(savedEnvText);
@@ -438,16 +458,21 @@ function Documents({
         }
       } finally {
         plain?.fill(0);
-        if (!client.hasPendingSave) pendingMetadata.current = undefined;
+        if (!client.hasPendingSave) {
+          pendingMetadata.current = undefined;
+          pendingDraftGeneration.current = undefined;
+        }
         setSaving(false);
       }
     });
   };
   const download = async (revision: Revision) => {
+    if (!canEdit && (kind === "credential" || kind === "env")) return;
     const g = client.session.capture();
     const doc = await client.read(revision);
     try {
       client.session.check(g);
+      if (!canEdit && (doc.metadata.kind === "credential" || isEnvMetadata(doc.metadata))) return;
       const ext =
         doc.metadata.mime === "application/pdf"
           ? ".pdf"
@@ -463,6 +488,7 @@ function Documents({
     }
   };
   const changed = () => {
+    draftGeneration.current += 1;
     setDirty(true);
     setSaveStatus(undefined);
   };
@@ -480,7 +506,7 @@ function Documents({
     kind === "credential"
       ? credentialProblem(logins)
       : kind === "env"
-        ? envEntriesProblem(envEntries)
+        ? envParseError ?? envEntriesProblem(envEntries)
         : undefined;
   const showNotes = notesOpen || body !== "";
   const kindLabel = (k: EditorKind) =>
@@ -543,12 +569,13 @@ function Documents({
                       setProgress(n);
                     });
                     if (renamed) finishRename(ticket, renamed, revision);
-                    else confirmed(ticket, revision, pendingMetadata.current);
+                    else confirmed(ticket, revision, pendingMetadata.current, pendingDraftGeneration.current);
                   } finally {
                     setSaving(false);
                     if (!client.hasPendingSave) {
                       pendingRename.current = undefined;
                       pendingMetadata.current = undefined;
+                      pendingDraftGeneration.current = undefined;
                     }
                   }
                 })
@@ -857,7 +884,7 @@ function Documents({
                   >
                     <History size={14} aria-hidden />
                   </VaultButton>
-                  {!displayedRevision?.deleted && (canEdit || kind !== "credential") ? (
+                  {!displayedRevision?.deleted && (canEdit || (kind !== "credential" && kind !== "env")) ? (
                     <VaultButton
                       size="icon"
                       aria-label="Download document"
@@ -954,55 +981,61 @@ function Documents({
                   <VaultReadOnly
                     key={editorKey}
                     content={kind === "note" ? { kind, body }
-                      : kind === "env" ? { kind: "env", entries: envEntries.filter((entry) => !isBlankEnvEntry(entry)) }
+                      : kind === "env" ? { kind: "env", entries: envEntries.filter((entry) => !isBlankEnvEntry(entry)), error: envParseError }
                       : kind === "credential" ? { kind, logins, notes: body }
                       : { kind }}
                   />
                 ) : null
               ) : kind === "env" ? (
-                <div className="vault-env-editor">
-                  <EnvSecretsEditor
-                    key={editorKey}
-                    entries={envEntries}
-                    readOnly={readOnly}
-                    disabled={disabled}
-                    sensitiveCleanup={sensitiveCleanup}
-                    nextId={() => nextEnvId.current++}
-                    onChange={(next) => {
-                      setEnvEntries(next);
-                      changed();
-                    }}
-                  />
-                  {dirty && saveProblem ? <output className="vault-field-hint">{saveProblem}</output> : null}
-                  <div className="vault-env-meta">
-                    <VaultField
-                      fieldClassName="vault-env-tags"
-                      label="Tags (comma separated)"
-                      placeholder="production, backend, openai"
-                      value={tagsText}
-                      disabled={readOnly}
-                      onChange={(e) => {
-                        setTagsText(e.target.value);
+                envParseError ? (
+                  <p className="vault-notice vault-notice--warn" role="alert">
+                    This .env document could not be parsed safely ({envParseError}). Saving is disabled to preserve the stored revision.
+                  </p>
+                ) : (
+                  <div className="vault-env-editor">
+                    <EnvSecretsEditor
+                      key={editorKey}
+                      entries={envEntries}
+                      readOnly={readOnly}
+                      disabled={disabled}
+                      sensitiveCleanup={sensitiveCleanup}
+                      nextId={() => nextEnvId.current++}
+                      onChange={(next) => {
+                        setEnvEntries(next);
                         changed();
                       }}
                     />
-                    <VaultButton
-                      size="icon"
-                      tone="ghost"
-                      className={favorite ? "vault-icon-button vault-meta-star" : "vault-icon-button"}
-                      aria-label={favorite ? "Favorited" : "Favorite"}
-                      title={favorite ? "Favorited" : "Favorite"}
-                      aria-pressed={favorite}
-                      disabled={readOnly}
-                      onClick={() => {
-                        setFavorite((prev) => !prev);
-                        changed();
-                      }}
-                    >
-                      <Star size={14} fill={favorite ? "currentColor" : "none"} aria-hidden />
-                    </VaultButton>
+                    {dirty && saveProblem ? <output className="vault-field-hint">{saveProblem}</output> : null}
+                    <div className="vault-env-meta">
+                      <VaultField
+                        fieldClassName="vault-env-tags"
+                        label="Tags (comma separated)"
+                        placeholder="production, backend, openai"
+                        value={tagsText}
+                        disabled={readOnly}
+                        onChange={(e) => {
+                          setTagsText(e.target.value);
+                          changed();
+                        }}
+                      />
+                      <VaultButton
+                        size="icon"
+                        tone="ghost"
+                        className={favorite ? "vault-icon-button vault-meta-star" : "vault-icon-button"}
+                        aria-label={favorite ? "Favorited" : "Favorite"}
+                        title={favorite ? "Favorited" : "Favorite"}
+                        aria-pressed={favorite}
+                        disabled={readOnly}
+                        onClick={() => {
+                          setFavorite((prev) => !prev);
+                          changed();
+                        }}
+                      >
+                        <Star size={14} fill={favorite ? "currentColor" : "none"} aria-hidden />
+                      </VaultButton>
+                    </div>
                   </div>
-                </div>
+                )
               ) : kind === "note" ? (
                 <>
                   <div className="vault-editor-frame" hidden={noteView === "preview"}>

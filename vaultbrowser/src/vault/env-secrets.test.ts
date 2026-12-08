@@ -3,6 +3,7 @@ import { exportVaultToJson, parseImportFile } from "@kinic/vault-crypto/portabil
 import {
   ENV_MIME,
   MAX_ENV_BYTES,
+  MAX_ENV_ENTRIES,
   envEntriesProblem,
   isEnvMetadata,
   mergeEnvEntries,
@@ -147,6 +148,22 @@ describe("env-secrets", () => {
     expect(parseEnvTextStrict(manyNonAssignment)).toEqual({
       entries: [{ key: "TAIL", value: "ok" }],
     });
+  });
+
+  it("rejects NUL/control characters, enforces MAX_ENV_ENTRIES, and handles long whitespace without ReDoS", () => {
+    expect(parseEnvTextStrict("A=hello\u0000world").error).toMatch(/NUL or unsupported control/i);
+    expect(envEntriesProblem([{ key: "A\u0000B", value: "1" }])).toMatch(/Invalid variable key/);
+    expect(envEntriesProblem([{ key: "OK", value: "bad\u0007val" }])).toMatch(/Invalid control character/);
+
+    const tooMany = Array.from({ length: MAX_ENV_ENTRIES + 1 }, (_, i) => `K_${i}=1`).join("\n");
+    expect(parseEnvTextStrict(tooMany).error).toMatch(/Too many environment variables/i);
+
+    const longSpaces = `KEY=value${" ".repeat(100_000)}end`;
+    const started = performance.now();
+    const parsed = parseEnvTextStrict(longSpaces);
+    expect(performance.now() - started).toBeLessThan(200);
+    expect(parsed.error).toBeUndefined();
+    expect(parsed.entries).toEqual([{ key: "KEY", value: `value${" ".repeat(100_000)}end` }]);
   });
 
   it("preserves text/x-dotenv mime through Kinic Vault JSON export/import", () => {

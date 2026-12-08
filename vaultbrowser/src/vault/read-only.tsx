@@ -7,7 +7,7 @@ import { VaultPreview } from "./preview";
 
 export type ReadOnlyContent =
   | { kind: "note"; body: string }
-  | { kind: "env"; entries: EnvEntry[] }
+  | { kind: "env"; entries: EnvEntry[]; error?: string }
   | {
       kind: "credential";
       logins: CredentialLogin[];
@@ -48,6 +48,13 @@ export function VaultReadOnly({ content }: { content: ReadOnlyContent }) {
   if (content.kind === "note") return <VaultPreview content={content.body} />;
   if (content.kind === "attachment") return null;
   if (content.kind === "env") {
+    if (content.error) {
+      return (
+        <p className="vault-field-hint" role="alert">
+          This .env document could not be parsed safely.
+        </p>
+      );
+    }
     const allEnv = serializeEnvEntries(content.entries);
     if (content.entries.length === 0) {
       return <p className="vault-field-hint">No environment variables stored.</p>;

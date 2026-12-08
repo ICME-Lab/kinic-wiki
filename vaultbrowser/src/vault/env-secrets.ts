@@ -2,6 +2,7 @@ import type { Metadata } from "@kinic/vault-crypto/documents";
 
 export const ENV_MIME = "text/x-dotenv";
 export const MAX_ENV_BYTES = 256 * 1024;
+export const MAX_ENV_ENTRIES = 500;
 
 export type EnvEntry = {
   key: string;
@@ -18,8 +19,12 @@ export function isBlankEnvEntry(entry: EnvEntry): boolean {
   return !entry.key.trim() && !entry.value;
 }
 
-// Reject whitespace, '=', line breaks, and leading '#' (which parses back as a comment).
-const VALID_ENV_KEY_RE = /^(?!#)[^\s=\r\n]+$/;
+// Reject whitespace, '=', line breaks, leading '#' (parses as a comment), and ASCII control chars (incl. NUL).
+// eslint-disable-next-line no-control-regex
+const VALID_ENV_KEY_RE = /^(?!#)[^\s=\r\n\u0000-\u001f\u007f]+$/;
+// Reject NUL and ASCII control characters except tab (\t), LF (\n), and CR (\r).
+// eslint-disable-next-line no-control-regex
+const DISALLOWED_VALUE_CTRL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
 const utf8 = new TextEncoder();
 
 export function utf8ByteLength(text: string): number {
@@ -35,6 +40,9 @@ export function envEntriesProblem(entries: readonly EnvEntry[]): string | undefi
   if (filled.length === 0) {
     return "Add at least one environment variable.";
   }
+  if (filled.length > MAX_ENV_ENTRIES) {
+    return `Secrets are limited to ${MAX_ENV_ENTRIES} variables.`;
+  }
   const seen = new Set<string>();
   for (const entry of filled) {
     const key = entry.key.trim();
@@ -43,6 +51,9 @@ export function envEntriesProblem(entries: readonly EnvEntry[]): string | undefi
     }
     if (!VALID_ENV_KEY_RE.test(key)) {
       return `Invalid variable key: ${key}`;
+    }
+    if (DISALLOWED_VALUE_CTRL_RE.test(entry.value)) {
+      return `Invalid control character in value for ${key}.`;
     }
     if (seen.has(key)) {
       return `Duplicate variable key: ${key}`;
@@ -73,8 +84,27 @@ function skipToNextLine(source: string, index: number): number {
   return nl === -1 ? source.length : nl + 1;
 }
 
+// Single-pass O(N) scan for whitespace followed by '#' (avoids regex backtracking on long whitespace runs).
+function findInlineCommentStart(raw: string): number {
+  let prevWasSpace = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i]!;
+    if (ch === "#" && prevWasSpace) {
+      return i;
+    }
+    prevWasSpace = ch === " " || ch === "\t";
+  }
+  return -1;
+}
+
 export function parseEnvTextStrict(text: string): ParseEnvResult {
   const source = text.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n");
+  if (DISALLOWED_VALUE_CTRL_RE.test(source)) {
+    return {
+      entries: [],
+      error: "Input contains NUL or unsupported control characters.",
+    };
+  }
   const entries: EnvEntry[] = [];
   let i = 0;
 
@@ -119,6 +149,13 @@ export function parseEnvTextStrict(text: string): ParseEnvResult {
     if (!key || !VALID_ENV_KEY_RE.test(key)) {
       i = segmentEnd + 1;
       continue;
+    }
+
+    if (entries.length >= MAX_ENV_ENTRIES) {
+      return {
+        entries: [],
+        error: `Too many environment variables (limit: ${MAX_ENV_ENTRIES}).`,
+      };
     }
 
     i = skipHorizontalSpaces(source, eqIndex + 1);
@@ -213,10 +250,8 @@ export function parseEnvTextStrict(text: string): ParseEnvResult {
     }
 
     const rawUnquoted = source.slice(i, segmentEnd);
-    const commentMatch = /\s+#/u.exec(rawUnquoted);
-    const withoutComment = commentMatch
-      ? rawUnquoted.slice(0, commentMatch.index)
-      : rawUnquoted;
+    const commentStart = findInlineCommentStart(rawUnquoted);
+    const withoutComment = commentStart !== -1 ? rawUnquoted.slice(0, commentStart) : rawUnquoted;
     entries.push({ key, value: withoutComment.trim() });
     i = segmentEnd + 1;
   }

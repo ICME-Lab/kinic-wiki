@@ -298,8 +298,17 @@ describe("VaultReadOnly env mode", () => {
     });
   });
 
-  it("renders an empty state when no variables are stored", () => {
+  it("renders an empty state when no variables are stored and a safe alert on parse errors", () => {
     render(<VaultReadOnly content={{ kind: "env", entries: [] }} />);
     expect(screen.getByText("No environment variables stored.")).toBeTruthy();
+
+    cleanup();
+    render(
+      <VaultReadOnly
+        content={{ kind: "env", entries: [], error: "Unterminated double-quoted value for SECRET." }}
+      />,
+    );
+    expect(screen.getByRole("alert").textContent).toMatch(/could not be parsed safely/i);
+    expect(screen.queryByText("No environment variables stored.")).toBeNull();
   });
 });

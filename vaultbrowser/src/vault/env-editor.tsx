@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Check, ClipboardPaste, Copy, Eye, EyeOff, Plus, Trash2, Upload, X } from "lucide-react";
 import {
   MAX_ENV_BYTES,
+  MAX_ENV_ENTRIES,
   emptyEnvEntry,
   envByteLength,
   isBlankEnvEntry,
@@ -183,6 +184,11 @@ export function EnvSecretsEditor({
       return false;
     }
     const merged = mergeEnvEntriesWithStats(entriesRef.current, parsed);
+    const mergedCount = merged.entries.filter((entry) => !isBlankEnvEntry(entry)).length;
+    if (mergedCount > MAX_ENV_ENTRIES) {
+      setPasteFeedback(`Imported variables would exceed the ${MAX_ENV_ENTRIES}-variable limit.`);
+      return false;
+    }
     if (envByteLength(merged.entries) > MAX_ENV_BYTES) {
       setPasteFeedback("Imported variables would exceed the 256 KiB limit.");
       return false;
@@ -232,7 +238,7 @@ export function EnvSecretsEditor({
             <VaultButton
               size="sm"
               tone="ghost"
-              disabled={disabled}
+              disabled={disabled || entries.length >= MAX_ENV_ENTRIES}
               onClick={() => {
                 const id = nextId();
                 setFocusKeyId(id);
