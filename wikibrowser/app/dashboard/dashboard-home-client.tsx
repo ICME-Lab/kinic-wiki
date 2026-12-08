@@ -23,6 +23,7 @@ import { hrefForPath } from "@/lib/paths";
 import {
   buildHubClipMarkdown,
   clearPendingHubClip,
+  hubClipDisplayTitle,
   hubClipTargetPath,
   readPendingHubClip,
   type PendingHubClip
@@ -89,8 +90,12 @@ export function DashboardHomeClient() {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [newDatabaseName, setNewDatabaseName] = useState("");
   const [creating, setCreating] = useState(false);
-  const [pendingHubClip, setPendingHubClip] = useState<PendingHubClip | null>(() => readPendingHubClip());
+  const [pendingHubClip, setPendingHubClip] = useState<PendingHubClip | null>(null);
   const [savingHubClip, setSavingHubClip] = useState(false);
+
+  useEffect(() => {
+    setPendingHubClip(readPendingHubClip());
+  }, []);
   const fundingChoice = useFundingSourceChoice(wallet !== null, walletSessionReady);
   const walletRef = useRef(wallet);
   walletRef.current = wallet;
@@ -375,10 +380,13 @@ export function DashboardHomeClient() {
   const writableMyDatabases = myDatabases.filter(
     (database) => (database.role === "owner" || database.role === "writer") && database.status === "active"
   );
+  const hasPendingMyDatabase = myDatabases.some(
+    (database) => (database.role === "owner" || database.role === "writer") && database.status === "pending"
+  );
 
   async function persistPendingHubClip(identity: Identity, targetDatabaseId: string, clip: PendingHubClip): Promise<string> {
-    const preferredPath = hubClipTargetPath(clip.nodePath);
-    let targetPath = preferredPath;
+    const preferredPath = hubClipTargetPath(clip.nodePath, clip.databaseId);
+    let targetPath: string | null = null;
     for (let attempt = 1; attempt <= 20; attempt += 1) {
       const candidate = withUniquePathSuffix(preferredPath, attempt);
       let existing = null;
@@ -391,6 +399,9 @@ export function DashboardHomeClient() {
         targetPath = candidate;
         break;
       }
+    }
+    if (!targetPath) {
+      throw new Error("Could not find an unused filename for this clip. Please rename or clean up older clips in /Knowledge/hub-clips.");
     }
     for (const folder of parentFolderChain(targetPath)) {
       await mkdirNodeAuthenticated(canisterId, identity, { databaseId: targetDatabaseId, path: folder });
@@ -415,14 +426,15 @@ export function DashboardHomeClient() {
     if (!authClient || !canisterId || !principal || !pendingHubClip || savingHubClip) return;
     const identity = authClient.getIdentity();
     const principalAtSubmit = principal;
+    const clipToSave = pendingHubClip;
     setSavingHubClip(true);
     setError(null);
     try {
-      const savedPath = await persistPendingHubClip(identity, targetDatabaseId, pendingHubClip);
+      const savedPath = await persistPendingHubClip(identity, targetDatabaseId, clipToSave);
       if (principalRef.current !== principalAtSubmit) return;
       clearPendingHubClip();
       setPendingHubClip(null);
-      toast.success(`Saved rule to ${savedPath}`);
+      toast.success(`Saved "${hubClipDisplayTitle(clipToSave.nodePath)}" to your memory.`);
       router.push(hrefForPath(canisterId, targetDatabaseId, savedPath));
     } catch (cause) {
       if (principalRef.current !== principalAtSubmit) return;
@@ -436,19 +448,22 @@ export function DashboardHomeClient() {
     if (!authClient || !canisterId || !principal || !pendingHubClip || creating || savingHubClip || !freeGrantAvailable) return;
     const identity = authClient.getIdentity();
     const principalAtSubmit = principal;
+    const clipToSave = pendingHubClip;
+    let createdDatabaseId: string | null = null;
     setSavingHubClip(true);
     setCreating(true);
     setError(null);
     setWalletMessage(null);
     try {
       const result = await createDatabaseAuthenticated(canisterId, identity, "My Memory");
+      createdDatabaseId = result.database_id;
       if (principalRef.current !== principalAtSubmit) return;
       if (result.initial_free_grant_applied || result.status === "active") {
-        const savedPath = await persistPendingHubClip(identity, result.database_id, pendingHubClip);
+        const savedPath = await persistPendingHubClip(identity, result.database_id, clipToSave);
         if (principalRef.current !== principalAtSubmit) return;
         clearPendingHubClip();
         setPendingHubClip(null);
-        toast.success(`Created My Memory and saved rule to ${savedPath}`);
+        toast.success(`Created My Memory and saved "${hubClipDisplayTitle(clipToSave.nodePath)}".`);
         await refreshDatabases(authClient);
         if (principalRef.current !== principalAtSubmit) return;
         router.push(hrefForPath(canisterId, result.database_id, savedPath));
@@ -458,7 +473,13 @@ export function DashboardHomeClient() {
       await refreshDatabases(authClient);
     } catch (cause) {
       if (principalRef.current !== principalAtSubmit) return;
-      setError(errorMessage(cause));
+      if (createdDatabaseId) {
+        await refreshDatabases(authClient);
+        if (principalRef.current !== principalAtSubmit) return;
+        setError(`Your My Memory workspace was created, but saving the clipped rule failed: ${errorMessage(cause)}. Click "Save to My Memory" to retry.`);
+      } else {
+        setError(errorMessage(cause));
+      }
     } finally {
       if (principalRef.current === principalAtSubmit) {
         setSavingHubClip(false);
@@ -474,6 +495,8 @@ export function DashboardHomeClient() {
             authReady={authReady}
             clip={pendingHubClip}
             freeGrantAvailable={freeGrantAvailable}
+            hasPendingDatabase={hasPendingMyDatabase}
+            loading={loadState === "loading"}
             principal={principal}
             saving={savingHubClip}
             writableDatabases={writableMyDatabases}
@@ -561,7 +584,7 @@ export function DashboardHomeClient() {
 
         {principal ? (
           <div className="grid gap-5">
-            {loadState === "ready" && myDatabases.length === 0 ? (
+            {loadState === "ready" && myDatabases.length === 0 && !pendingHubClip ? (
               <MemoryOnboardingCard
                 creating={creating}
                 disabled={createUnavailable}

@@ -106,26 +106,26 @@ export const HUB_DEMO_PRESETS: readonly HubDemoPreset[] = [
   {
     id: "jp-invoice",
     badge: "Japan Tax",
-    label: "日本でフリーランス・インボイス対応",
+    label: "Japan Invoice & 20% Tax Rule",
     question: "日本のインボイス制度の適格請求書と2割特例・確定申告の注意点を教えて"
   },
   {
     id: "global-saas-eu",
     badge: "EU Law + SaaS",
-    label: "アプリ・SaaSをEU／海外に販売",
-    question: "デスクトップアプリやSaaSをEU向けに販売する予定。CRAの脆弱性・重大インシデント報告期限と、EU Data Actの2027年1月以降のスイッチング料金ルールを教えて"
+    label: "Selling Apps / SaaS to the EU",
+    question: "Selling a desktop app or SaaS in the EU: what are the EU CRA vulnerability reporting deadlines and EU Data Act 2027 switching fee rules?"
   },
   {
     id: "us-83b-5472",
     badge: "US Startup",
-    label: "米国法人（Delaware C-Corp）設立",
+    label: "US Delaware C-Corp & Form 5472",
     question: "I'm a non-US founder incorporating a Delaware C-Corp. Is an 83(b) election mandatory, and what's the IRS Form 5472 penalty?"
   },
   {
     id: "app-store-iap",
     badge: "App Store / Play",
-    label: "iOS・Androidアプリに課金を入れる",
-    question: "iOSとAndroidアプリに課金・サブスクを入れたい。Apple 3.1.1 IAPルール、PrivacyInfo.xcprivacy、Google Play Billingの要件を教えて"
+    label: "iOS & Android In-App Billing",
+    question: "Adding subscriptions to an iOS and Android app: what are the Apple 3.1.1 IAP rules, PrivacyInfo.xcprivacy requirements, and Google Play Billing rules?"
   }
 ];
 
@@ -167,7 +167,13 @@ export function buildGroundedPromptForAi(question: string, groups: readonly HubP
   return lines.join("\n");
 }
 
-export function hubClipTargetPath(nodePath: string, now: Date = new Date()): string {
+export function hubClipDisplayTitle(nodePath: string): string {
+  const fileName = nodePath.split("/").pop() ?? "";
+  const cleaned = fileName.replace(/\.md$/u, "").replace(/[-_]+/g, " ").trim();
+  return cleaned || "Saved Hub Rule";
+}
+
+export function hubClipTargetPath(nodePath: string, databaseId = "", now: Date = new Date()): string {
   const fileName = nodePath.split("/").pop() ?? "rule.md";
   const base = fileName
     .replace(/\.md$/u, "")
@@ -176,13 +182,20 @@ export function hubClipTargetPath(nodePath: string, now: Date = new Date()): str
     .replace(/[^a-z0-9]+/gu, "-")
     .replace(/^-+|-+$/gu, "")
     .slice(0, 48);
-  const slug = base || `clip-${now.toISOString().replace(/[-:]/g, "").slice(0, 15).replace("T", "-")}`;
+  if (base.length >= 2) {
+    return `/Knowledge/hub-clips/${base}.md`;
+  }
+  const dbPrefix = databaseId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 16);
+  const ts = now.toISOString().replace(/[-:]/g, "").slice(0, 15).replace("T", "-");
+  const slug = dbPrefix ? `${dbPrefix}-${ts}` : `clip-${ts}`;
   return `/Knowledge/hub-clips/${slug}.md`;
 }
 
 export function buildHubClipMarkdown(clip: PendingHubClip, now: Date = new Date()): string {
-  const fullUrl = new URL(clip.href, SITE_ORIGIN).toString();
-  const title = clip.nodePath.split("/").pop()?.replace(/\.md$/u, "").replace(/[-_]+/g, " ") || "Saved Hub Rule";
+  const safeHref = safePublicHubNodeHref(clip.databaseId, clip.nodePath) ?? "/dashboard";
+  const fullUrl = new URL(safeHref, SITE_ORIGIN).toString();
+  const title = hubClipDisplayTitle(clip.nodePath);
+  const escapedLabel = escapeLlmsMarkdownText(clip.nodePath);
   const date = now.toISOString().slice(0, 10);
   return [
     "---",
@@ -198,7 +211,7 @@ export function buildHubClipMarkdown(clip: PendingHubClip, now: Date = new Date(
     `# ${title}`,
     "",
     `- **Pack**: ${clip.databaseName}`,
-    `- **Primary source note**: [${clip.nodePath}](${fullUrl})`,
+    `- **Primary source note**: [${escapedLabel}](${fullUrl})`,
     clip.question.trim() ? `- **Saved while checking**: ${clip.question.trim()}` : null,
     "",
     "## Key excerpt",
@@ -213,6 +226,8 @@ export function buildHubClipMarkdown(clip: PendingHubClip, now: Date = new Date(
     .filter((line): line is string => line !== null)
     .join("\n");
 }
+
+const SAFE_DATABASE_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 
 export function savePendingHubClip(clip: PendingHubClip): void {
   if (typeof window === "undefined") return;
@@ -234,16 +249,22 @@ export function readPendingHubClip(): PendingHubClip | null {
       typeof parsed.databaseId !== "string" ||
       typeof parsed.databaseName !== "string" ||
       typeof parsed.nodePath !== "string" ||
-      typeof parsed.href !== "string" ||
       typeof parsed.excerpt !== "string"
     ) {
       return null;
     }
+    const databaseId = parsed.databaseId.trim();
+    const nodePath = parsed.nodePath.trim();
+    if (!SAFE_DATABASE_ID_RE.test(databaseId) || !nodePath.startsWith("/Knowledge/")) {
+      return null;
+    }
+    const safeHref = safePublicHubNodeHref(databaseId, nodePath);
+    if (!safeHref) return null;
     return {
-      databaseId: parsed.databaseId,
-      databaseName: parsed.databaseName,
-      nodePath: parsed.nodePath,
-      href: parsed.href,
+      databaseId,
+      databaseName: parsed.databaseName.trim() || databaseId,
+      nodePath,
+      href: safeHref,
       excerpt: parsed.excerpt,
       question: typeof parsed.question === "string" ? parsed.question : "",
       clippedAt: typeof parsed.clippedAt === "string" ? parsed.clippedAt : ""
@@ -260,6 +281,68 @@ export function clearPendingHubClip(): void {
   } catch {
     // Ignore storage errors.
   }
+}
+
+function summarizeHubNodeExcerpt(content: string): string {
+  const cleaned = content
+    .replace(/^---[\s\S]*?---\s*/u, "")
+    .replace(/^#+\s+/gmu, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+  return cleaned.length > 260 ? `${cleaned.slice(0, 257)}...` : cleaned;
+}
+
+export function parseAskHubToolResult(rawText: string, expectedId: number, maxNodesPerPack = 2): HubPromptResultGroup[] {
+  const parsed = parseMcpJsonRpcResponse(rawText, expectedId);
+  if (parsed.error?.message) {
+    throw new Error(parsed.error.message);
+  }
+  if (parsed.result?.isError) {
+    throw new Error("The Public Knowledge Hub could not answer that query right now. Please try rephrasing or pick a scenario.");
+  }
+  const payloadText = parsed.result?.content?.[0]?.text;
+  if (!payloadText) {
+    throw new Error("No verified source notes returned for that question.");
+  }
+  let payload: {
+    results?: Array<{
+      database_id?: string;
+      name?: string;
+      context?: { nodes?: Array<{ path?: string; kind?: string; content?: string }> } | null;
+    }>;
+  };
+  try {
+    payload = JSON.parse(payloadText) as typeof payload;
+  } catch {
+    throw new Error("The Public Knowledge Hub returned an unexpected response. Please try again.");
+  }
+  const groups: HubPromptResultGroup[] = [];
+  for (const entry of payload.results ?? []) {
+    if (!entry?.database_id) continue;
+    const nodes: HubPromptResultGroup["nodes"] = [];
+    for (const node of entry.context?.nodes ?? []) {
+      if (node.kind === "folder" || !node.path || node.path === "/Knowledge/index.md" || !node.content) continue;
+      const href = safePublicHubNodeHref(entry.database_id, node.path);
+      if (!href) continue;
+      nodes.push({
+        path: node.path,
+        href,
+        content: summarizeHubNodeExcerpt(node.content)
+      });
+      if (nodes.length >= maxNodesPerPack) break;
+    }
+    if (nodes.length > 0) {
+      groups.push({
+        databaseId: entry.database_id,
+        databaseName: entry.name || entry.database_id,
+        nodes
+      });
+    }
+  }
+  if (groups.length === 0) {
+    throw new Error("No matching verified notes found. Try one of the scenarios above or rephrase your question.");
+  }
+  return groups;
 }
 
 export function buildCursorMcpInstallUrl(mcpUrl = PUBLIC_HUB_MCP_URL): string {
@@ -298,7 +381,7 @@ export function safePublicHubNodeHref(databaseId: string, nodePath: string): str
 
 export type JsonRpcResponseEnvelope = {
   id?: number | string | null;
-  result?: { content?: Array<{ text?: string }> };
+  result?: { content?: Array<{ text?: string }>; isError?: boolean };
   error?: { message?: string };
 };
 

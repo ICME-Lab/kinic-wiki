@@ -2,7 +2,7 @@
 // What: Flagship zero-auth Public Knowledge Hub showcase: cross-pack live scenario check (up to 3 DBs), grounded AI prompt copy, Save to My Memory handoff, categorized pack directory, and tabbed AI/MCP setup.
 // Why: Make Kinic Wiki's verified law, tax, and compliance packs immediately usable by everyday founders and professionals without login, while keeping 1-click developer MCP onboarding intact.
 
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { BookmarkPlus, Check, Copy, ExternalLink, Scale, Sparkles } from "lucide-react";
 import { AppLink as Link } from "@/components/app-link";
 import { useAppNavigate } from "@/lib/app-router";
@@ -14,9 +14,8 @@ import {
   FEATURED_HUB_PACKS,
   HUB_DEMO_PRESETS,
   HUB_PACK_GROUPS,
-  parseMcpJsonRpcResponse,
+  parseAskHubToolResult,
   PUBLIC_HUB_MCP_URL,
-  safePublicHubNodeHref,
   savePendingHubClip,
   type HubPackGroup,
   type HubPromptResultGroup
@@ -30,18 +29,10 @@ type DemoResponse = {
 };
 
 type ConnectTab = "apps" | "cursor" | "cli";
+const CONNECT_TAB_ORDER: ConnectTab[] = ["apps", "cursor", "cli"];
 
 const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2";
 const CURSOR_INSTALL_URL = buildCursorMcpInstallUrl();
-
-function summarizeNodeExcerpt(content: string): string {
-  const cleaned = content
-    .replace(/^---[\s\S]*?---\s*/u, "")
-    .replace(/^#+\s+/gmu, "")
-    .replace(/\s+/gu, " ")
-    .trim();
-  return cleaned.length > 260 ? `${cleaned.slice(0, 257)}...` : cleaned;
-}
 
 export function PublicHubShowcase() {
   const router = useAppNavigate();
@@ -105,47 +96,7 @@ export function PublicHubShowcase() {
       }
       const raw = await response.text();
       if (requestSeqRef.current !== seq) return;
-      const parsed = parseMcpJsonRpcResponse(raw, seq);
-      if (parsed.error?.message) {
-        throw new Error(parsed.error.message);
-      }
-      const payloadText = parsed.result?.content?.[0]?.text;
-      if (!payloadText) {
-        throw new Error("No verified source notes returned for that question.");
-      }
-      const payload = JSON.parse(payloadText) as {
-        results?: Array<{
-          database_id?: string;
-          name?: string;
-          context?: { nodes?: Array<{ path?: string; kind?: string; content?: string }> } | null;
-        }>;
-      };
-      const groups: HubPromptResultGroup[] = [];
-      for (const entry of payload.results ?? []) {
-        if (!entry?.database_id) continue;
-        const nodes: HubPromptResultGroup["nodes"] = [];
-        for (const node of entry.context?.nodes ?? []) {
-          if (node.kind === "folder" || !node.path || node.path === "/Knowledge/index.md" || !node.content) continue;
-          const href = safePublicHubNodeHref(entry.database_id, node.path);
-          if (!href) continue;
-          nodes.push({
-            path: node.path,
-            href,
-            content: summarizeNodeExcerpt(node.content)
-          });
-          if (nodes.length >= 2) break;
-        }
-        if (nodes.length > 0) {
-          groups.push({
-            databaseId: entry.database_id,
-            databaseName: entry.name || entry.database_id,
-            nodes
-          });
-        }
-      }
-      if (groups.length === 0) {
-        throw new Error("No matching verified notes found. Try one of the scenarios above or rephrase your question.");
-      }
+      const groups = parseAskHubToolResult(raw, seq, 2);
       if (requestSeqRef.current !== seq) return;
       setDemoResult({
         question: trimmed,
@@ -269,85 +220,87 @@ export function PublicHubShowcase() {
             </button>
           </form>
 
-          {error ? (
-            <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-900" role="alert">
-              {error}
-            </p>
-          ) : null}
+          <p className="mt-2.5 text-xs leading-5 text-muted">
+            Primary-source reference only — not legal or tax advice. Always verify critical filings or compliance decisions with qualified counsel or official agencies.
+          </p>
 
-          {demoResult ? (
-            <div className="mt-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-paper px-4 py-3">
-                <div className="text-xs text-muted">
-                  Found verified primary-source notes across{" "}
-                  <strong className="text-ink">{demoResult.groups.length} official {demoResult.groups.length === 1 ? "pack" : "packs"}</strong>{" "}
-                  in <span className="font-mono text-ink">{demoResult.elapsedMs}ms</span>
+          <div aria-live="polite">
+            {error ? (
+              <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-900" role="alert">
+                {error}
+              </p>
+            ) : null}
+
+            {demoResult ? (
+              <div className="mt-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-paper px-4 py-3">
+                  <div className="text-xs text-muted">
+                    Found verified primary-source notes across{" "}
+                    <strong className="text-ink">{demoResult.groups.length} official {demoResult.groups.length === 1 ? "pack" : "packs"}</strong>{" "}
+                    in <span className="font-mono text-ink">{demoResult.elapsedMs}ms</span>
+                  </div>
+                  <button
+                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-action bg-action px-3 py-1.5 text-xs font-bold text-onAction hover:border-actionHover hover:bg-actionHover ${focusRing}`}
+                    onClick={() => void copyText("grounded-prompt", buildGroundedPromptForAi(demoResult.question, demoResult.groups))}
+                    type="button"
+                  >
+                    {copiedKey === "grounded-prompt" ? <Check aria-hidden size={13} /> : <Copy aria-hidden size={13} />}
+                    <span>{copiedKey === "grounded-prompt" ? "Copied prompt with sources" : "Copy with sources for Claude / ChatGPT"}</span>
+                  </button>
                 </div>
-                <button
-                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-action bg-action px-3 py-1.5 text-xs font-bold text-onAction hover:border-actionHover hover:bg-actionHover ${focusRing}`}
-                  onClick={() => void copyText("grounded-prompt", buildGroundedPromptForAi(demoResult.question, demoResult.groups))}
-                  type="button"
-                >
-                  {copiedKey === "grounded-prompt" ? <Check aria-hidden size={13} /> : <Copy aria-hidden size={13} />}
-                  <span>{copiedKey === "grounded-prompt" ? "Copied prompt with sources" : "Copy with sources for Claude / ChatGPT"}</span>
-                </button>
-              </div>
 
-              <div className="grid gap-3 lg:grid-cols-3">
-                {demoResult.groups.map((group) => (
-                  <div key={group.databaseId} className="flex flex-col rounded-xl border border-line bg-paper p-4">
-                    <div className="flex items-center justify-between gap-2 border-b border-line pb-2.5">
-                      <span className="text-sm font-semibold text-ink">{group.databaseName}</span>
-                      <Link
-                        className={`shrink-0 text-xs font-semibold text-accentText no-underline hover:underline ${focusRing}`}
-                        href={databaseRouteBase(group.databaseId)}
-                      >
-                        Browse pack →
-                      </Link>
-                    </div>
-                    <ul className="mt-3 flex-1 space-y-2.5">
-                      {group.nodes.map((node) => (
-                        <li key={node.path} className="rounded-lg border border-line bg-white p-3">
-                          <Link
-                            className={`block truncate font-mono text-xs font-semibold text-accentText underline underline-offset-4 ${focusRing}`}
-                            href={node.href}
-                          >
-                            {node.path}
-                          </Link>
-                          <p className="mt-1.5 text-xs leading-5 text-muted">{node.content}</p>
-                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
+                <div className="grid gap-3 lg:grid-cols-3">
+                  {demoResult.groups.map((group) => (
+                    <div key={group.databaseId} className="flex flex-col rounded-xl border border-line bg-paper p-4">
+                      <div className="flex items-center justify-between gap-2 border-b border-line pb-2.5">
+                        <span className="text-sm font-semibold text-ink">{group.databaseName}</span>
+                        <Link
+                          className={`shrink-0 text-xs font-semibold text-accentText no-underline hover:underline ${focusRing}`}
+                          href={databaseRouteBase(group.databaseId)}
+                        >
+                          Browse pack →
+                        </Link>
+                      </div>
+                      <ul className="mt-3 flex-1 space-y-2.5">
+                        {group.nodes.map((node) => (
+                          <li key={node.path} className="rounded-lg border border-line bg-white p-3">
                             <Link
-                              className={`inline-flex items-center gap-1 text-xs font-semibold text-muted no-underline hover:text-ink ${focusRing}`}
+                              className={`block truncate font-mono text-xs font-semibold text-accentText underline underline-offset-4 ${focusRing}`}
                               href={node.href}
                             >
-                              <span>Read full note</span>
-                              <ExternalLink aria-hidden size={11} />
+                              {node.path}
                             </Link>
-                            <button
-                              className={`inline-flex items-center gap-1 rounded-md border border-accentLine bg-accentSoft/40 px-2 py-1 text-xs font-semibold text-accentText hover:bg-accentSoft ${focusRing}`}
-                              onClick={() => handleSaveToMyMemory(group, node)}
-                              type="button"
-                            >
-                              <BookmarkPlus aria-hidden size={12} />
-                              <span>Save to My Memory</span>
-                            </button>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
+                            <p className="mt-1.5 text-xs leading-5 text-muted">{node.content}</p>
+                            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
+                              <Link
+                                className={`inline-flex min-h-9 items-center gap-1 text-xs font-semibold text-muted no-underline hover:text-ink ${focusRing}`}
+                                href={node.href}
+                              >
+                                <span>Read full note</span>
+                                <ExternalLink aria-hidden size={11} />
+                              </Link>
+                              <button
+                                className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-accentLine bg-accentSoft/40 px-3 py-1.5 text-xs font-semibold text-accentText hover:bg-accentSoft ${focusRing}`}
+                                onClick={() => handleSaveToMyMemory(group, node)}
+                                type="button"
+                              >
+                                <BookmarkPlus aria-hidden size={13} />
+                                <span>Save to My Memory</span>
+                              </button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
               </div>
-
-              <p className="text-xs leading-5 text-muted">
-                Primary-source reference only — not legal or tax advice. Always verify critical filings or compliance decisions with qualified counsel or official agencies.
-              </p>
-            </div>
-          ) : (
-            <div className="mt-4 rounded-xl border border-dashed border-line bg-paper px-4 py-4 text-xs leading-5 text-muted">
-              Pick any scenario above or click <strong className="text-ink">Check official rules</strong> to retrieve live primary-source notes across multiple verified packs, copy them into Claude/ChatGPT, or save any rule to your personal memory.
-            </div>
-          )}
+            ) : (
+              <div className="mt-4 rounded-xl border border-dashed border-line bg-paper px-4 py-4 text-xs leading-5 text-muted">
+                Pick any scenario above or click <strong className="text-ink">Check official rules</strong> to retrieve live primary-source notes across multiple verified packs, copy them into Claude/ChatGPT, or save any rule to your personal memory.
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Categorized pack directory */}
@@ -355,17 +308,18 @@ export function PublicHubShowcase() {
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
             <div>
               <h3 className="text-base font-semibold text-ink">Explore verified Knowledge Hub packs</h3>
-              <p className="mt-0.5 text-xs text-muted">Showing 9 featured packs out of 19 live public datasets.</p>
+              <p className="mt-0.5 text-xs text-muted">
+                Showing {FEATURED_HUB_PACKS.length} featured packs from our live public Knowledge Hub.
+              </p>
             </div>
-            <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter packs by category">
+            <fieldset className="flex flex-wrap gap-1.5 border-0 p-0" aria-label="Filter packs by category">
               {HUB_PACK_GROUPS.map((group) => {
                 const selected = activeGroup === group;
                 return (
                   <button
                     key={group}
-                    role="tab"
-                    aria-selected={selected}
-                    className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                    aria-pressed={selected}
+                    className={`min-h-9 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
                       selected
                         ? "border-accentLine bg-white text-accentText"
                         : "border-line bg-paper text-muted hover:border-accentLine hover:text-ink"
@@ -377,7 +331,7 @@ export function PublicHubShowcase() {
                   </button>
                 );
               })}
-            </div>
+            </fieldset>
           </div>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -428,26 +382,42 @@ export function PublicHubShowcase() {
                   { id: "cursor", label: "Cursor (1-click)" },
                   { id: "cli", label: "Claude Code / Codex" }
                 ] as const
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  role="tab"
-                  aria-selected={connectTab === item.id}
-                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
-                    connectTab === item.id
-                      ? "border-accentLine bg-accentSoft text-accentText"
-                      : "border-line bg-paper text-muted hover:border-accentLine hover:text-ink"
-                  } ${focusRing}`}
-                  onClick={() => setConnectTab(item.id)}
-                  type="button"
-                >
-                  {item.label}
-                </button>
-              ))}
+              ).map((item, tabIndex) => {
+                const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+                  if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+                  event.preventDefault();
+                  const delta = event.key === "ArrowRight" ? 1 : -1;
+                  setConnectTab(CONNECT_TAB_ORDER[(tabIndex + delta + CONNECT_TAB_ORDER.length) % CONNECT_TAB_ORDER.length]!);
+                };
+                return (
+                  <button
+                    key={item.id}
+                    id={`hub-connect-tab-${item.id}`}
+                    role="tab"
+                    aria-controls={`hub-connect-panel-${item.id}`}
+                    aria-selected={connectTab === item.id}
+                    className={`min-h-9 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                      connectTab === item.id
+                        ? "border-accentLine bg-accentSoft text-accentText"
+                        : "border-line bg-paper text-muted hover:border-accentLine hover:text-ink"
+                    } ${focusRing}`}
+                    onClick={() => setConnectTab(item.id)}
+                    onKeyDown={handleKeyDown}
+                    type="button"
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          <div className="mt-4">
+          <div
+            className="mt-4"
+            id={`hub-connect-panel-${connectTab}`}
+            role="tabpanel"
+            aria-labelledby={`hub-connect-tab-${connectTab}`}
+          >
             {connectTab === "apps" ? (
               <div className="space-y-2.5">
                 <CopySnippet

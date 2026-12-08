@@ -563,6 +563,80 @@ describe("DashboardHomeClient database creation", () => {
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/db/db_clip_free/Knowledge/hub-clips/cra-2026.md"));
     expect(sessionStorage.getItem("kinic-wiki.pending-hub-clip")).toBeNull();
   });
+
+  it("saves a pending clip to a selected existing database with collision suffix", async () => {
+    sessionStorage.setItem(
+      "kinic-wiki.pending-hub-clip",
+      JSON.stringify({
+        databaseId: "db_2twvhhibmnzj",
+        databaseName: "EU Digital Regulation",
+        nodePath: "/Knowledge/eu/cra-2026.md",
+        href: "/db/db_2twvhhibmnzj/Knowledge/eu/cra-2026.md",
+        excerpt: "CRA reporting begins September 2026.",
+        question: "EU CRA",
+        clippedAt: "2026-12-08T00:00:00.000Z"
+      })
+    );
+    mocks.listDatabasesAuthenticated.mockResolvedValue([
+      { databaseId: "db_1", name: "Work Memory", description: "", role: "owner", status: "active", cyclesBalance: "100", createdAtMs: "1" },
+      { databaseId: "db_2", name: "Legal Memory", description: "", role: "writer", status: "active", cyclesBalance: "100", createdAtMs: "2" }
+    ]);
+    mocks.readNode.mockImplementation(async (_cid: string, _db: string, path: string) =>
+      path === "/Knowledge/hub-clips/cra-2026.md" ? { path, etag: "existing" } : null
+    );
+    render(<DashboardHomeClient />);
+
+    const select = await screen.findByLabelText("Destination memory");
+    fireEvent.change(select, { target: { value: "db_2" } });
+    fireEvent.click(await enabledButton("Save to My Memory"));
+
+    await waitFor(() => expect(mocks.writeNodeAuthenticated).toHaveBeenCalledTimes(1));
+    expect(mocks.writeNodeAuthenticated.mock.calls[0]?.[2]).toMatchObject({
+      databaseId: "db_2",
+      path: "/Knowledge/hub-clips/cra-2026-2.md",
+      expectedEtag: null
+    });
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/db/db_2/Knowledge/hub-clips/cra-2026-2.md"));
+  });
+
+  it("refreshes databases when quickCreateAndSaveClip fails after DB creation to prevent duplicate DBs", async () => {
+    sessionStorage.setItem(
+      "kinic-wiki.pending-hub-clip",
+      JSON.stringify({
+        databaseId: "db_2twvhhibmnzj",
+        databaseName: "EU Digital Regulation",
+        nodePath: "/Knowledge/eu/cra-2026.md",
+        href: "/db/db_2twvhhibmnzj/Knowledge/eu/cra-2026.md",
+        excerpt: "CRA reporting begins September 2026.",
+        question: "EU CRA",
+        clippedAt: "2026-12-08T00:00:00.000Z"
+      })
+    );
+    mocks.createDatabaseAuthenticated.mockResolvedValue({
+      database_id: "db_created_once",
+      name: "My Memory",
+      status: "active",
+      initial_free_grant_applied: true
+    });
+    mocks.writeNodeAuthenticated.mockRejectedValueOnce(new Error("temporary write error"));
+    mocks.listDatabasesAuthenticated
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { databaseId: "db_created_once", name: "My Memory", description: "", role: "owner", status: "active", cyclesBalance: "100", createdAtMs: "1" }
+      ]);
+    mocks.getInitialFreeDatabaseGrantStatus
+      .mockResolvedValueOnce(AVAILABLE_GRANT)
+      .mockResolvedValueOnce(USED_GRANT);
+
+    render(<DashboardHomeClient />);
+    fireEvent.click(await enabledButton("Create My Memory (Free) & Save"));
+
+    await waitFor(() => expect(screen.getByText(/saving the clipped rule failed: temporary write error/)).toBeTruthy());
+    // Banner should now switch to saving into the already-created DB instead of creating a second DB.
+    await enabledButton("Save to My Memory");
+    expect(mocks.createDatabaseAuthenticated).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem("kinic-wiki.pending-hub-clip")).not.toBeNull();
+  });
 });
 
 function deferred<T>() {

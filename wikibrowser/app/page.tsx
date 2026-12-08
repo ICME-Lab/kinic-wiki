@@ -129,13 +129,13 @@ export default function HomePage() {
         <div className="mx-auto max-w-[1180px]">
           <div className="max-w-[820px]">
             <p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-accentText">
-              Verified AI memory &amp; official rule packs
+              Check official rules · Save to your personal AI memory
             </p>
             <h1 className="mt-4 text-4xl font-semibold leading-[1.06] tracking-[-0.03em] text-ink sm:text-6xl lg:text-7xl">
               One verified memory across every AI you use.
             </h1>
             <p className="mt-5 max-w-[650px] text-base leading-7 text-muted sm:text-lg sm:leading-8">
-              Check official legal, tax, and platform rules with primary sources attached — and keep your own notes, chats, and preferences in one memory for Claude, ChatGPT, or your phone.
+              Start by checking official legal, tax, and platform rules with primary sources attached — then save the rules that apply to you alongside your own notes for Claude, ChatGPT, or your phone.
             </p>
             <div className="mt-7 flex flex-wrap items-center gap-4">
               <a className={`inline-flex min-h-12 items-center justify-center rounded-xl border border-action bg-action px-6 text-sm font-bold text-onAction no-underline hover:border-actionHover hover:bg-actionHover ${focusRing}`} href="#knowledge-hub">
