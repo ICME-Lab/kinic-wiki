@@ -25,6 +25,7 @@ import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as SupportRouteImport } from './routes/support'
+import { Route as VaultRouteImport } from './routes/vault'
 import { Route as VaultCreditRouteImport } from './routes/vault-credit'
 import { Route as DotwellKnownAppleAppSiteAssociationRouteImport } from './routes/[.]well-known.apple-app-site-association'
 import { Route as DotwellKnownIiAuthCallbacksRouteImport } from './routes/[.]well-known.ii-auth-callbacks'
@@ -131,6 +132,11 @@ const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
 const SupportRoute = SupportRouteImport.update({
   id: '/support',
   path: '/support',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VaultRoute = VaultRouteImport.update({
+  id: '/vault',
+  path: '/vault',
   getParentRoute: () => rootRouteImport,
 } as any)
 const VaultCreditRoute = VaultCreditRouteImport.update({
@@ -292,6 +298,7 @@ export interface FileRoutesByFullPath {
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/support': typeof SupportRoute
+  '/vault': typeof VaultRoute
   '/vault-credit': typeof VaultCreditRoute
   '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
   '/.well-known/ii-auth-callbacks': typeof DotwellKnownIiAuthCallbacksRoute
@@ -334,6 +341,7 @@ export interface FileRoutesByTo {
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/support': typeof SupportRoute
+  '/vault': typeof VaultRoute
   '/vault-credit': typeof VaultCreditRoute
   '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
   '/.well-known/ii-auth-callbacks': typeof DotwellKnownIiAuthCallbacksRoute
@@ -378,6 +386,7 @@ export interface FileRoutesById {
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/support': typeof SupportRoute
+  '/vault': typeof VaultRoute
   '/vault-credit': typeof VaultCreditRoute
   '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
   '/.well-known/ii-auth-callbacks': typeof DotwellKnownIiAuthCallbacksRoute
@@ -425,6 +434,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/sitemap.xml'
     | '/support'
+    | '/vault'
     | '/vault-credit'
     | '/.well-known/apple-app-site-association'
     | '/.well-known/ii-auth-callbacks'
@@ -467,6 +477,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/sitemap.xml'
     | '/support'
+    | '/vault'
     | '/vault-credit'
     | '/.well-known/apple-app-site-association'
     | '/.well-known/ii-auth-callbacks'
@@ -510,6 +521,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/sitemap.xml'
     | '/support'
+    | '/vault'
     | '/vault-credit'
     | '/.well-known/apple-app-site-association'
     | '/.well-known/ii-auth-callbacks'
@@ -556,6 +568,7 @@ export interface RootRouteChildren {
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   SupportRoute: typeof SupportRoute
+  VaultRoute: typeof VaultRoute
   VaultCreditRoute: typeof VaultCreditRoute
   DotwellKnownAppleAppSiteAssociationRoute: typeof DotwellKnownAppleAppSiteAssociationRoute
   DotwellKnownIiAuthCallbacksRoute: typeof DotwellKnownIiAuthCallbacksRoute
@@ -680,6 +693,13 @@ declare module '@tanstack/react-router' {
       path: '/support'
       fullPath: '/support'
       preLoaderRoute: typeof SupportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/vault': {
+      id: '/vault'
+      path: '/vault'
+      fullPath: '/vault'
+      preLoaderRoute: typeof VaultRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/vault-credit': {
@@ -973,6 +993,7 @@ const rootRouteChildren: RootRouteChildren = {
   RobotsDottxtRoute: RobotsDottxtRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   SupportRoute: SupportRoute,
+  VaultRoute: VaultRoute,
   VaultCreditRoute: VaultCreditRoute,
   DotwellKnownAppleAppSiteAssociationRoute:
     DotwellKnownAppleAppSiteAssociationRoute,
