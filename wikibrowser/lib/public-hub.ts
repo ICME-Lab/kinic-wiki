@@ -9,99 +9,258 @@ export const SITE_ORIGIN = "https://wiki.kinic.xyz";
 export const PUBLIC_HUB_MCP_URL = "https://wiki-mcp.kinic.xyz/hub/mcp";
 export const CLAUDE_MCP_ADD_COMMAND = `claude mcp add --transport http kinic-hub ${PUBLIC_HUB_MCP_URL}`;
 export const CODEX_MCP_ADD_COMMAND = `codex mcp add kinic-hub --url ${PUBLIC_HUB_MCP_URL}`;
+export const HUB_CLIP_STORAGE_KEY = "kinic-wiki.pending-hub-clip";
+
+export type HubPackGroup = "Law & Tax" | "Payments & Stores" | "Security & Cloud" | "AI & Web3";
+
+export const HUB_PACK_GROUPS: readonly ("All" | HubPackGroup)[] = [
+  "All",
+  "Law & Tax",
+  "Payments & Stores",
+  "Security & Cloud",
+  "AI & Web3"
+];
 
 export type FeaturedHubPack = {
   databaseId: string;
   category: string;
+  group: HubPackGroup;
   title: string;
   summary: string;
 };
 
 export const FEATURED_HUB_PACKS: readonly FeaturedHubPack[] = [
   {
+    databaseId: "db_bcp72pehz52u",
+    category: "Japan Tax",
+    group: "Law & Tax",
+    title: "Japan Tax & Invoice Pack",
+    summary: "日本の確定申告・インボイス制度・2割特例・法人税・消費税の実務ルール。"
+  },
+  {
     databaseId: "db_2twvhhibmnzj",
     category: "EU Law",
+    group: "Law & Tax",
     title: "EU Digital Regulation",
     summary: "EU AI Act, GDPR, CRA 2026 deadlines, EU Data Act, DORA, NIS2, MiCA & DSA."
   },
   {
     databaseId: "db_6s2zpppid3nk",
     category: "US Startup",
+    group: "Law & Tax",
     title: "US Startup & Privacy",
     summary: "Delaware C-Corp, optional §83(b), Form 5472 ($25k), CCPA/CPRA, SAFE & sales tax."
   },
   {
+    databaseId: "db_mjh7rfzcbcdh",
+    category: "Store Review",
+    group: "Payments & Stores",
+    title: "App Store, Play & Chrome Review",
+    summary: "Apple 3.1.1 IAP, PrivacyInfo.xcprivacy, StoreKit 2, MV3 & Google Play Billing."
+  },
+  {
     databaseId: "db_jldrip7afkuf",
     category: "Payments",
+    group: "Payments & Stores",
     title: "Stripe & Global SaaS Payments",
     summary: "Checkout, PaymentIntents, webhooks, Billing Meters, Connect, 3DS2 & disputes."
   },
   {
     databaseId: "db_drw56jomamov",
     category: "Security",
+    group: "Security & Cloud",
     title: "Web Security & OWASP",
     summary: "OWASP API Top 10, RFC 9700 OAuth 2.0 + PKCE, WebAuthn/Passkeys, CSP & SSRF."
   },
   {
     databaseId: "db_nceojpdjvdoz",
     category: "Edge / Cloud",
+    group: "Security & Cloud",
     title: "Cloudflare Workers & Edge Storage",
     summary: "Workers runtime limits, Durable Objects SQLite, D1, R2, Queues & cf CLI."
   },
   {
-    databaseId: "db_mjh7rfzcbcdh",
-    category: "Store Review",
-    title: "App Store, Play & Chrome Review",
-    summary: "Apple 3.1.1 IAP, PrivacyInfo.xcprivacy, StoreKit 2, MV3 & Google Play Billing."
-  },
-  {
     databaseId: "db_x7gnwcngu7k2",
     category: "AI Agents",
+    group: "AI & Web3",
     title: "MCP & Agent Protocols",
     summary: "Streamable HTTP, OAuth 2.1, RFC 9728 protected resource metadata & DCR."
   },
   {
     databaseId: "db_qdyxg6zgjd3l",
     category: "ICP",
+    group: "AI & Web3",
     title: "ICP Canister Dev Core",
     summary: "Stable memory, upgrades, snapshots, timers, vetKeys, icp-cli & cycles."
-  },
-  {
-    databaseId: "db_bcp72pehz52u",
-    category: "Japan Tax",
-    title: "Japan Tax & Invoice Pack",
-    summary: "日本の確定申告・インボイス制度・2割特例・法人税・消費税の実務ルール。"
   }
 ];
 
 export type HubDemoPreset = {
   id: string;
+  badge: string;
   label: string;
   question: string;
 };
 
 export const HUB_DEMO_PRESETS: readonly HubDemoPreset[] = [
   {
-    id: "eu-cra",
-    label: "EU CRA & Data Act 2027",
-    question: "デスクトップアプリをEU向けに販売する予定。CRAの脆弱性・重大インシデント報告期限と、EU Data Actの2027年1月以降のスイッチング料金ルールを教えて"
+    id: "jp-invoice",
+    badge: "Japan Tax",
+    label: "日本でフリーランス・インボイス対応",
+    question: "日本のインボイス制度の適格請求書と2割特例・確定申告の注意点を教えて"
+  },
+  {
+    id: "global-saas-eu",
+    badge: "EU Law + SaaS",
+    label: "アプリ・SaaSをEU／海外に販売",
+    question: "デスクトップアプリやSaaSをEU向けに販売する予定。CRAの脆弱性・重大インシデント報告期限と、EU Data Actの2027年1月以降のスイッチング料金ルールを教えて"
   },
   {
     id: "us-83b-5472",
-    label: "US 83(b) & Form 5472",
+    badge: "US Startup",
+    label: "米国法人（Delaware C-Corp）設立",
     question: "I'm a non-US founder incorporating a Delaware C-Corp. Is an 83(b) election mandatory, and what's the IRS Form 5472 penalty?"
   },
   {
-    id: "mcp-rfc9728",
-    label: "MCP OAuth 2.1 / RFC 9728",
-    question: "Building a remote MCP server over Streamable HTTP with OAuth 2.1. What does RFC 9728 protected resource metadata require?"
-  },
-  {
-    id: "jp-invoice",
-    label: "日本のインボイス制度",
-    question: "日本のインボイス制度の適格請求書と2割特例について教えて"
+    id: "app-store-iap",
+    badge: "App Store / Play",
+    label: "iOS・Androidアプリに課金を入れる",
+    question: "iOSとAndroidアプリに課金・サブスクを入れたい。Apple 3.1.1 IAPルール、PrivacyInfo.xcprivacy、Google Play Billingの要件を教えて"
   }
 ];
+
+export type HubPromptResultGroup = {
+  databaseId: string;
+  databaseName: string;
+  nodes: Array<{
+    path: string;
+    href: string;
+    content: string;
+  }>;
+};
+
+export type PendingHubClip = {
+  databaseId: string;
+  databaseName: string;
+  nodePath: string;
+  href: string;
+  excerpt: string;
+  question: string;
+  clippedAt: string;
+};
+
+export function buildGroundedPromptForAi(question: string, groups: readonly HubPromptResultGroup[]): string {
+  const lines: string[] = [
+    "Answer my question using ONLY the verified primary-source notes below from Kinic Wiki Knowledge Hub. Cite the source paths and flag anything not covered by the notes.",
+    "",
+    `Question: ${question.trim()}`,
+    "",
+    "Verified source notes:"
+  ];
+  for (const group of groups) {
+    lines.push("", `### Pack: ${group.databaseName} (${group.databaseId})`);
+    for (const node of group.nodes) {
+      const fullUrl = new URL(node.href, SITE_ORIGIN).toString();
+      lines.push(`- ${node.path} (${fullUrl}): ${node.content}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+export function hubClipTargetPath(nodePath: string, now: Date = new Date()): string {
+  const fileName = nodePath.split("/").pop() ?? "rule.md";
+  const base = fileName
+    .replace(/\.md$/u, "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, "-")
+    .replace(/^-+|-+$/gu, "")
+    .slice(0, 48);
+  const slug = base || `clip-${now.toISOString().replace(/[-:]/g, "").slice(0, 15).replace("T", "-")}`;
+  return `/Knowledge/hub-clips/${slug}.md`;
+}
+
+export function buildHubClipMarkdown(clip: PendingHubClip, now: Date = new Date()): string {
+  const fullUrl = new URL(clip.href, SITE_ORIGIN).toString();
+  const title = clip.nodePath.split("/").pop()?.replace(/\.md$/u, "").replace(/[-_]+/g, " ") || "Saved Hub Rule";
+  const date = now.toISOString().slice(0, 10);
+  return [
+    "---",
+    `title: ${JSON.stringify(title)}`,
+    "kind: knowledge",
+    `source_pack: ${JSON.stringify(clip.databaseName)}`,
+    `source_database_id: ${JSON.stringify(clip.databaseId)}`,
+    `source_path: ${JSON.stringify(clip.nodePath)}`,
+    `source_url: ${JSON.stringify(fullUrl)}`,
+    `clipped_at: ${date}`,
+    "---",
+    "",
+    `# ${title}`,
+    "",
+    `- **Pack**: ${clip.databaseName}`,
+    `- **Primary source note**: [${clip.nodePath}](${fullUrl})`,
+    clip.question.trim() ? `- **Saved while checking**: ${clip.question.trim()}` : null,
+    "",
+    "## Key excerpt",
+    "",
+    clip.excerpt.trim(),
+    "",
+    "## My notes & how this applies to me",
+    "",
+    "- ",
+    ""
+  ]
+    .filter((line): line is string => line !== null)
+    .join("\n");
+}
+
+export function savePendingHubClip(clip: PendingHubClip): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(HUB_CLIP_STORAGE_KEY, JSON.stringify(clip));
+  } catch {
+    // Ignore storage quota or private-mode failures.
+  }
+}
+
+export function readPendingHubClip(): PendingHubClip | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(HUB_CLIP_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingHubClip> | null;
+    if (
+      !parsed ||
+      typeof parsed.databaseId !== "string" ||
+      typeof parsed.databaseName !== "string" ||
+      typeof parsed.nodePath !== "string" ||
+      typeof parsed.href !== "string" ||
+      typeof parsed.excerpt !== "string"
+    ) {
+      return null;
+    }
+    return {
+      databaseId: parsed.databaseId,
+      databaseName: parsed.databaseName,
+      nodePath: parsed.nodePath,
+      href: parsed.href,
+      excerpt: parsed.excerpt,
+      question: typeof parsed.question === "string" ? parsed.question : "",
+      clippedAt: typeof parsed.clippedAt === "string" ? parsed.clippedAt : ""
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearPendingHubClip(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(HUB_CLIP_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
 
 export function buildCursorMcpInstallUrl(mcpUrl = PUBLIC_HUB_MCP_URL): string {
   const payload = JSON.stringify({ url: mcpUrl });

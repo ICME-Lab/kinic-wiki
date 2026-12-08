@@ -21,13 +21,16 @@ const mocks = vi.hoisted(() => ({
   listDatabasesAuthenticated: vi.fn(),
   listDatabasesPublic: vi.fn(),
   marketListEntitlements: vi.fn(),
+  mkdirNodeAuthenticated: vi.fn(),
   purchaseCyclesWithFundingSource: vi.fn(),
   push: vi.fn(),
+  readNode: vi.fn(),
   refreshIdentityLedgerBalance: vi.fn(),
   refreshIdentityLedgerBalanceFor: vi.fn(),
   refreshWalletBalance: vi.fn(),
   replace: vi.fn(),
-  session: {} as Record<string, unknown>
+  session: {} as Record<string, unknown>,
+  writeNodeAuthenticated: vi.fn()
 }));
 
 vi.mock("@/lib/app-router", () => ({
@@ -91,7 +94,10 @@ vi.mock("@/lib/vfs-client", () => ({
   getInitialFreeDatabaseGrantStatus: mocks.getInitialFreeDatabaseGrantStatus,
   listDatabasesAuthenticated: mocks.listDatabasesAuthenticated,
   listDatabasesPublic: mocks.listDatabasesPublic,
-  marketListEntitlements: mocks.marketListEntitlements
+  marketListEntitlements: mocks.marketListEntitlements,
+  mkdirNodeAuthenticated: mocks.mkdirNodeAuthenticated,
+  readNode: mocks.readNode,
+  writeNodeAuthenticated: mocks.writeNodeAuthenticated
 }));
 
 vi.mock("@/lib/kinic-wallet", () => ({
@@ -114,7 +120,11 @@ const USED_GRANT = {
 };
 
 beforeEach(() => {
+  sessionStorage.clear();
   vi.stubEnv("VITE_KINIC_WIKI_CANISTER_ID", "aaaaa-aa");
+  mocks.mkdirNodeAuthenticated.mockReset().mockResolvedValue({ created: true, path: "/Knowledge/hub-clips" });
+  mocks.readNode.mockReset().mockResolvedValue(null);
+  mocks.writeNodeAuthenticated.mockReset().mockResolvedValue({ created: true, node: { path: "/Knowledge/hub-clips/cra-2026.md", etag: "e1" } });
   mocks.createDatabaseAuthenticated.mockReset().mockResolvedValue({
     database_id: "db_free",
     name: "Free database",
@@ -516,6 +526,42 @@ describe("DashboardHomeClient database creation", () => {
 
     await enabledButton("Create database");
     expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it("saves a pending Knowledge Hub clip by creating a free My Memory workspace in one click", async () => {
+    sessionStorage.setItem(
+      "kinic-wiki.pending-hub-clip",
+      JSON.stringify({
+        databaseId: "db_2twvhhibmnzj",
+        databaseName: "EU Digital Regulation",
+        nodePath: "/Knowledge/eu/cra-2026.md",
+        href: "/db/db_2twvhhibmnzj/Knowledge/eu/cra-2026.md",
+        excerpt: "CRA reporting begins September 2026.",
+        question: "EU CRA",
+        clippedAt: "2026-12-08T00:00:00.000Z"
+      })
+    );
+    mocks.createDatabaseAuthenticated.mockResolvedValue({
+      database_id: "db_clip_free",
+      name: "My Memory",
+      status: "active",
+      initial_free_grant_applied: true
+    });
+    render(<DashboardHomeClient />);
+
+    const saveBtn = await enabledButton("Create My Memory (Free) & Save");
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => expect(mocks.createDatabaseAuthenticated).toHaveBeenCalledWith("aaaaa-aa", mocks.identity, "My Memory"));
+    await waitFor(() => expect(mocks.mkdirNodeAuthenticated).toHaveBeenCalledWith("aaaaa-aa", mocks.identity, { databaseId: "db_clip_free", path: "/Knowledge/hub-clips" }));
+    await waitFor(() => expect(mocks.writeNodeAuthenticated).toHaveBeenCalledTimes(1));
+    expect(mocks.writeNodeAuthenticated.mock.calls[0]?.[2]).toMatchObject({
+      databaseId: "db_clip_free",
+      path: "/Knowledge/hub-clips/cra-2026.md",
+      expectedEtag: null
+    });
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/db/db_clip_free/Knowledge/hub-clips/cra-2026.md"));
+    expect(sessionStorage.getItem("kinic-wiki.pending-hub-clip")).toBeNull();
   });
 });
 

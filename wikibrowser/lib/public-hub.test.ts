@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   buildCursorMcpInstallUrl,
+  buildGroundedPromptForAi,
+  buildHubClipMarkdown,
   CLAUDE_MCP_ADD_COMMAND,
   escapeLlmsMarkdownText,
   extractKnowledgePathsFromIndex,
   formatLlmsTxt,
+  hubClipTargetPath,
   parseMcpJsonRpcResponse,
   PUBLIC_HUB_MCP_URL,
   safePublicHubNodeHref
@@ -76,5 +79,41 @@ describe("public-hub helpers", () => {
     expect(out).toContain(CLAUDE_MCP_ADD_COMMAND);
     expect(out).toContain("- [EU \\[Digital\\] Pack](https://wiki.kinic.xyz/db/db_active/Knowledge): See \\[fake\\]\\(https://evil.example\\)");
     expect(out).not.toContain("db_paused");
+  });
+
+  it("builds a grounded AI prompt and hub clip markdown with primary-source citations", () => {
+    const prompt = buildGroundedPromptForAi("インボイス2割特例について", [
+      {
+        databaseId: "db_bcp72pehz52u",
+        databaseName: "Japan Tax & Invoice Pack",
+        nodes: [
+          {
+            path: "/Knowledge/invoice-20pct.md",
+            href: "/db/db_bcp72pehz52u/Knowledge/invoice-20pct.md",
+            content: "2割特例は小規模事業者の消費税負担を軽減する経過措置。"
+          }
+        ]
+      }
+    ]);
+    expect(prompt).toContain("Question: インボイス2割特例について");
+    expect(prompt).toContain("Pack: Japan Tax & Invoice Pack");
+    expect(prompt).toContain("https://wiki.kinic.xyz/db/db_bcp72pehz52u/Knowledge/invoice-20pct.md");
+
+    expect(hubClipTargetPath("/Knowledge/eu/cra-2026.md")).toBe("/Knowledge/hub-clips/cra-2026.md");
+    const clipMd = buildHubClipMarkdown(
+      {
+        databaseId: "db_2twvhhibmnzj",
+        databaseName: "EU Digital Regulation",
+        nodePath: "/Knowledge/eu/cra-2026.md",
+        href: "/db/db_2twvhhibmnzj/Knowledge/eu/cra-2026.md",
+        excerpt: "CRA reporting begins September 2026.",
+        question: "CRA deadlines",
+        clippedAt: "2026-12-08T00:00:00.000Z"
+      },
+      new Date("2026-12-08T00:00:00.000Z")
+    );
+    expect(clipMd).toContain('source_pack: "EU Digital Regulation"');
+    expect(clipMd).toContain("https://wiki.kinic.xyz/db/db_2twvhhibmnzj/Knowledge/eu/cra-2026.md");
+    expect(clipMd).toContain("CRA reporting begins September 2026.");
   });
 });

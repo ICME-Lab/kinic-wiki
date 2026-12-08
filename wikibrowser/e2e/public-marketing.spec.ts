@@ -10,12 +10,8 @@ const MOBILE_VIEWPORTS = [
 test("renders the home calls to action and follows internal routes", async ({ page }) => {
   await page.goto("/");
 
-  await expect(page.getByRole("heading", { level: 1, name: "One memory across every AI you use." })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "From one saved chat to a cited answer in another AI." })).toBeVisible();
-  const preview = page.getByRole("figure", { name: "From one saved chat to a cited answer in another AI." });
-  for (const label of ["Saved from Chrome", "Organized in Kinic", "Asked in Claude later", "Fix note"]) {
-    await expect(preview).toContainText(label);
-  }
+  await expect(page.getByRole("heading", { level: 1, name: "One verified memory across every AI you use." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Check real-world legal, tax & platform rules/ })).toBeVisible();
 
   const primaryNavigation = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(primaryNavigation.getByRole("link", { name: "Open Dashboard" })).toHaveAttribute("href", "/dashboard");
