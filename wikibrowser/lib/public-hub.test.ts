@@ -6,6 +6,7 @@ import {
   buildHubClipMarkdown,
   buildHubShareUrl,
   buildLandingJsonLd,
+  buildVaultLandingJsonLd,
   buildWikiDatabaseJsonLd,
   CLAUDE_MCP_ADD_COMMAND,
   escapeLlmsMarkdownText,
@@ -292,6 +293,10 @@ describe("public-hub helpers", () => {
     }) as { "@graph": Array<Record<string, unknown>> };
     expect(articleGraph["@graph"][0]?.["@type"]).toBe("TechArticle");
     expect(articleGraph["@graph"][1]?.["@type"]).toBe("BreadcrumbList");
+
+    const vaultGraph = buildVaultLandingJsonLd("https://wiki.kinic.xyz/");
+    expect(vaultGraph["@type"]).toBe("SoftwareApplication");
+    expect(vaultGraph.url).toBe("https://wiki.kinic.xyz/vault");
   });
 
   it("builds and parses shareable hub query URLs and bounded ChatGPT/Claude launch links", () => {

@@ -81,7 +81,7 @@ export function CommandPalette() {
     void navigate({ to: item.href });
     setOpen(false);
   };
-  const hideFloatingTrigger = pathname === "/";
+  const hideFloatingTrigger = pathname === "/" || pathname === "/vault";
   return (
     <Dialog.Root open={open} onOpenChange={(value) => { setOpen(value); setQuery(""); setSelected(0); }}>
       {!hideFloatingTrigger ? (

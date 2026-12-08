@@ -580,6 +580,7 @@ export function formatLlmsTxt(
     `- [CLI Guide](${origin}/docs/cli)`,
     `- [MCP Skill Guide](${origin}/docs/skills/mcp)`,
     `- [iOS App](${origin}/ios)`,
+    `- [Private Vault](${origin}/vault)`,
     `- [Wiki Clipper](${origin}/docs/clipper)`,
     `- [Sitemap](${origin}/sitemap.xml)`,
     ""
@@ -604,6 +605,19 @@ export function serializeJsonLd(payload: Record<string, unknown>): string {
     .replace(/</gu, "\\u003c")
     .replace(/\u2028/gu, "\\u2028")
     .replace(/\u2029/gu, "\\u2029");
+}
+
+export function buildVaultLandingJsonLd(origin = SITE_ORIGIN): Record<string, unknown> {
+  const normalizedOrigin = origin.replace(/\/+$/u, "");
+  return {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: "Kinic Vault",
+    url: `${normalizedOrigin}/vault`,
+    applicationCategory: "SecurityApplication",
+    operatingSystem: "Web, iOS, macOS, Linux",
+    description: "End-to-end browser-encrypted passwords, .env secrets, private notes, and files isolated from Kinic Wiki on its own canister and origin."
+  };
 }
 
 export function buildLandingJsonLd(origin = SITE_ORIGIN): Record<string, unknown> {

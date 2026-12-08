@@ -16,6 +16,11 @@ export type SkillDoc = DocsLink & {
 
 export const primaryDocs: DocsLink[] = [
   {
+    href: "/vault",
+    title: "Private Vault",
+    description: "End-to-end browser-encrypted passwords, .env secrets, private notes, and files isolated from Kinic Wiki."
+  },
+  {
     href: "/docs/ios",
     title: "iOS App",
     description: "Install KinicWiki, sign in, save Safari pages, browse your database, and ask questions with cited source notes."

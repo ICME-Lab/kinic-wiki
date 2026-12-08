@@ -93,6 +93,9 @@ export default function HomePage() {
             <a className={`${navLink} sm:inline-flex`} href="#use-cases">
               Personal Memory
             </a>
+            <Link className={`${navLink} md:inline-flex`} href="/vault">
+              Vault
+            </Link>
             <Link className={`${navLink} md:inline-flex`} href="/ios">
               iOS
             </Link>
@@ -243,6 +246,12 @@ export default function HomePage() {
               </article>
             ))}
           </div>
+          <p className="mt-10 text-sm text-muted">
+            Need browser-encrypted storage for passwords, <code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs text-ink">.env</code> secrets, or private files outside AI?{" "}
+            <Link className="font-semibold text-accentText underline underline-offset-4 hover:text-ink" href="/vault">
+              Explore Private Vault →
+            </Link>
+          </p>
         </div>
       </section>
 
@@ -285,6 +294,7 @@ export default function HomePage() {
         <nav className="mx-auto flex max-w-[1180px] flex-wrap items-center justify-between gap-3" aria-label="Footer navigation">
           <span className="font-medium text-ink">Kinic Wiki</span>
           <div className="flex flex-wrap gap-x-6 gap-y-2">
+            <Link className={textLink} href="/vault">Private Vault</Link>
             <Link className={textLink} href="/docs">Docs</Link>
             <Link className={textLink} href="/ios">iOS App</Link>
             <Link className={textLink} href="/support">Support</Link>
