@@ -9,6 +9,7 @@ import { toast } from "@/components/ui/toast";
 import { useAppPathname, useAppSearchParams } from "@/lib/app-router";
 import { GitBranch, PanelRight } from "lucide-react";
 import { DocumentHeader, DocumentPane, type DocumentEditState } from "@/components/document-pane";
+import { PublicPackCtaBar } from "@/components/public-pack-cta-bar";
 import { NodePublicationControls } from "@/components/node-publication-controls";
 import { LocalImportDialog, type LocalImportDialogState } from "@/components/local-import-dialog";
 import { HelpPanel } from "@/components/help-panel";
@@ -968,6 +969,16 @@ function WikiBrowserContent() {
             <SearchPanel canisterId={canisterId} databaseId={databaseId} query={query} initialKind={searchKind} searchOptions={searchOptions} readIdentity={effectiveReadIdentity} />
           ) : (
             <>
+              {publicDatabaseIds.has(databaseId) && currentDatabaseRole !== "owner" && currentDatabaseRole !== "writer" ? (
+                <PublicPackCtaBar
+                  canisterId={canisterId}
+                  databaseId={databaseId}
+                  databaseName={currentDatabase?.name ?? databaseId}
+                  nodePath={selectedPath}
+                  nodeKind={currentNode.data?.kind ?? null}
+                  nodeContent={currentNode.data?.kind === "file" ? currentNode.data.content : null}
+                />
+              ) : null}
               <DocumentHeader
                 canisterId={canisterId}
                 databaseId={databaseId}

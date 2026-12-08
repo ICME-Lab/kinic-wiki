@@ -2,13 +2,15 @@
 // What: Flagship zero-auth Public Knowledge Hub showcase: cross-pack live scenario check (up to 3 DBs), grounded AI prompt copy, Save to My Memory handoff, categorized pack directory, and tabbed AI/MCP setup.
 // Why: Present the hub as a calm, AI-native command surface (search first, chips second, inline results) and make Kinic Wiki's verified law, tax, and compliance packs immediately usable by everyday founders and professionals without login, while keeping 1-click developer MCP onboarding intact.
 
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowUpRight, BookmarkPlus, Check, Copy, ExternalLink, LoaderCircle, Plug, Scale, Search, Sparkles } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { ArrowUpRight, BookmarkPlus, Check, Copy, ExternalLink, Link2, LoaderCircle, Plug, Scale, Search, Sparkles } from "lucide-react";
 import { AppLink as Link } from "@/components/app-link";
 import { useAppNavigate } from "@/lib/app-router";
 import {
+  buildAiChatLaunchUrls,
   buildCursorMcpInstallUrl,
   buildGroundedPromptForAi,
+  buildHubShareUrl,
   CLAUDE_MCP_ADD_COMMAND,
   CODEX_MCP_ADD_COMMAND,
   FEATURED_HUB_PACKS,
@@ -16,6 +18,7 @@ import {
   HUB_PACK_GROUPS,
   parseAskHubToolResult,
   PUBLIC_HUB_MCP_URL,
+  readHubShareQuery,
   savePendingHubClip,
   type HubPackGroup,
   type HubPromptResultGroup
@@ -103,6 +106,14 @@ export function PublicHubShowcase() {
         groups,
         elapsedMs: Math.round(performance.now() - startedAt)
       });
+      if (typeof window !== "undefined") {
+        try {
+          const shareUrl = new URL(buildHubShareUrl(trimmed, window.location.origin));
+          window.history.replaceState(null, "", `${shareUrl.pathname}${shareUrl.search}${shareUrl.hash}`);
+        } catch {
+          // Ignore history API restrictions.
+        }
+      }
     } catch (err) {
       if (requestSeqRef.current !== seq) return;
       if (err instanceof DOMException && err.name === "AbortError") return;
@@ -114,6 +125,21 @@ export function PublicHubShowcase() {
       }
     }
   }
+
+  const initialQueryRanRef = useRef(false);
+  useEffect(() => {
+    if (initialQueryRanRef.current || typeof window === "undefined") return;
+    initialQueryRanRef.current = true;
+    const sharedQuery = readHubShareQuery(window.location.search);
+    if (sharedQuery) {
+      setActivePresetId(null);
+      setQuestion(sharedQuery);
+      void runDemo(sharedQuery);
+    }
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -214,20 +240,61 @@ export function PublicHubShowcase() {
 
             {demoResult ? (
               <div className="border-t border-line px-3 py-5 sm:px-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-xs text-muted">
-                    <strong className="font-semibold text-ink">{demoResult.groups.length} {demoResult.groups.length === 1 ? "pack" : "packs"}</strong> matched in{" "}
-                    <span className="font-mono text-ink">{demoResult.elapsedMs}ms</span>
-                  </p>
-                  <button
-                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-full bg-action px-3.5 text-xs font-semibold text-onAction transition-colors hover:bg-actionHover ${focusRing}`}
-                    onClick={() => void copyText("grounded-prompt", buildGroundedPromptForAi(demoResult.question, demoResult.groups))}
-                    type="button"
-                  >
-                    {copiedKey === "grounded-prompt" ? <Check aria-hidden size={13} /> : <Copy aria-hidden size={13} />}
-                    <span>{copiedKey === "grounded-prompt" ? "Copied prompt" : "Copy for Claude / ChatGPT"}</span>
-                  </button>
-                </div>
+                {(() => {
+                  const chatUrls = buildAiChatLaunchUrls(demoResult.question, demoResult.groups);
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <p className="text-xs text-muted">
+                        <strong className="font-semibold text-ink">{demoResult.groups.length} {demoResult.groups.length === 1 ? "pack" : "packs"}</strong> matched in{" "}
+                        <span className="font-mono text-ink">{demoResult.elapsedMs}ms</span>
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          className={`inline-flex min-h-9 items-center gap-1.5 rounded-full bg-action px-3.5 text-xs font-semibold text-onAction transition-colors hover:bg-actionHover ${focusRing}`}
+                          onClick={() => void copyText("grounded-prompt", buildGroundedPromptForAi(demoResult.question, demoResult.groups))}
+                          type="button"
+                        >
+                          {copiedKey === "grounded-prompt" ? <Check aria-hidden size={13} /> : <Copy aria-hidden size={13} />}
+                          <span>{copiedKey === "grounded-prompt" ? "Copied prompt" : "Copy prompt"}</span>
+                        </button>
+                        <a
+                          className={`inline-flex min-h-9 items-center gap-1 rounded-full bg-white px-3 text-xs font-medium text-ink no-underline ring-1 ring-line transition-colors hover:bg-paper ${focusRing}`}
+                          href={chatUrls.chatgpt}
+                          rel="noopener noreferrer"
+                          target="_blank"
+                        >
+                          <span>ChatGPT</span>
+                          <ArrowUpRight aria-hidden size={12} />
+                        </a>
+                        <a
+                          className={`inline-flex min-h-9 items-center gap-1 rounded-full bg-white px-3 text-xs font-medium text-ink no-underline ring-1 ring-line transition-colors hover:bg-paper ${focusRing}`}
+                          href={chatUrls.claude}
+                          rel="noopener noreferrer"
+                          target="_blank"
+                        >
+                          <span>Claude</span>
+                          <ArrowUpRight aria-hidden size={12} />
+                        </a>
+                        <button
+                          className={`inline-flex min-h-9 items-center gap-1.5 rounded-full bg-white px-3 text-xs font-medium text-muted ring-1 ring-line transition-colors hover:bg-paper hover:text-ink ${focusRing}`}
+                          onClick={() =>
+                            void copyText(
+                              "share-link",
+                              buildHubShareUrl(
+                                demoResult.question,
+                                typeof window !== "undefined" ? window.location.origin : undefined
+                              )
+                            )
+                          }
+                          type="button"
+                        >
+                          {copiedKey === "share-link" ? <Check aria-hidden size={12} /> : <Link2 aria-hidden size={12} />}
+                          <span>{copiedKey === "share-link" ? "Link copied" : "Share"}</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="mt-4 grid gap-3 lg:grid-cols-3">
                   {demoResult.groups.map((group) => (
