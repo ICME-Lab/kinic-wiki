@@ -76,6 +76,7 @@ test("CI cancels only superseded PR runs, supports run-e2e label, and scopes mai
     assert.equal(labelRes.status, 0, labelRes.stderr);
     const labelLines = new Map(readFileSync(labelOut, "utf8").trim().split("\n").map((l) => l.split("=")));
     assert.equal(labelLines.get("vault"), "true");
+    assert.equal(labelLines.get("vault_acceptance"), "true");
 
     // 2. push to main: diff-scoped (wiki-mcp-only push skips macOS ios-check; rust-toolchain.toml triggers rust_all & canister)
     const pushScript = baseSelector
@@ -83,8 +84,10 @@ test("CI cancels only superseded PR runs, supports run-e2e label, and scopes mai
       .replaceAll("${{ github.event.before }}", "before_sha")
       .replaceAll("${{ github.sha }}", "after_sha");
     for (const [changedPath, checks] of [
-      ["workers/wiki-mcp/src/hub-router.ts", { wiki_mcp: "true", ios: "false", vault: "false" }],
-      ["rust-toolchain.toml", { rust_all: "true", canister: "true", vault: "true", ios: "false" }],
+      ["workers/wiki-mcp/src/hub-router.ts", { wiki_mcp: "true", ios: "false", vault: "false", vault_acceptance: "false" }],
+      ["wikibrowser/lib/public-hub.ts", { wikibrowser: "true", ios: "false", vault: "true", vault_acceptance: "false" }],
+      ["wikibrowser/lib/auth-client.ts", { wikibrowser: "true", ios: "false", vault: "true", vault_acceptance: "true" }],
+      ["rust-toolchain.toml", { rust_all: "true", canister: "true", vault: "true", vault_acceptance: "true", ios: "false" }],
     ]) {
       const pushOut = join(temp, `push_${changedPath.replaceAll("/", "_")}`);
       const pushRes = spawnSync("bash", ["-c", 'git() { if [[ "$1" == "cat-file" ]]; then return 0; fi; [[ "$*" == "diff --name-only before_sha after_sha" ]] && printf "%s\\n" "$CHANGED_PATH"; }\n' + pushScript], {

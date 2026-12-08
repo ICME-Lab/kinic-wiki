@@ -37,6 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       vault: ${{ steps.paths.outputs.vault }}
+      vault_acceptance: ${{ steps.paths.outputs.vault_acceptance }}
       canister: ${{ steps.paths.outputs.canister }}
       rust_all: ${{ steps.paths.outputs.rust_all }}
       cli_docs: ${{ steps.paths.outputs.cli_docs }}
@@ -76,6 +77,7 @@ jobs:
           emit_all_true() {
             {
               echo "vault=true"
+              echo "vault_acceptance=true"
               echo "canister=true"
               echo "rust_all=true"
               echo "cli_docs=true"
@@ -128,6 +130,7 @@ jobs:
 
           if [[ "${FORCE_VAULT_E2E:-false}" == "true" ]]; then
             echo "vault=true" >> "$GITHUB_OUTPUT"
+            echo "vault_acceptance=true" >> "$GITHUB_OUTPUT"
           else
             printf '%s\n' "$changed" | node scripts/vault-ci-paths.mjs
           fi
@@ -784,7 +787,7 @@ jobs:
 
   vault-wasm-acceptance:
     needs: [changes, vault-fast-check]
-    if: needs.changes.outputs.vault == 'true'
+    if: needs.changes.outputs.vault_acceptance == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -916,7 +919,7 @@ jobs:
 
   vault-browser-acceptance:
     needs: [changes, vault-wasm-acceptance]
-    if: needs.changes.outputs.vault == 'true'
+    if: needs.changes.outputs.vault_acceptance == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

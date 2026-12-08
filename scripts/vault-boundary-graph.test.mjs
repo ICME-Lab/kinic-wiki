@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSyn
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { assertSeparated, checkCargo, imports, checkTypescript, loadParser } from './vault-boundary-graph.mjs';
-import { selectsVault } from './vault-ci-paths.mjs';
+import { selectsVault, selectsVaultAcceptance } from './vault-ci-paths.mjs';
 const ts = loadParser(new URL('../', import.meta.url).pathname);
 for (const statement of ['import x from "../vault/x"', 'export * from "../vault/x"', 'export {x} from "../vault/x"', 'const x = import("../vault/x")', 'import type {X} from "../vault/x"']) {
  test(`AST detects ${statement}`, () => assert.deepEqual(imports(ts, statement), ['../vault/x']));
@@ -87,8 +87,33 @@ test('CI invokes the tested selector CLI and writes a GitHub output',()=>{
   const output=resolve(dir,'outputs');
   const result=spawnSync(process.execPath,[new URL('./vault-ci-paths.mjs',import.meta.url).pathname],{input:'packages/ui/src/button.tsx\n',env:{...process.env,GITHUB_OUTPUT:output}});
   assert.equal(result.status,0,result.stderr?.toString());
-  assert.equal(readFileSync(output,'utf8'),'vault=true\n');
+  assert.equal(readFileSync(output,'utf8'),'vault=true\nvault_acceptance=true\n');
  } finally {rmSync(dir,{recursive:true,force:true});}
+});
+
+test('wikibrowser marketing/docs/test-only changes keep vault-fast-check but skip heavy vault acceptance', () => {
+ for (const path of [
+  'wikibrowser/app/page.tsx',
+  'wikibrowser/components/public-hub-showcase.tsx',
+  'wikibrowser/lib/public-hub.ts',
+  'wikibrowser/app/docs/cli/page.tsx',
+  'wikibrowser/e2e/public-marketing.spec.ts',
+  'wikibrowser/lib/memory-activation.test.ts',
+ ]) {
+  assert.equal(selectsVault([path]), true, `fast check selects ${path}`);
+  assert.equal(selectsVaultAcceptance([path]), false, `heavy acceptance skips ${path}`);
+ }
+ for (const path of [
+  'wikibrowser/app/dashboard/dashboard-home-client.tsx',
+  'wikibrowser/lib/auth-client.ts',
+  'wikibrowser/fixtures/vault-reference/main.tsx',
+  'wikibrowser/app/cycles/cycles-client.tsx',
+  'vaultbrowser/src/auth.ts',
+  'crates/vault_canister/src/lib.rs',
+ ]) {
+  assert.equal(selectsVault([path]), true, `fast check selects ${path}`);
+  assert.equal(selectsVaultAcceptance([path]), true, `heavy acceptance selects ${path}`);
+ }
 });
 
 for (const dependency of ['node:fs/promises','axios','idb']) test(`shared UI rejects persistence/network package ${dependency}`,()=>fixture({
