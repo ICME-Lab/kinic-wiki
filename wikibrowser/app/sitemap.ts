@@ -1,11 +1,11 @@
 // Where: wikibrowser/app/sitemap.ts
-// What: Expose public discovery URLs (static pages, all active public DB roots, and indexed Knowledge topic pages) for search engines.
-// Why: Crawlers need explicit entry points for both DB roots and high-value /Knowledge topic articles without slowing down sitemap responses.
+// What: Expose public discovery URLs (static pages, all active public DB roots, and curated Hub topic pages) for search engines.
+// Why: Crawlers need explicit entry points for both DB roots and curated /Knowledge topic articles without slowing down sitemap responses.
 
 import { hrefForPath } from "@/lib/paths";
-import { extractKnowledgePathsFromIndex, SITE_ORIGIN } from "@/lib/public-hub";
+import { extractKnowledgePathsFromIndex, isCuratedHubDatabaseId, SITE_ORIGIN } from "@/lib/public-hub";
 import { fetchPublicSeoPayloadWithStatus, type PublicSeoPayload } from "@/lib/public-seo-http";
-import { publicDatabasePath } from "@/lib/share-links";
+import { isRoutableDatabaseId, publicDatabasePath } from "@/lib/share-links";
 
 const STATIC_PATHS = [
   "/",
@@ -47,18 +47,23 @@ export async function sitemapWithStatus(): Promise<{ entries: SitemapEntry[]; de
     // the sitemap itself is requested, not when serving an article's SEO HTML.
     const { listDatabasesPublic } = await import("@/lib/vfs-client");
     const databases = await listDatabasesPublic(canisterId);
-    const activeDatabases = databases.filter((database) => database.status === "active");
+    const activeDatabases = databases.filter(
+      (database) => database.status === "active" && isRoutableDatabaseId(database.databaseId)
+    );
 
     // Always include every active database root URL in the sitemap.
     const databaseEntries = activeDatabases.map((database) =>
       sitemapEntry(publicDatabasePath(database.databaseId), now, "daily", 0.8)
     );
 
-    // Fetch /Knowledge/index.md for up to MAX_SITEMAP_INDEX_FETCHES DBs with a bounded
-    // overall wall-clock budget so slow gateway calls never stall sitemap generation.
-    const indexedDatabases = activeDatabases.slice(0, MAX_SITEMAP_INDEX_FETCHES);
+    // Expand /Knowledge/index.md only for operator-curated Hub datasets (up to MAX_SITEMAP_INDEX_FETCHES)
+    // with a hard AbortController budget so slow gateway calls are cancelled promptly.
+    const indexedDatabases = activeDatabases
+      .filter((database) => isCuratedHubDatabaseId(database.databaseId))
+      .slice(0, MAX_SITEMAP_INDEX_FETCHES);
     const resolvedPayloads: Array<PublicSeoPayload | null> = Array.from({ length: indexedDatabases.length }, () => null);
     let degraded = false;
+    const budgetController = new AbortController();
     await new Promise<void>((resolve) => {
       if (indexedDatabases.length === 0) {
         resolve();
@@ -69,13 +74,16 @@ export async function sitemapWithStatus(): Promise<{ entries: SitemapEntry[]; de
       const finish = (timedOut: boolean) => {
         if (done) return;
         done = true;
-        if (timedOut) degraded = true;
+        if (timedOut) {
+          degraded = true;
+          budgetController.abort();
+        }
         clearTimeout(timer);
         resolve();
       };
       const timer = setTimeout(() => finish(true), SITEMAP_INDEX_BUDGET_MS);
       indexedDatabases.forEach((database, index) => {
-        fetchPublicSeoPayloadWithStatus(canisterId, database.databaseId, "/Knowledge/index.md")
+        fetchPublicSeoPayloadWithStatus(canisterId, database.databaseId, "/Knowledge/index.md", budgetController.signal)
           .then((result) => {
             if (result.status === "ok") {
               resolvedPayloads[index] = result.payload;

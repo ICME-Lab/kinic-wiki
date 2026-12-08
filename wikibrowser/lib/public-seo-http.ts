@@ -26,6 +26,7 @@ export async function fetchPublicSeoPayloadWithStatus(
   canisterId: string,
   databaseId: string,
   nodePath: string,
+  signal?: AbortSignal,
 ): Promise<PublicSeoFetchResult> {
   if (!/^[a-z0-9-]+-cai$/.test(canisterId)) return { status: "error" };
   const path = nodePath
@@ -35,10 +36,13 @@ export async function fetchPublicSeoPayloadWithStatus(
     .join("/");
   const url = `https://${canisterId}.icp0.io/api/wiki-seo/${encodeURIComponent(databaseId)}/${path}`;
   try {
+    const fetchSignal = signal
+      ? AbortSignal.any([AbortSignal.timeout(15_000), signal])
+      : AbortSignal.timeout(15_000);
     const response = await fetch(url, {
       cache: "no-store",
       redirect: "manual",
-      signal: AbortSignal.timeout(15_000),
+      signal: fetchSignal,
     });
     if (response.status === 404) return { status: "not_found" };
     if (!response.ok)
