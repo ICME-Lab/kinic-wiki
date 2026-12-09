@@ -16,7 +16,7 @@ use vault_types::{
 };
 use zeroize::Zeroizing;
 
-use super::client::VaultApi;
+use super::client::{VaultApi, VaultCanisterError};
 use super::crypto::{
     Metadata, VaultContext, context_hash, decrypt_document_v3, encrypt_document_v3,
     random_operation_id, read_manifest_v3,
@@ -796,7 +796,18 @@ pub async fn push_env_secret(
         }),
     };
 
-    let result = api.mutate(&access, &mutation).await?;
+    let result = match api.mutate(&access, &mutation).await {
+        Ok(res) => res,
+        Err(err) if err.downcast_ref::<VaultCanisterError>().is_none() => {
+            // Uncertain transport outcome: replay the exact same mutation + operation ID.
+            // Vault caches operation receipts for 24h, so a committed write returns its original
+            // revision idempotently without creating duplicates or bumping revision.
+            api.mutate(&access, &mutation)
+                .await
+                .with_context(|| format!("retry after uncertain Vault write failed (initial error: {err})"))?
+        }
+        Err(err) => return Err(err),
+    };
     let saved_rev = match result {
         MutationResult::Revision(rev) => rev,
         other => bail!("unexpected Vault mutation response for SaveInline: {other:?}"),
@@ -887,6 +898,8 @@ mod tests {
         roots: HashMap<Vec<u8>, [u8; 32]>,
         objects: Mutex<HashMap<Vec<u8>, Vec<Revision>>>,
         chunks: Mutex<HashMap<(Vec<u8>, Vec<u8>, u64, u32), Vec<u8>>>,
+        drop_first_mutate_response: std::sync::atomic::AtomicBool,
+        receipts: Mutex<HashMap<Vec<u8>, Revision>>,
     }
 
     impl MockVault {
@@ -897,6 +910,8 @@ mod tests {
                 roots: HashMap::new(),
                 objects: Mutex::new(HashMap::new()),
                 chunks: Mutex::new(HashMap::new()),
+                drop_first_mutate_response: std::sync::atomic::AtomicBool::new(false),
+                receipts: Mutex::new(HashMap::new()),
             }
         }
 
@@ -999,6 +1014,9 @@ mod tests {
                 .ok_or_else(|| anyhow!("missing chunk"))
         }
         async fn mutate(&self, access: &VaultAccess, mutation: &Mutation) -> Result<MutationResult> {
+            if let Some(cached) = self.receipts.lock().unwrap().get(&mutation.operation).cloned() {
+                return Ok(MutationResult::Revision(cached));
+            }
             match &mutation.action {
                 Action::SaveInline(inline) => {
                     let next_rev = inline.request.expected_revision + 1;
@@ -1028,6 +1046,16 @@ mod tests {
                         *slot = rev.clone();
                     } else {
                         list.push(rev.clone());
+                    }
+                    self.receipts
+                        .lock()
+                        .unwrap()
+                        .insert(mutation.operation.clone(), rev.clone());
+                    if self
+                        .drop_first_mutate_response
+                        .swap(false, std::sync::atomic::Ordering::SeqCst)
+                    {
+                        bail!("simulated network timeout after commit");
                     }
                     Ok(MutationResult::Revision(rev))
                 }
@@ -1258,6 +1286,24 @@ mod tests {
         let oversized = vec![b'A'; MAX_ENV_BYTES + 10];
         let err = read_bounded_env_input(oversized.as_slice(), "big.env").unwrap_err();
         assert!(err.to_string().contains("256 KiB"));
+    }
+
+    #[tokio::test]
+    async fn push_replays_same_operation_id_after_uncertain_transport_error() {
+        let mut mock = MockVault::new();
+        mock.add_vault([0x01; 16], Some("Personal"), AccessRole::Owner, [0xaa; 32]);
+        mock.drop_first_mutate_response
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+
+        let created = push_env_secret(&mock, "retry-test/.env", None, "TOKEN=abc\n", true, None)
+            .await
+            .unwrap();
+        assert_eq!(created.action, "created");
+        assert_eq!(created.secret.revision, 1);
+
+        // Verify only 1 document was created (no duplicate from replay).
+        let listed = list_env_secrets(&mock, None).await.unwrap();
+        assert_eq!(listed.len(), 1);
     }
 
     #[tokio::test]

@@ -10,7 +10,9 @@ pub mod dotenv;
 use anyhow::{Context, Result, bail};
 
 use crate::cli::{Command, ConnectionArgs, EnvCommand, EnvFormatArg, IdentityModeArg};
-use crate::identity::load_default_identity;
+use crate::identity::load_named_or_default_identity;
+
+const VAULT_IDENTITY_ENV: &str = "KINIC_VAULT_IDENTITY";
 
 use self::client::{CanisterVaultClient, resolve_vault_connection};
 use self::commands::{
@@ -47,31 +49,46 @@ pub async fn run_env_command(command: EnvCommand, connection: &ConnectionArgs) -
         )?;
     }
 
-    let vault_canister_id_arg = match &command {
+    let (vault_canister_id_arg, vault_identity_arg) = match &command {
         EnvCommand::List {
-            vault_canister_id, ..
+            vault_canister_id,
+            vault_identity,
+            ..
         }
         | EnvCommand::Pull {
-            vault_canister_id, ..
+            vault_canister_id,
+            vault_identity,
+            ..
         }
         | EnvCommand::Push {
-            vault_canister_id, ..
+            vault_canister_id,
+            vault_identity,
+            ..
         }
         | EnvCommand::Run {
-            vault_canister_id, ..
-        } => vault_canister_id.as_deref(),
+            vault_canister_id,
+            vault_identity,
+            ..
+        } => (vault_canister_id.as_deref(), vault_identity.as_deref()),
     };
+    let explicit_identity = vault_identity_arg
+        .map(str::to_string)
+        .or_else(|| std::env::var(VAULT_IDENTITY_ENV).ok().filter(|v| !v.trim().is_empty()));
     let resolved = resolve_vault_connection(connection, vault_canister_id_arg)?;
     let canister_text = resolved.canister_id.to_text();
-    let identity = load_default_identity(&canister_text, connection.allow_non_ii_identity)
-        .await
-        .with_context(|| {
-            format!(
-                "failed to load authenticated identity for Vault canister `{canister_text}`; \
-                 link Internet Identity with `icp identity link ii <name> --host https://{canister_text}.icp0.io` \
-                 (or pass `--allow-non-ii-identity` for a local/keyring identity)"
-            )
-        })?;
+    let identity = load_named_or_default_identity(
+        explicit_identity.as_deref(),
+        &canister_text,
+        connection.allow_non_ii_identity,
+    )
+    .await
+    .with_context(|| {
+        format!(
+            "failed to load authenticated identity for Vault canister `{canister_text}`; \
+             link Internet Identity with `icp identity link ii vault-ii --host https://{canister_text}.icp0.io` \
+             and pass `--vault-identity vault-ii` (or set `KINIC_VAULT_IDENTITY=vault-ii`, or pass `--allow-non-ii-identity` for a local/keyring identity)"
+        )
+    })?;
     let client = CanisterVaultClient::new(&resolved, identity).await?;
 
     match command {

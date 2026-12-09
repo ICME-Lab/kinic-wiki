@@ -420,11 +420,11 @@ These command groups have their own guides:
 
 `env` connects directly to the Kinic Vault canister (`mcx4q-2qaaa-aaaao-qqn3a-cai` on mainnet by default, or `KINIC_VAULT_CANISTER_ID` / `--vault-canister-id`), verifies the IC vetKD root key locally, and decrypts `text/x-dotenv` secrets client-side.
 
-Link Internet Identity to the Vault canister's canonical derivation origin before running `env` commands:
+Link Internet Identity to the Vault canister's canonical derivation origin before running `env` commands (pass `--vault-identity <name>` or set `KINIC_VAULT_IDENTITY=<name>` to avoid switching `icp identity default` away from Wiki):
 
 ```bash
 icp identity link ii vault-ii --host https://mcx4q-2qaaa-aaaao-qqn3a-cai.icp0.io
-icp identity default vault-ii
+export KINIC_VAULT_IDENTITY=vault-ii
 ```
 
 List, pull, or inject encrypted `.env` secrets without writing plaintext to disk:

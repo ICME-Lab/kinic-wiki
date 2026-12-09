@@ -947,6 +947,8 @@ pub enum EnvCommand {
     List {
         #[arg(long, help = "Filter by Vault ID (32-char hex) or display name")]
         vault: Option<String>,
+        #[arg(long, help = "icp-cli identity name for Vault (env: KINIC_VAULT_IDENTITY)")]
+        vault_identity: Option<String>,
         #[arg(long, help = "Override Vault canister ID (env: KINIC_VAULT_CANISTER_ID)")]
         vault_canister_id: Option<String>,
         #[arg(long)]
@@ -969,6 +971,8 @@ pub enum EnvCommand {
         force: bool,
         #[arg(long, value_enum, default_value_t = EnvFormatArg::Dotenv)]
         format: EnvFormatArg,
+        #[arg(long, help = "icp-cli identity name for Vault (env: KINIC_VAULT_IDENTITY)")]
+        vault_identity: Option<String>,
         #[arg(long, help = "Override Vault canister ID (env: KINIC_VAULT_CANISTER_ID)")]
         vault_canister_id: Option<String>,
     },
@@ -992,6 +996,8 @@ pub enum EnvCommand {
             help = "Comma-separated or repeated tags to set on the secret"
         )]
         tags: Option<Vec<String>>,
+        #[arg(long, help = "icp-cli identity name for Vault (env: KINIC_VAULT_IDENTITY)")]
+        vault_identity: Option<String>,
         #[arg(long, help = "Override Vault canister ID (env: KINIC_VAULT_CANISTER_ID)")]
         vault_canister_id: Option<String>,
         #[arg(long)]
@@ -1015,6 +1021,8 @@ pub enum EnvCommand {
             help = "Allow injecting arbitrary non-blocked variables from a shared Vault (requires trusting Vault editors with child process env)"
         )]
         trust_shared_env: bool,
+        #[arg(long, help = "icp-cli identity name for Vault (env: KINIC_VAULT_IDENTITY)")]
+        vault_identity: Option<String>,
         #[arg(long, help = "Override Vault canister ID (env: KINIC_VAULT_CANISTER_ID)")]
         vault_canister_id: Option<String>,
         #[arg(

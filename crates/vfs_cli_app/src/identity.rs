@@ -19,18 +19,47 @@ pub async fn load_default_identity(
     load_scoped_identity(canister_id, allow_non_ii_identity, None).await
 }
 
+pub async fn load_named_or_default_identity(
+    explicit_identity: Option<&str>,
+    canister_id: &str,
+    allow_non_ii_identity: bool,
+) -> Result<Box<dyn ic_agent::Identity>> {
+    load_identity_inner(explicit_identity, canister_id, allow_non_ii_identity, None).await
+}
+
 pub async fn load_scoped_identity(
     canister_id: &str,
     allow_non_ii_identity: bool,
     grant: Option<&crate::identity_policy::Grant>,
 ) -> Result<Box<dyn ic_agent::Identity>> {
-    let identity_name = command_stdout("icp", &["identity", "default"])
-        .await
-        .context("failed to read active icp-cli identity")?;
-    let identity_name = identity_name.trim();
-    if identity_name.is_empty() {
-        bail!("active icp-cli identity is empty");
-    }
+    load_identity_inner(None, canister_id, allow_non_ii_identity, grant).await
+}
+
+async fn load_identity_inner(
+    explicit_identity: Option<&str>,
+    canister_id: &str,
+    allow_non_ii_identity: bool,
+    grant: Option<&crate::identity_policy::Grant>,
+) -> Result<Box<dyn ic_agent::Identity>> {
+    let identity_name = match explicit_identity.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(name) => {
+            if name.contains('/') || name.contains('\\') || name == ".." || name == "." {
+                bail!("invalid icp-cli identity name `{name}`");
+            }
+            name.to_string()
+        }
+        None => {
+            let active = command_stdout("icp", &["identity", "default"])
+                .await
+                .context("failed to read active icp-cli identity")?;
+            let active = active.trim();
+            if active.is_empty() {
+                bail!("active icp-cli identity is empty");
+            }
+            active.to_string()
+        }
+    };
+    let identity_name = identity_name.as_str();
     let identity_dir = default_identity_dir()?;
     let metadata = read_identity_metadata(&identity_dir, identity_name)?;
     if let Some(grant) = grant {
@@ -38,18 +67,18 @@ pub async fn load_scoped_identity(
     }
     match metadata.kind.as_str() {
         "internet-identity" => {
-            let session_pem = export_identity_pem(identity_name).await?;
+            let session_pem = zeroize::Zeroizing::new(export_identity_pem(identity_name).await?);
             load_internet_identity(&identity_dir, identity_name, &session_pem, canister_id)
         }
         "pending-delegation" => Err(refresh_required(identity_name)),
-        "anonymous" => bail!("active icp-cli identity `{identity_name}` is anonymous"),
+        "anonymous" => bail!("icp-cli identity `{identity_name}` is anonymous"),
         kind => {
             ensure_identity_kind_allowed(
                 kind,
                 identity_name,
                 allow_non_ii_identity || grant.is_some(),
             )?;
-            let identity_pem = export_identity_pem(identity_name).await?;
+            let identity_pem = zeroize::Zeroizing::new(export_identity_pem(identity_name).await?);
             let identity = vfs_client::identity_from_pem(&identity_pem)?;
             if let Some(grant) = grant {
                 grant.check_identity(

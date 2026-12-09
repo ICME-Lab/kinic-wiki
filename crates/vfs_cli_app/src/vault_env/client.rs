@@ -2,14 +2,30 @@
 // What: IC canister client for reading encrypted Vault documents and deriving vetKD keys.
 // Why: Decouples Vault RPC transport from CLI command logic so commands can be unit-tested with mocks.
 
-use anyhow::{Context, Result, anyhow, bail};
+use std::fmt;
+
+use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use candid::{Decode, Encode, Principal};
 use ic_agent::Agent;
 use vault_types::{
-    AccessRole, DeriveKey, KeyReply, Mutation, MutationResult, ObjectPage, Revision, VaultAccess,
-    VaultAccessPage,
+    AccessRole, DeriveKey, Error as VaultError, KeyReply, Mutation, MutationResult, ObjectPage,
+    Revision, VaultAccess, VaultAccessPage,
 };
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct VaultCanisterError {
+    pub method: String,
+    pub error: VaultError,
+}
+
+impl fmt::Display for VaultCanisterError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Vault `{}` returned error: {:?}", self.method, self.error)
+    }
+}
+
+impl std::error::Error for VaultCanisterError {}
 
 use crate::cli::ConnectionArgs;
 use super::crypto::{VaultContext, random_operation_id, random_transport_key, verified_root};
@@ -156,7 +172,12 @@ impl CanisterVaultClient {
             .with_context(|| format!("Vault canister call `{method}` failed"))?;
         let decoded: vault_types::Result<T> = Decode!(&raw, vault_types::Result<T>)
             .with_context(|| format!("failed to decode Vault `{method}` response"))?;
-        decoded.map_err(|err| anyhow!("Vault `{method}` returned error: {err:?}"))
+        decoded.map_err(|error| {
+            anyhow::Error::new(VaultCanisterError {
+                method: method.to_string(),
+                error,
+            })
+        })
     }
 }
 
