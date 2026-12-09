@@ -78,7 +78,13 @@ class ReleaseTests(unittest.TestCase):
         if args[0] == 'api':
             if self.fail_api:
                 raise subprocess.CalledProcessError(1, args, stderr='gh: forbidden (HTTP 403)')
-            if self.release is None:
+            if '--paginate' in args and '--slurp' in args:
+                if self.release is None:
+                    return json.dumps([[]])
+                self.sync_metadata()
+                return json.dumps([[self.release]])
+            # Real GitHub REST API returns 404 for /releases/tags/{tag} while a release is a draft.
+            if self.release is None or self.release.get('draft'):
                 raise subprocess.CalledProcessError(1, args, stderr='gh: Not Found (HTTP 404)')
             self.sync_metadata()
             return json.dumps(self.release)
