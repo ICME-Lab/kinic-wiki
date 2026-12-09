@@ -1406,7 +1406,14 @@ fn cli_reference_accepts_command_examples_and_guide_references() {
 
 #[test]
 fn main_cli_parses_env_subcommands() {
-    let list = Cli::parse_from(["kinic-vfs-cli", "env", "list", "--vault", "Personal", "--json"]);
+    let list = Cli::parse_from([
+        "kinic-vfs-cli",
+        "env",
+        "list",
+        "--vault",
+        "Personal",
+        "--json",
+    ]);
     assert!(matches!(
         list.command,
         Command::Env {

@@ -4,14 +4,14 @@
 
 use std::fmt;
 
+use super::wire::{
+    AccessRole, DeriveKey, Error as VaultError, KeyReply, Mutation, MutationResult, ObjectPage,
+    Revision, VaultAccess, VaultAccessPage, VaultMember, VaultResult,
+};
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use candid::{Decode, Encode, Principal};
 use ic_agent::Agent;
-use vault_types::{
-    AccessRole, DeriveKey, Error as VaultError, KeyReply, Mutation, MutationResult, ObjectPage,
-    Revision, VaultAccess, VaultAccessPage, VaultMember,
-};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct VaultCanisterError {
@@ -21,14 +21,18 @@ pub struct VaultCanisterError {
 
 impl fmt::Display for VaultCanisterError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Vault `{}` returned error: {:?}", self.method, self.error)
+        write!(
+            f,
+            "Vault `{}` returned error: {:?}",
+            self.method, self.error
+        )
     }
 }
 
 impl std::error::Error for VaultCanisterError {}
 
-use crate::cli::ConnectionArgs;
 use super::crypto::{VaultContext, random_operation_id, random_transport_key, verified_root};
+use crate::cli::ConnectionArgs;
 use zeroize::Zeroizing;
 
 pub const DEFAULT_VAULT_CANISTER_ID: &str = "mcx4q-2qaaa-aaaao-qqn3a-cai";
@@ -42,7 +46,8 @@ pub trait VaultApi: Send + Sync {
     fn is_local(&self) -> bool;
 
     async fn list_accessible_vaults(&self) -> Result<Vec<VaultAccess>>;
-    async fn derive_vault_key(&self, access: &VaultAccess, request: &DeriveKey) -> Result<KeyReply>;
+    async fn derive_vault_key(&self, access: &VaultAccess, request: &DeriveKey)
+    -> Result<KeyReply>;
     async fn list_objects(&self, access: &VaultAccess) -> Result<Vec<Revision>>;
     async fn get_chunk(
         &self,
@@ -96,7 +101,11 @@ pub fn resolve_vault_connection(
 
     let canister_text = vault_canister_id_arg
         .map(str::to_string)
-        .or_else(|| std::env::var(VAULT_CANISTER_ID_ENV).ok().filter(|v| !v.trim().is_empty()))
+        .or_else(|| {
+            std::env::var(VAULT_CANISTER_ID_ENV)
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+        })
         .unwrap_or_else(|| DEFAULT_VAULT_CANISTER_ID.to_string());
 
     let canister_id = Principal::from_text(canister_text.trim())
@@ -171,7 +180,7 @@ impl CanisterVaultClient {
             .call_and_wait()
             .await
             .with_context(|| format!("Vault canister call `{method}` failed"))?;
-        let decoded: vault_types::Result<T> = Decode!(&raw, vault_types::Result<T>)
+        let decoded: VaultResult<T> = Decode!(&raw, VaultResult<T>)
             .with_context(|| format!("failed to decode Vault `{method}` response"))?;
         decoded.map_err(|error| {
             anyhow::Error::new(VaultCanisterError {
@@ -207,7 +216,11 @@ impl VaultApi for CanisterVaultClient {
         bail!("Vault list_accessible_vaults exceeded pagination limit")
     }
 
-    async fn derive_vault_key(&self, access: &VaultAccess, request: &DeriveKey) -> Result<KeyReply> {
+    async fn derive_vault_key(
+        &self,
+        access: &VaultAccess,
+        request: &DeriveKey,
+    ) -> Result<KeyReply> {
         let method = if access.role == AccessRole::Owner {
             "derive_vault_key"
         } else {
@@ -296,8 +309,7 @@ mod tests {
 
         let mut local_conn = base_connection();
         local_conn.local = true;
-        let local_resolved =
-            resolve_vault_connection(&local_conn, Some("aaaaa-aa")).unwrap();
+        let local_resolved = resolve_vault_connection(&local_conn, Some("aaaaa-aa")).unwrap();
         assert_eq!(local_resolved.replica_host, "http://127.0.0.1:8000");
         assert!(local_resolved.is_local);
         assert_eq!(local_resolved.canister_id.to_text(), "aaaaa-aa");

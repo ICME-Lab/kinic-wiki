@@ -2,6 +2,7 @@
 // What: Vault v3 vetKD root key verification and AES-GCM document encryption/decryption.
 // Why: CLI env commands must decrypt Vault secrets with the exact same cryptographic invariants as vaultbrowser.
 
+use super::wire::{Header, KEY_CONTEXT, KeyReply};
 use aes_gcm::{
     Aes256Gcm, Nonce,
     aead::{Aead, KeyInit, Payload},
@@ -12,7 +13,6 @@ use candid::Principal;
 use ic_vetkeys::{EncryptedVetKey, MasterPublicKey, TransportSecretKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use vault_types::{Header, KEY_CONTEXT, KeyReply};
 use zeroize::Zeroizing;
 
 pub const DOCUMENT_V3_DOMAIN: &[u8] = b"kinic-vault/document/v3";
@@ -199,7 +199,7 @@ pub struct Manifest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub struct Metadata {
     pub kind: String,
     pub title: String,
@@ -487,7 +487,13 @@ pub fn encrypt_document_v3(
         let cipher = Aes256Gcm::new_from_slice(raw_dek.as_slice())?;
         let aad = document_aad(context, object, revision, "chunk", i as u32)?;
         let ciphertext = cipher
-            .encrypt(Nonce::from_slice(&nonce_bytes), Payload { msg: slice, aad: &aad })
+            .encrypt(
+                Nonce::from_slice(&nonce_bytes),
+                Payload {
+                    msg: slice,
+                    aad: &aad,
+                },
+            )
             .map_err(|_| anyhow!("AES-GCM chunk encrypt failed"))?;
         let hash = Sha256::digest(&ciphertext).to_vec();
         nonces.push(URL_SAFE_NO_PAD.encode(nonce_bytes));
@@ -511,33 +517,18 @@ pub fn encrypt_document_v3(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vault_types::VaultState;
 
     fn sample_context() -> VaultContext {
         VaultContext {
             canister: Principal::from_text("mcx4q-2qaaa-aaaao-qqn3a-cai").unwrap(),
-            owner: Principal::from_text("r75h6-lqd7b-5jack-at55d-vvti2-lg5qy-ly73a-5ezve-odnkc-kagu3-nae").unwrap(),
+            owner: Principal::from_text(
+                "r75h6-lqd7b-5jack-at55d-vvti2-lg5qy-ly73a-5ezve-odnkc-kagu3-nae",
+            )
+            .unwrap(),
             vault: [0x11; 16],
             nonce: [0x22; 32],
             key_name: "key_1".to_string(),
         }
-    }
-
-    #[test]
-    fn context_input_matches_vault_types_key_input() {
-        let ctx = sample_context();
-        let header = Header {
-            id: ctx.vault.to_vec(),
-            nonce: ctx.nonce.to_vec(),
-            state: VaultState::Active,
-            sequence: 1,
-            key_name: ctx.key_name.clone(),
-            public_key: vec![],
-            name: None,
-        };
-        let expected = vault_types::key_input(ctx.canister, ctx.owner, &header).unwrap();
-        let actual = context_input(&ctx).unwrap();
-        assert_eq!(actual, expected);
     }
 
     #[test]
@@ -561,8 +552,7 @@ mod tests {
         let encrypted =
             encrypt_document_v3(&root, &ctx, &object, revision, &metadata, plaintext).unwrap();
 
-        let parsed =
-            read_manifest_v3(&root, &ctx, &object, revision, &encrypted.manifest).unwrap();
+        let parsed = read_manifest_v3(&root, &ctx, &object, revision, &encrypted.manifest).unwrap();
         assert_eq!(parsed.metadata, metadata);
         assert_eq!(parsed.plaintext_length, plaintext.len() as u64);
         assert_eq!(parsed.chunk_count, 1);
@@ -682,14 +672,19 @@ mod tests {
             "554b6d0730164e0634a68a39ede1cb4f61d245e342944fa1f9f5d982382a279aed29849577984e32442c9b84f9c25a35cc3a2955873b47c65c50caa0d92e210e75b2ade5d75766a1e65ef0247f7232f45611af9afd0dcd5ad2d5f357857f878902a5a00bd9c82816ffa846283b",
         )
         .unwrap();
-        let hash0 = hex::decode(
-            "63d59d396f8dab5d5fa8c58f4a7a33c56a15fce65ecc28e5708fecf4bc4eb341",
+        let hash0 = hex::decode("63d59d396f8dab5d5fa8c58f4a7a33c56a15fce65ecc28e5708fecf4bc4eb341")
+            .unwrap();
+
+        let (meta, plain) = decrypt_document_v3(
+            &root,
+            &ctx,
+            &object,
+            revision,
+            &manifest,
+            &[chunk0],
+            &[hash0],
         )
         .unwrap();
-
-        let (meta, plain) =
-            decrypt_document_v3(&root, &ctx, &object, revision, &manifest, &[chunk0], &[hash0])
-                .unwrap();
         assert_eq!(meta.title, "cross-lang/.env");
         assert_eq!(meta.mime.as_deref(), Some("text/x-dotenv"));
         assert_eq!(meta.favorite, Some(true));

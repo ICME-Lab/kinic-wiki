@@ -427,7 +427,7 @@ icp identity link ii vault-ii --host https://mcx4q-2qaaa-aaaao-qqn3a-cai.icp0.io
 export KINIC_VAULT_IDENTITY=vault-ii
 ```
 
-List, pull, or inject encrypted `.env` secrets without writing plaintext to disk:
+List, pull, push, or inject encrypted `.env` secrets:
 
 ```bash
 kinic-vfs-cli env list --json
@@ -439,9 +439,9 @@ kinic-vfs-cli env run "my-app/.env" --vault Personal --no-override -- env
 ```
 
 - `env list`: lists metadata only (never fetches ciphertext chunks or prints secret values).
-- `env pull`: writes atomically with `0600` permissions on Unix and refuses to overwrite an existing file (`persist_noclobber`) unless `--force` is passed. Use `-o -` for stdout (`--format dotenv|export|json`). Only `eval`/`source` `--format export` output from Vaults whose editors you trust with your shell environment.
-- `env push`: validates and encrypts a local `.env` file (or `-` stdin, bounded to 256 KiB) with AES-256-GCM v3 and saves it atomically via `SaveInline`. Updates an existing secret by title/object ID, or creates a new secret when `--create` is passed.
-- `env run`: decrypts in memory, resolves the executable from the parent `PATH`, blocks sensitive loader/execution-control variables (`PATH`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`, etc.) unless explicitly named with `--allow`, and requires `--allow <KEYS>` or `--trust-shared-env` for shared Vaults. Propagates the child exit code and never writes a `.env` file to disk.
+- `env pull`: writes atomically with `0600` permissions on Unix and refuses to overwrite an existing file (`persist_noclobber`) unless `--force` is passed. Use `-o -` for stdout (`--format dotenv|export|json`). `--format export` is for POSIX shells (`sh`/`bash`/`zsh`, not `fish`), rejects best-effort blocked execution-control variables, and requires `--trust-shared-env` for shared-editable Vaults.
+- `env push`: validates, strips comments, canonicalizes, and encrypts a local `.env` file (or `-` stdin, bounded to 256 KiB) with AES-256-GCM v3 via `SaveInline`. Without `--vault`, title matching and `--create` only target Vaults you own (preventing accidental writes to unilaterally shared Vaults); pass `--vault <id-or-name>` explicitly to target a shared Vault.
+- `env run`: decrypts in memory without writing plaintext to disk, resolves bare executables from the parent `PATH`, applies a best-effort blocklist for loader/execution-control variables (`PATH`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `BASH_FUNC_*`, `GIT_CONFIG_*`, etc.) unless allowlisted with `--allow`, and requires `--allow <KEYS>` or `--trust-shared-env` whenever other editors currently have write access to the Vault (note: Vault revisions do not record the author principal, so access checks reflect current Vault membership). Propagates the child exit code.
 
 ## Wiki Skill Distribution
 

@@ -56,7 +56,7 @@ pub fn is_valid_env_key(key: &str) -> bool {
     }
     key.chars().all(|c| {
         let code = c as u32;
-        !c.is_whitespace() && c != '=' && !matches!(code, 0x00..=0x1f | 0x7f)
+        !is_js_whitespace(c) && c != '=' && !matches!(code, 0x00..=0x1f | 0x7f)
     })
 }
 
@@ -226,7 +226,7 @@ pub fn parse_env_text_strict(text: &str, reject_invalid_lines: bool) -> Result<V
             let trailing_start = skip_horizontal_spaces(bytes, i);
             let next_nl = find_byte(bytes, trailing_start, b'\n');
             let trailing_end = next_nl.unwrap_or(bytes.len());
-            let trailing = source[trailing_start..trailing_end].trim();
+            let trailing = trim_js_whitespace(&source[trailing_start..trailing_end]);
             if !trailing.is_empty() && !trailing.starts_with('#') {
                 bail!("Unexpected characters after closing quote for {key}.");
             }
@@ -247,7 +247,7 @@ pub fn parse_env_text_strict(text: &str, reject_invalid_lines: bool) -> Result<V
             let trailing_start = skip_horizontal_spaces(bytes, close_idx + 1);
             let next_nl = find_byte(bytes, trailing_start, b'\n');
             let trailing_end = next_nl.unwrap_or(bytes.len());
-            let trailing = source[trailing_start..trailing_end].trim();
+            let trailing = trim_js_whitespace(&source[trailing_start..trailing_end]);
             if !trailing.is_empty() && !trailing.starts_with('#') {
                 bail!("Unexpected characters after closing quote for {key}.");
             }
@@ -279,9 +279,7 @@ fn format_env_value(value: &str) -> String {
         return String::new();
     }
     let needs_quotes = value.chars().any(|c| {
-        is_js_whitespace(c)
-            || c.is_whitespace()
-            || matches!(c, '#' | '"' | '\'' | '`' | '\\' | '=' | '\r' | '\n' | '\t')
+        is_js_whitespace(c) || matches!(c, '#' | '"' | '\'' | '`' | '\\' | '=' | '\r' | '\n' | '\t')
     });
     if !needs_quotes {
         return value.to_string();
@@ -312,9 +310,7 @@ pub fn format_env_export(entries: &[EnvEntry]) -> Result<String> {
     for entry in entries {
         let key = entry.key.trim();
         if !is_posix_shell_identifier(key) {
-            bail!(
-                "variable key `{key}` is not a valid POSIX shell identifier for --format export"
-            );
+            bail!("variable key `{key}` is not a valid POSIX shell identifier for --format export");
         }
         let escaped = entry.value.replace('\'', "'\\''");
         lines.push(format!("export {key}='{escaped}'"));

@@ -947,9 +947,15 @@ pub enum EnvCommand {
     List {
         #[arg(long, help = "Filter by Vault ID (32-char hex) or display name")]
         vault: Option<String>,
-        #[arg(long, help = "icp-cli identity name for Vault (env: KINIC_VAULT_IDENTITY)")]
+        #[arg(
+            long,
+            help = "icp-cli identity name for Vault (env: KINIC_VAULT_IDENTITY)"
+        )]
         vault_identity: Option<String>,
-        #[arg(long, help = "Override Vault canister ID (env: KINIC_VAULT_CANISTER_ID)")]
+        #[arg(
+            long,
+            help = "Override Vault canister ID (env: KINIC_VAULT_CANISTER_ID)"
+        )]
         vault_canister_id: Option<String>,
         #[arg(long)]
         json: bool,
@@ -971,9 +977,20 @@ pub enum EnvCommand {
         force: bool,
         #[arg(long, value_enum, default_value_t = EnvFormatArg::Dotenv)]
         format: EnvFormatArg,
-        #[arg(long, help = "icp-cli identity name for Vault (env: KINIC_VAULT_IDENTITY)")]
+        #[arg(
+            long,
+            help = "Allow `--format export` from a shared-editable Vault (requires trusting Vault editors with shell env)"
+        )]
+        trust_shared_env: bool,
+        #[arg(
+            long,
+            help = "icp-cli identity name for Vault (env: KINIC_VAULT_IDENTITY)"
+        )]
         vault_identity: Option<String>,
-        #[arg(long, help = "Override Vault canister ID (env: KINIC_VAULT_CANISTER_ID)")]
+        #[arg(
+            long,
+            help = "Override Vault canister ID (env: KINIC_VAULT_CANISTER_ID)"
+        )]
         vault_canister_id: Option<String>,
     },
     #[command(about = "Encrypt a local .env file and push it to Kinic Vault")]
@@ -991,25 +1008,33 @@ pub enum EnvCommand {
         vault: Option<String>,
         #[arg(long, help = "Create a new secret if none matches the given title")]
         create: bool,
+        #[arg(long, help = "Comma-separated or repeated tags to set on the secret")]
+        tags: Option<Vec<String>>,
         #[arg(
             long,
-            help = "Comma-separated or repeated tags to set on the secret"
+            help = "icp-cli identity name for Vault (env: KINIC_VAULT_IDENTITY)"
         )]
-        tags: Option<Vec<String>>,
-        #[arg(long, help = "icp-cli identity name for Vault (env: KINIC_VAULT_IDENTITY)")]
         vault_identity: Option<String>,
-        #[arg(long, help = "Override Vault canister ID (env: KINIC_VAULT_CANISTER_ID)")]
+        #[arg(
+            long,
+            help = "Override Vault canister ID (env: KINIC_VAULT_CANISTER_ID)"
+        )]
         vault_canister_id: Option<String>,
         #[arg(long)]
         json: bool,
     },
-    #[command(about = "Decrypt a Vault .env secret in memory and run a command with those variables")]
+    #[command(
+        about = "Decrypt a Vault .env secret in memory and run a command with those variables"
+    )]
     Run {
         #[arg(help = "Secret title or 32-char hex object ID")]
         secret: String,
         #[arg(long, help = "Filter by Vault ID (32-char hex) or display name")]
         vault: Option<String>,
-        #[arg(long, help = "Do not overwrite variables already set in the current environment")]
+        #[arg(
+            long,
+            help = "Do not overwrite variables already set in the current environment"
+        )]
         no_override: bool,
         #[arg(
             long,
@@ -1021,9 +1046,15 @@ pub enum EnvCommand {
             help = "Allow injecting arbitrary non-blocked variables from a shared Vault (requires trusting Vault editors with child process env)"
         )]
         trust_shared_env: bool,
-        #[arg(long, help = "icp-cli identity name for Vault (env: KINIC_VAULT_IDENTITY)")]
+        #[arg(
+            long,
+            help = "icp-cli identity name for Vault (env: KINIC_VAULT_IDENTITY)"
+        )]
         vault_identity: Option<String>,
-        #[arg(long, help = "Override Vault canister ID (env: KINIC_VAULT_CANISTER_ID)")]
+        #[arg(
+            long,
+            help = "Override Vault canister ID (env: KINIC_VAULT_CANISTER_ID)"
+        )]
         vault_canister_id: Option<String>,
         #[arg(
             last = true,

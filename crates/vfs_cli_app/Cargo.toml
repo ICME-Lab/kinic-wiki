@@ -38,7 +38,6 @@ serde_json = "1.0.145"
 serde_yaml = "0.9.34"
 sha2 = "0.10.9"
 tokio = { version = "1.47.1", features = ["fs", "io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
-vault-types = { path = "../vault_types" }
 vfs_cli = { package = "kinic-vfs-cli-core", version = "0.1.0", path = "../vfs_cli_core" }
 vfs_client = { package = "kinic-vfs-client", version = "0.1.0", path = "../vfs_client" }
 vfs_types = { package = "kinic-vfs-types", version = "0.1.0", path = "../vfs_types" }

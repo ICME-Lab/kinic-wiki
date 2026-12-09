@@ -6,6 +6,7 @@ pub mod client;
 pub mod commands;
 pub mod crypto;
 pub mod dotenv;
+pub mod wire;
 
 use anyhow::{Context, Result, bail};
 
@@ -71,9 +72,11 @@ pub async fn run_env_command(command: EnvCommand, connection: &ConnectionArgs) -
             ..
         } => (vault_canister_id.as_deref(), vault_identity.as_deref()),
     };
-    let explicit_identity = vault_identity_arg
-        .map(str::to_string)
-        .or_else(|| std::env::var(VAULT_IDENTITY_ENV).ok().filter(|v| !v.trim().is_empty()));
+    let explicit_identity = vault_identity_arg.map(str::to_string).or_else(|| {
+        std::env::var(VAULT_IDENTITY_ENV)
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+    });
     let resolved = resolve_vault_connection(connection, vault_canister_id_arg)?;
     let canister_text = resolved.canister_id.to_text();
     let identity = load_named_or_default_identity(
@@ -101,6 +104,7 @@ pub async fn run_env_command(command: EnvCommand, connection: &ConnectionArgs) -
             output,
             force,
             format,
+            trust_shared_env,
             ..
         } => {
             execute_env_pull(
@@ -110,6 +114,7 @@ pub async fn run_env_command(command: EnvCommand, connection: &ConnectionArgs) -
                 &output,
                 force,
                 format.into(),
+                trust_shared_env,
             )
             .await
         }

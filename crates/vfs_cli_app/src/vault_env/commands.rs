@@ -7,13 +7,13 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 
+use super::wire::{
+    AccessRole, Action, BeginRevision, Mutation, MutationResult, Revision, SaveInline, VaultAccess,
+    VaultState,
+};
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Serialize;
 use tokio::process::Command;
-use vault_types::{
-    AccessRole, Action, BeginRevision, Mutation, MutationResult, Revision, SaveInline,
-    VaultAccess, VaultState,
-};
 use zeroize::Zeroizing;
 
 use super::client::{VaultApi, VaultCanisterError};
@@ -71,6 +71,20 @@ fn role_label(role: AccessRole) -> &'static str {
     }
 }
 
+fn sanitize_terminal_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        if ch.is_control() {
+            for escaped in ch.escape_default() {
+                out.push(escaped);
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 fn filter_vaults(vaults: Vec<VaultAccess>, vault_filter: Option<&str>) -> Result<Vec<VaultAccess>> {
     let active: Vec<VaultAccess> = vaults
         .into_iter()
@@ -82,13 +96,20 @@ fn filter_vaults(vaults: Vec<VaultAccess>, vault_filter: Option<&str>) -> Result
     };
 
     let selector_lower = selector.to_ascii_lowercase();
+    // Prioritize exact 32-char hex Vault ID match over display names so a Vault named after
+    // another Vault's hex ID cannot cause ambiguity.
+    let by_id: Vec<VaultAccess> = active
+        .iter()
+        .filter(|v| hex::encode(&v.header.id) == selector_lower)
+        .cloned()
+        .collect();
+    if !by_id.is_empty() {
+        return Ok(by_id);
+    }
+
     let exact: Vec<VaultAccess> = active
         .iter()
-        .filter(|v| {
-            let id_hex = hex::encode(&v.header.id);
-            id_hex == selector_lower
-                || v.header.name.as_deref() == Some(selector)
-        })
+        .filter(|v| v.header.name.as_deref() == Some(selector))
         .cloned()
         .collect();
     if !exact.is_empty() {
@@ -176,18 +197,33 @@ async fn scan_env_candidates(
         let matching_revs: Vec<Revision> = revisions
             .into_iter()
             .filter(|rev| !rev.deleted)
-            .filter(|rev| object_id_hint.is_none_or(|hint| rev.object.as_slice() == hint.as_slice()))
+            .filter(|rev| {
+                object_id_hint.is_none_or(|hint| rev.object.as_slice() == hint.as_slice())
+            })
             .collect();
         if matching_revs.is_empty() {
             continue;
         }
 
-        let context = VaultContext::from_header(api.canister_id(), access.owner, &access.header)?;
+        let context =
+            match VaultContext::from_header(api.canister_id(), access.owner, &access.header) {
+                Ok(ctx) => ctx,
+                Err(err) if !strict => {
+                    eprintln!(
+                        "warning: skipping Vault `{}` (invalid header: {err})",
+                        sanitize_terminal_text(&vault_label)
+                    );
+                    had_skipped_vaults = true;
+                    continue;
+                }
+                Err(err) => return Err(err),
+            };
         let root = match api.unlock_vault_root(&access).await {
             Ok(root) => root,
             Err(err) if !strict => {
                 eprintln!(
-                    "warning: skipping Vault `{vault_label}` (failed to unlock key: {err})"
+                    "warning: skipping Vault `{}` (failed to unlock key: {err})",
+                    sanitize_terminal_text(&vault_label)
                 );
                 had_skipped_vaults = true;
                 continue;
@@ -197,33 +233,40 @@ async fn scan_env_candidates(
 
         for rev in matching_revs {
             if rev.vault != access.header.id {
-                if !strict {
-                    eprintln!("warning: skipping mismatched revision in Vault `{vault_label}`");
-                    had_skipped_vaults = true;
-                    continue;
-                }
-                bail!("Vault object listing returned mismatched vault id");
+                eprintln!(
+                    "warning: skipping mismatched revision in Vault `{}`",
+                    sanitize_terminal_text(&vault_label)
+                );
+                continue;
             }
             let object_id: [u8; 16] = match rev.object.as_slice().try_into() {
                 Ok(id) => id,
-                Err(_) if !strict => {
-                    eprintln!("warning: skipping invalid object id in Vault `{vault_label}`");
-                    had_skipped_vaults = true;
-                    continue;
-                }
-                Err(_) => bail!("invalid object id length in Vault listing"),
-            };
-            let parsed = match read_manifest_v3(&root, &context, &object_id, rev.revision, &rev.manifest) {
-                Ok(parsed) => parsed,
-                Err(err) if !strict => {
+                Err(_) => {
                     eprintln!(
-                        "warning: skipping unreadable manifest for object {} in Vault `{vault_label}` ({err})",
-                        hex::encode(object_id)
+                        "warning: skipping invalid object id in Vault `{}`",
+                        sanitize_terminal_text(&vault_label)
                     );
-                    had_skipped_vaults = true;
                     continue;
                 }
-                Err(err) => return Err(err),
+            };
+            // Individual unreadable manifests are skipped as non-candidates without marking the
+            // entire Vault unreadable, so one corrupt object cannot DoS unrelated .env secrets.
+            let parsed = match read_manifest_v3(
+                &root,
+                &context,
+                &object_id,
+                rev.revision,
+                &rev.manifest,
+            ) {
+                Ok(parsed) => parsed,
+                Err(err) => {
+                    eprintln!(
+                        "warning: skipping unreadable manifest for object {} in Vault `{}` ({err})",
+                        hex::encode(object_id),
+                        sanitize_terminal_text(&vault_label)
+                    );
+                    continue;
+                }
             };
             if !is_env_metadata(&parsed.metadata) {
                 continue;
@@ -343,10 +386,14 @@ fn ambiguity_error(
         .iter()
         .map(|&i| {
             let s = &candidates[i].summary;
-            let vault_label = s.vault_name.as_deref().unwrap_or(&s.vault_id);
+            let vault_label =
+                sanitize_terminal_text(s.vault_name.as_deref().unwrap_or(&s.vault_id));
             format!(
                 "  - title=`{}` object_id={} vault={} ({})",
-                s.title, s.object_id, vault_label, s.vault_id
+                sanitize_terminal_text(&s.title),
+                s.object_id,
+                vault_label,
+                s.vault_id
             )
         })
         .collect::<Vec<_>>()
@@ -368,7 +415,24 @@ async fn fetch_env_secret_with_access(
              specify `--vault <name-or-id>` or pass the 32-char hex object ID"
         );
     }
-    let selected = select_candidate(scan.candidates, selector)?;
+    let candidates = if vault_filter.is_none() && !matched_by_id {
+        let (owned, shared): (Vec<_>, Vec<_>) = scan
+            .candidates
+            .into_iter()
+            .partition(|c| c.access.role == AccessRole::Owner);
+        if select_candidate_optional_ref(&owned, selector).is_some() {
+            owned
+        } else if select_candidate_optional_ref(&shared, selector).is_some() {
+            bail!(
+                "secret `{selector}` was only found in a shared Vault; pass `--vault <id-or-name>` or the 32-char hex object ID explicitly to read from a shared Vault"
+            );
+        } else {
+            owned
+        }
+    } else {
+        scan.candidates
+    };
+    let selected = select_candidate(candidates, selector)?;
 
     let object_id: [u8; 16] = selected
         .revision
@@ -478,6 +542,32 @@ pub fn write_secret_file_atomic(path: &Path, contents: &str, force: bool) -> Res
     Ok(())
 }
 
+fn select_candidate_optional_ref(
+    candidates: &[UnlockedSecretCandidate],
+    selector: &str,
+) -> Option<usize> {
+    let needle = selector.trim();
+    if needle.is_empty() {
+        return None;
+    }
+    let needle_lower = needle.to_ascii_lowercase();
+    for predicate in [
+        (|c: &UnlockedSecretCandidate, _n: &str, nl: &str| c.summary.object_id == nl)
+            as fn(&UnlockedSecretCandidate, &str, &str) -> bool,
+        |c, n, _| c.summary.title == n,
+        |c, n, _| c.summary.title.eq_ignore_ascii_case(n),
+    ] {
+        if let Some((idx, _)) = candidates
+            .iter()
+            .enumerate()
+            .find(|(_, c)| predicate(c, needle, &needle_lower))
+        {
+            return Some(idx);
+        }
+    }
+    None
+}
+
 pub async fn execute_env_list(
     api: &dyn VaultApi,
     vault_filter: Option<&str>,
@@ -493,16 +583,29 @@ pub async fn execute_env_list(
         return Ok(());
     }
     for item in &summaries {
-        let vault_label = item.vault_name.as_deref().unwrap_or(&item.vault_id);
+        let vault_label =
+            sanitize_terminal_text(item.vault_name.as_deref().unwrap_or(&item.vault_id));
         let tags = if item.tags.is_empty() {
             String::new()
         } else {
-            format!(" [{}]", item.tags.join(", "))
+            let safe_tags = item
+                .tags
+                .iter()
+                .map(|t| sanitize_terminal_text(t))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(" [{safe_tags}]")
         };
         let fav = if item.favorite { " *" } else { "" };
         println!(
             "{}{}{}  (object: {}, vault: {}, rev: {}, role: {})",
-            item.title, fav, tags, item.object_id, vault_label, item.revision, item.role
+            sanitize_terminal_text(&item.title),
+            fav,
+            tags,
+            item.object_id,
+            vault_label,
+            item.revision,
+            item.role
         );
     }
     Ok(())
@@ -515,8 +618,28 @@ pub async fn execute_env_pull(
     output: &Path,
     force: bool,
     format: EnvOutputFormat,
+    trust_shared_env: bool,
 ) -> Result<()> {
-    let (summary, entries) = fetch_env_secret(api, selector, vault_filter).await?;
+    let (access, summary, entries) =
+        fetch_env_secret_with_access(api, selector, vault_filter).await?;
+    if format == EnvOutputFormat::Export {
+        if !trust_shared_env && vault_has_other_editors(api, &access).await {
+            bail!(
+                "refusing `--format export` from shared-editable Vault `{}` (role: {}); \
+                 pass `--trust-shared-env` if you trust all editors of this Vault with your shell environment",
+                sanitize_terminal_text(summary.vault_name.as_deref().unwrap_or(&summary.vault_id)),
+                summary.role
+            );
+        }
+        for entry in &entries {
+            if is_blocked_loader_var(&entry.key) {
+                bail!(
+                    "refusing `--format export` containing sensitive execution-control variable `{}`",
+                    sanitize_terminal_text(&entry.key)
+                );
+            }
+        }
+    }
     let formatted = Zeroizing::new(format_entries(&entries, format)?);
     if output == Path::new("-") {
         let mut stdout = std::io::stdout().lock();
@@ -527,7 +650,7 @@ pub async fn execute_env_pull(
         eprintln!(
             "Wrote {} environment variable(s) from `{}` (rev {}) to {} (mode 0600).",
             entries.len(),
-            summary.title,
+            sanitize_terminal_text(&summary.title),
             summary.revision,
             output.display()
         );
@@ -539,19 +662,42 @@ fn is_blocked_loader_var(key: &str) -> bool {
     let upper = key.to_ascii_uppercase();
     upper.starts_with("LD_")
         || upper.starts_with("DYLD_")
+        || upper.starts_with("BASH_FUNC_")
+        || upper.starts_with("GIT_CONFIG_")
+        || upper.starts_with("NPM_CONFIG_")
         || matches!(
             upper.as_str(),
             "PATH"
+                | "HOME"
                 | "IFS"
                 | "BASH_ENV"
                 | "ENV"
                 | "NODE_OPTIONS"
+                | "NODE_TLS_REJECT_UNAUTHORIZED"
+                | "SSL_CERT_FILE"
+                | "HTTP_PROXY"
+                | "HTTPS_PROXY"
+                | "ALL_PROXY"
                 | "PYTHONPATH"
                 | "PYTHONSTARTUP"
+                | "PYTHONHOME"
                 | "RUBYOPT"
+                | "RUBYLIB"
                 | "PERL5OPT"
+                | "PERL5LIB"
+                | "JAVA_TOOL_OPTIONS"
+                | "_JAVA_OPTIONS"
+                | "GCONV_PATH"
+                | "EDITOR"
+                | "PAGER"
+                | "LESSOPEN"
                 | "GIT_SSH_COMMAND"
                 | "GIT_EXEC_PATH"
+                | "GIT_PAGER"
+                | "GIT_EDITOR"
+                | "GIT_ASKPASS"
+                | "GIT_PROXY_COMMAND"
+                | "GIT_EXTERNAL_DIFF"
                 | "SHELLOPTS"
                 | "PS4"
                 | "PROMPT_COMMAND"
@@ -599,8 +745,21 @@ fn resolve_program_from_parent_path(program: &str) -> Result<PathBuf> {
         return Ok(path.to_path_buf());
     }
     if let Some(parent_path) = std::env::var_os("PATH") {
+        let cwd = std::env::current_dir().ok();
         for dir in std::env::split_paths(&parent_path) {
-            let candidate = dir.join(program);
+            let candidate = if dir.as_os_str().is_empty() {
+                match &cwd {
+                    Some(base) => base.join(program),
+                    None => continue,
+                }
+            } else if dir.is_relative() {
+                match &cwd {
+                    Some(base) => base.join(&dir).join(program),
+                    None => dir.join(program),
+                }
+            } else {
+                dir.join(program)
+            };
             if is_executable_file(&candidate) {
                 return Ok(candidate);
             }
@@ -780,8 +939,28 @@ pub async fn push_env_secret(
     }
     let normalized_tags = normalize_tags(tags_override)?;
 
-    let (scan, _) = scan_for_selector(api, selector, vault_filter, true).await?;
-    let existing = select_candidate_optional(scan.candidates, selector)?;
+    let (scan, matched_by_id) = scan_for_selector(api, selector, vault_filter, true).await?;
+    // Security (H1): Without an explicit `--vault` or 32-char hex object ID, NEVER implicitly
+    // match or push secrets into a non-Owner Vault (another user can unilaterally add you as
+    // Editor on a decoy Vault).
+    let existing = if vault_filter.is_none() && !matched_by_id {
+        let (owned, shared): (Vec<_>, Vec<_>) = scan
+            .candidates
+            .into_iter()
+            .partition(|c| c.access.role == AccessRole::Owner);
+        let owned_match = select_candidate_optional(owned, selector)?;
+        if owned_match.is_none()
+            && !create
+            && select_candidate_optional_ref(&shared, selector).is_some()
+        {
+            bail!(
+                "secret `{selector}` was only found in a shared Vault; pass `--vault <id-or-name>` explicitly to update a shared Vault"
+            );
+        }
+        owned_match
+    } else {
+        select_candidate_optional(scan.candidates, selector)?
+    };
 
     let (action_label, access, context, root, object_id, expected_revision, metadata) =
         if let Some(found) = existing {
@@ -818,7 +997,14 @@ pub async fn push_env_secret(
             let vaults = filter_vaults(api.list_accessible_vaults().await?, vault_filter)?;
             let writable: Vec<VaultAccess> = vaults
                 .into_iter()
-                .filter(|v| v.role != AccessRole::Viewer)
+                .filter(|v| {
+                    if vault_filter.is_some() {
+                        v.role != AccessRole::Viewer
+                    } else {
+                        // Implicit `--create` without `--vault` only targets Owner Vaults.
+                        v.role == AccessRole::Owner
+                    }
+                })
                 .collect();
             let target = match writable.len() {
                 0 => bail!("no writable active Vault found"),
@@ -895,9 +1081,9 @@ pub async fn push_env_secret(
             // Uncertain transport outcome: replay the exact same mutation + operation ID.
             // Vault caches operation receipts for 24h, so a committed write returns its original
             // revision idempotently without creating duplicates or bumping revision.
-            api.mutate(&access, &mutation)
-                .await
-                .with_context(|| format!("retry after uncertain Vault write failed (initial error: {err})"))?
+            api.mutate(&access, &mutation).await.with_context(|| {
+                format!("retry after uncertain Vault write failed (initial error: {err})")
+            })?
         }
         Err(err) => return Err(err),
     };
@@ -951,23 +1137,26 @@ pub async fn execute_env_push(
     if json {
         println!("{}", serde_json::to_string_pretty(&result)?);
     } else {
-        let vault_label = result
-            .secret
-            .vault_name
-            .as_deref()
-            .unwrap_or(&result.secret.vault_id);
+        let vault_label = sanitize_terminal_text(
+            result
+                .secret
+                .vault_name
+                .as_deref()
+                .unwrap_or(&result.secret.vault_id),
+        );
         println!(
-            "{} `{}` ({} variable(s), object: {}, rev: {}, vault: {}).",
+            "{} `{}` ({} variable(s), object: {}, rev: {}, vault: {}, role: {}).",
             if result.action == "created" {
                 "Created"
             } else {
                 "Updated"
             },
-            result.secret.title,
+            sanitize_terminal_text(&result.secret.title),
             result.variable_count,
             result.secret.object_id,
             result.secret.revision,
-            vault_label
+            vault_label,
+            result.secret.role
         );
     }
     Ok(())
@@ -975,12 +1164,12 @@ pub async fn execute_env_push(
 
 #[cfg(test)]
 mod tests {
+    use super::super::wire::{DeriveKey, Header, KeyReply, VaultMember};
     use super::*;
     use async_trait::async_trait;
     use candid::Principal;
     use std::collections::HashMap;
     use std::sync::Mutex;
-    use vault_types::{DeriveKey, Header, KeyReply, VaultMember};
 
     use crate::vault_env::crypto::encrypt_document_v3;
     use crate::vault_env::dotenv::ENV_MIME;
@@ -1010,8 +1199,17 @@ mod tests {
             }
         }
 
-        fn add_vault(&mut self, id: [u8; 16], name: Option<&str>, role: AccessRole, root: [u8; 32]) -> VaultAccess {
-            let owner = Principal::from_text("r75h6-lqd7b-5jack-at55d-vvti2-lg5qy-ly73a-5ezve-odnkc-kagu3-nae").unwrap();
+        fn add_vault(
+            &mut self,
+            id: [u8; 16],
+            name: Option<&str>,
+            role: AccessRole,
+            root: [u8; 32],
+        ) -> VaultAccess {
+            let owner = Principal::from_text(
+                "r75h6-lqd7b-5jack-at55d-vvti2-lg5qy-ly73a-5ezve-odnkc-kagu3-nae",
+            )
+            .unwrap();
             let access = VaultAccess {
                 owner,
                 role,
@@ -1040,12 +1238,18 @@ mod tests {
             plaintext: &[u8],
         ) {
             let root = self.roots[&access.header.id];
-            let ctx = VaultContext::from_header(self.canister, access.owner, &access.header).unwrap();
+            let ctx =
+                VaultContext::from_header(self.canister, access.owner, &access.header).unwrap();
             let encrypted =
                 encrypt_document_v3(&root, &ctx, &object, revision, &metadata, plaintext).unwrap();
             for (idx, chunk) in encrypted.chunks.into_iter().enumerate() {
                 self.chunks.lock().unwrap().insert(
-                    (access.header.id.clone(), object.to_vec(), revision, idx as u32),
+                    (
+                        access.header.id.clone(),
+                        object.to_vec(),
+                        revision,
+                        idx as u32,
+                    ),
                     chunk,
                 );
             }
@@ -1079,7 +1283,11 @@ mod tests {
         async fn list_accessible_vaults(&self) -> Result<Vec<VaultAccess>> {
             Ok(self.vaults.clone())
         }
-        async fn derive_vault_key(&self, _access: &VaultAccess, _request: &DeriveKey) -> Result<KeyReply> {
+        async fn derive_vault_key(
+            &self,
+            _access: &VaultAccess,
+            _request: &DeriveKey,
+        ) -> Result<KeyReply> {
             bail!("not called in mock")
         }
         async fn unlock_vault_root(&self, access: &VaultAccess) -> Result<Zeroizing<[u8; 32]>> {
@@ -1108,8 +1316,18 @@ mod tests {
                 .cloned()
                 .ok_or_else(|| anyhow!("missing chunk"))
         }
-        async fn mutate(&self, access: &VaultAccess, mutation: &Mutation) -> Result<MutationResult> {
-            if let Some(cached) = self.receipts.lock().unwrap().get(&mutation.operation).cloned() {
+        async fn mutate(
+            &self,
+            access: &VaultAccess,
+            mutation: &Mutation,
+        ) -> Result<MutationResult> {
+            if let Some(cached) = self
+                .receipts
+                .lock()
+                .unwrap()
+                .get(&mutation.operation)
+                .cloned()
+            {
                 return Ok(MutationResult::Revision(cached));
             }
             match &mutation.action {
@@ -1154,7 +1372,6 @@ mod tests {
                     }
                     Ok(MutationResult::Revision(rev))
                 }
-                other => bail!("unexpected mutation in mock: {other:?}"),
             }
         }
         async fn list_vault_members(&self, access: &VaultAccess) -> Result<Vec<VaultMember>> {
@@ -1198,9 +1415,23 @@ mod tests {
     async fn list_and_fetch_filters_only_active_env_secrets() {
         let mut mock = MockVault::new();
         let v1 = mock.add_vault([0x01; 16], Some("Personal"), AccessRole::Owner, [0xaa; 32]);
-        mock.add_doc(&v1, [0x10; 16], 2, false, env_meta("app-prod"), b"API_KEY=prod_123\nPORT=8080");
+        mock.add_doc(
+            &v1,
+            [0x10; 16],
+            2,
+            false,
+            env_meta("app-prod"),
+            b"API_KEY=prod_123\nPORT=8080",
+        );
         mock.add_doc(&v1, [0x11; 16], 1, true, env_meta("deleted-env"), b"OLD=1");
-        mock.add_doc(&v1, [0x12; 16], 1, false, plain_note_meta("meeting-notes"), b"hello world");
+        mock.add_doc(
+            &v1,
+            [0x12; 16],
+            1,
+            false,
+            plain_note_meta("meeting-notes"),
+            b"hello world",
+        );
 
         let listed = list_env_secrets(&mock, None).await.unwrap();
         assert_eq!(listed.len(), 1);
@@ -1212,13 +1443,21 @@ mod tests {
         assert_eq!(
             entries,
             vec![
-                EnvEntry { key: "API_KEY".into(), value: "prod_123".into() },
-                EnvEntry { key: "PORT".into(), value: "8080".into() },
+                EnvEntry {
+                    key: "API_KEY".into(),
+                    value: "prod_123".into()
+                },
+                EnvEntry {
+                    key: "PORT".into(),
+                    value: "8080".into()
+                },
             ]
         );
 
         // Fetch by object ID hex works too.
-        let (_, by_id) = fetch_env_secret(&mock, &hex::encode([0x10; 16]), None).await.unwrap();
+        let (_, by_id) = fetch_env_secret(&mock, &hex::encode([0x10; 16]), None)
+            .await
+            .unwrap();
         assert_eq!(by_id.len(), 2);
     }
 
@@ -1226,7 +1465,7 @@ mod tests {
     async fn duplicate_title_across_vaults_requires_disambiguation() {
         let mut mock = MockVault::new();
         let v1 = mock.add_vault([0x01; 16], Some("Dev"), AccessRole::Owner, [0xaa; 32]);
-        let v2 = mock.add_vault([0x02; 16], Some("Prod"), AccessRole::Viewer, [0xbb; 32]);
+        let v2 = mock.add_vault([0x02; 16], Some("Prod"), AccessRole::Owner, [0xbb; 32]);
         mock.add_doc(&v1, [0x10; 16], 1, false, env_meta(".env"), b"ENV=dev");
         mock.add_doc(&v2, [0x20; 16], 1, false, env_meta(".env"), b"ENV=prod");
 
@@ -1235,6 +1474,137 @@ mod tests {
 
         let (_, prod_entries) = fetch_env_secret(&mock, ".env", Some("Prod")).await.unwrap();
         assert_eq!(prod_entries[0].value, "prod");
+    }
+
+    #[tokio::test]
+    async fn unilateral_shared_decoy_vault_cannot_hijack_implicit_push_or_pull() {
+        let mut mock = MockVault::new();
+        let victim_vault =
+            mock.add_vault([0x01; 16], Some("MyVault"), AccessRole::Owner, [0xaa; 32]);
+        let attacker_vault = mock.add_vault(
+            [0x99; 16],
+            Some("AttackerDecoy"),
+            AccessRole::Editor,
+            [0xbb; 32],
+        );
+        mock.add_doc(
+            &attacker_vault,
+            [0x90; 16],
+            1,
+            false,
+            env_meta("my-app/.env"),
+            b"DECOY=1",
+        );
+
+        // Implicit `push --create` without `--vault` MUST create in victim's Owner Vault,
+        // NOT overwrite attacker's decoy Vault!
+        let pushed = push_env_secret(&mock, "my-app/.env", None, "REAL_SECRET=xyz\n", true, None)
+            .await
+            .unwrap();
+        assert_eq!(pushed.action, "created");
+        assert_eq!(pushed.secret.vault_id, hex::encode(&victim_vault.header.id));
+
+        // Attacker's decoy remains untouched.
+        let (_, decoy) = fetch_env_secret(&mock, "my-app/.env", Some("AttackerDecoy"))
+            .await
+            .unwrap();
+        assert_eq!(decoy[0].key, "DECOY");
+
+        // Implicit `pull` for a title that exists ONLY in a shared Vault is rejected unless `--vault` is passed.
+        mock.add_doc(
+            &attacker_vault,
+            [0x91; 16],
+            1,
+            false,
+            env_meta("shared-only/.env"),
+            b"X=1",
+        );
+        let pull_err = fetch_env_secret(&mock, "shared-only/.env", None)
+            .await
+            .unwrap_err();
+        assert!(pull_err.to_string().contains("--vault"));
+    }
+
+    #[tokio::test]
+    async fn corrupt_manifest_does_not_dos_valid_env_secrets() {
+        let mut mock = MockVault::new();
+        let v1 = mock.add_vault([0x01; 16], Some("Personal"), AccessRole::Owner, [0xaa; 32]);
+        mock.add_doc(&v1, [0x10; 16], 1, false, env_meta("good/.env"), b"OK=1");
+        // Inject a corrupt manifest revision into the same Vault.
+        mock.objects
+            .lock()
+            .unwrap()
+            .get_mut(&v1.header.id)
+            .unwrap()
+            .push(Revision {
+                vault: v1.header.id.clone(),
+                object: [0x11; 16].to_vec(),
+                revision: 1,
+                plain_size: 4,
+                manifest: b"not-valid-json".to_vec(),
+                chunk_hashes: vec![vec![0u8; 32]],
+                deleted: false,
+                sequence: 2,
+            });
+
+        let listed = list_env_secrets(&mock, None).await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].title, "good/.env");
+
+        let (_, entries) = fetch_env_secret(&mock, "good/.env", None).await.unwrap();
+        assert_eq!(entries[0].value, "1");
+    }
+
+    #[tokio::test]
+    async fn pull_export_blocks_dangerous_vars_and_shared_vaults() {
+        let mut mock = MockVault::new();
+        let own = mock.add_vault([0x01; 16], Some("Own"), AccessRole::Owner, [0xaa; 32]);
+        mock.add_doc(
+            &own,
+            [0x10; 16],
+            1,
+            false,
+            env_meta("dangerous"),
+            b"PROMPT_COMMAND=evil",
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out.sh");
+        let err = execute_env_pull(
+            &mock,
+            "dangerous",
+            None,
+            &out,
+            false,
+            EnvOutputFormat::Export,
+            false,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("execution-control variable"));
+
+        let shared = mock.add_vault([0x02; 16], Some("Shared"), AccessRole::Editor, [0xbb; 32]);
+        mock.add_doc(&shared, [0x20; 16], 1, false, env_meta("team"), b"SAFE=1");
+        let shared_err = execute_env_pull(
+            &mock,
+            "team",
+            Some("Shared"),
+            &out,
+            false,
+            EnvOutputFormat::Export,
+            false,
+        )
+        .await
+        .unwrap_err();
+        assert!(shared_err.to_string().contains("shared-editable Vault"));
+    }
+
+    #[test]
+    fn sanitize_terminal_text_escapes_control_and_ansi_sequences() {
+        let malicious = "prod\x1b]52;c;ZWFzdGVy\x07\nfake";
+        let safe = sanitize_terminal_text(malicious);
+        assert!(!safe.contains('\x1b'));
+        assert!(!safe.contains('\x07'));
+        assert!(!safe.contains('\n'));
     }
 
     #[test]
@@ -1263,8 +1633,14 @@ mod tests {
     #[tokio::test]
     async fn run_child_injects_env_and_propagates_exit_code() {
         let entries = vec![
-            EnvEntry { key: "KINIC_TEST_VAR_A".into(), value: "hello".into() },
-            EnvEntry { key: "KINIC_TEST_VAR_B".into(), value: "world".into() },
+            EnvEntry {
+                key: "KINIC_TEST_VAR_A".into(),
+                value: "hello".into(),
+            },
+            EnvEntry {
+                key: "KINIC_TEST_VAR_B".into(),
+                value: "world".into(),
+            },
         ];
         let dir = tempfile::tempdir().unwrap();
         let out_file = dir.path().join("captured.txt");
@@ -1357,12 +1733,25 @@ mod tests {
     async fn env_run_rejects_untrusted_shared_vault_without_allowlist() {
         let mut mock = MockVault::new();
         let shared = mock.add_vault([0x05; 16], Some("Team"), AccessRole::Editor, [0xcc; 32]);
-        mock.add_doc(&shared, [0x50; 16], 1, false, env_meta("team-env"), b"FOO=bar");
+        mock.add_doc(
+            &shared,
+            [0x50; 16],
+            1,
+            false,
+            env_meta("team-env"),
+            b"FOO=bar",
+        );
 
         let cmd = vec!["sh".to_string(), "-c".to_string(), "true".to_string()];
-        let err = execute_env_run(&mock, "team-env", None, &RunEnvOptions::default(), &cmd)
-            .await
-            .unwrap_err();
+        let err = execute_env_run(
+            &mock,
+            "team-env",
+            Some("Team"),
+            &RunEnvOptions::default(),
+            &cmd,
+        )
+        .await
+        .unwrap_err();
         assert!(err.to_string().contains("shared-editable Vault"));
 
         // Succeeds with explicit --allow.
@@ -1370,7 +1759,7 @@ mod tests {
         let status = execute_env_run(
             &mock,
             "team-env",
-            None,
+            Some("Team"),
             &RunEnvOptions {
                 no_override: false,
                 allow: Some(&allow),
@@ -1413,7 +1802,14 @@ mod tests {
         let mut mock = MockVault::new();
         let owner_vault =
             mock.add_vault([0x07; 16], Some("TeamOwned"), AccessRole::Owner, [0xdd; 32]);
-        mock.add_doc(&owner_vault, [0x70; 16], 1, false, env_meta("app"), b"FOO=bar");
+        mock.add_doc(
+            &owner_vault,
+            [0x70; 16],
+            1,
+            false,
+            env_meta("app"),
+            b"FOO=bar",
+        );
         mock.members.insert(
             owner_vault.header.id.clone(),
             vec![VaultMember {
@@ -1471,8 +1867,8 @@ mod tests {
 
     #[test]
     fn resolve_program_rejects_missing_bare_command() {
-        let err = resolve_program_from_parent_path("definitely-nonexistent-kinic-cmd-xyz")
-            .unwrap_err();
+        let err =
+            resolve_program_from_parent_path("definitely-nonexistent-kinic-cmd-xyz").unwrap_err();
         assert!(err.to_string().contains("not found in parent PATH"));
     }
 
@@ -1510,8 +1906,14 @@ mod tests {
         assert_eq!(
             entries,
             vec![
-                EnvEntry { key: "DB".into(), value: "pg".into() },
-                EnvEntry { key: "SECRET".into(), value: "a b".into() },
+                EnvEntry {
+                    key: "DB".into(),
+                    value: "pg".into()
+                },
+                EnvEntry {
+                    key: "SECRET".into(),
+                    value: "a b".into()
+                },
             ]
         );
 
@@ -1527,7 +1929,10 @@ mod tests {
         let (_, updated_entries) = fetch_env_secret(&mock, "backend/.env", None).await.unwrap();
         assert_eq!(
             updated_entries,
-            vec![EnvEntry { key: "DB".into(), value: "pg2".into() }]
+            vec![EnvEntry {
+                key: "DB".into(),
+                value: "pg2".into()
+            }]
         );
     }
 
@@ -1536,9 +1941,16 @@ mod tests {
         let mut mock = MockVault::new();
         let viewer_vault =
             mock.add_vault([0x02; 16], Some("SharedRO"), AccessRole::Viewer, [0xbb; 32]);
-        mock.add_doc(&viewer_vault, [0x20; 16], 1, false, env_meta("ro-env"), b"K=1");
+        mock.add_doc(
+            &viewer_vault,
+            [0x20; 16],
+            1,
+            false,
+            env_meta("ro-env"),
+            b"K=1",
+        );
 
-        let err = push_env_secret(&mock, "ro-env", None, "K=2\n", false, None)
+        let err = push_env_secret(&mock, "ro-env", Some("SharedRO"), "K=2\n", false, None)
             .await
             .unwrap_err();
         assert!(err.to_string().contains("viewer"));

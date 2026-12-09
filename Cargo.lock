@@ -2166,7 +2166,6 @@ dependencies = [
  "tokio",
  "toml",
  "toml_edit",
- "vault-types",
  "vfs-store",
  "zeroize",
 ]
