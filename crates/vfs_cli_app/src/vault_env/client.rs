@@ -10,7 +10,7 @@ use candid::{Decode, Encode, Principal};
 use ic_agent::Agent;
 use vault_types::{
     AccessRole, DeriveKey, Error as VaultError, KeyReply, Mutation, MutationResult, ObjectPage,
-    Revision, VaultAccess, VaultAccessPage,
+    Revision, VaultAccess, VaultAccessPage, VaultMember,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -52,6 +52,7 @@ pub trait VaultApi: Send + Sync {
         index: u32,
     ) -> Result<Vec<u8>>;
     async fn mutate(&self, access: &VaultAccess, mutation: &Mutation) -> Result<MutationResult>;
+    async fn list_vault_members(&self, access: &VaultAccess) -> Result<Vec<VaultMember>>;
 
     async fn unlock_vault_root(&self, access: &VaultAccess) -> Result<Zeroizing<[u8; 32]>> {
         let context = VaultContext::from_header(self.canister_id(), access.owner, &access.header)?;
@@ -261,6 +262,11 @@ impl VaultApi for CanisterVaultClient {
             let args = Encode!(&access.header.id, mutation)?;
             self.update_call("shared_mutate", args).await
         }
+    }
+
+    async fn list_vault_members(&self, access: &VaultAccess) -> Result<Vec<VaultMember>> {
+        let args = Encode!(&access.header.id)?;
+        self.update_call("list_vault_members", args).await
     }
 }
 

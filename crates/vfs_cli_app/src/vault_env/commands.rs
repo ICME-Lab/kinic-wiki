@@ -139,15 +139,21 @@ fn parse_object_id_hex(selector: &str) -> Option<[u8; 16]> {
     bytes.try_into().ok()
 }
 
+struct ScanResult {
+    candidates: Vec<UnlockedSecretCandidate>,
+    had_skipped_vaults: bool,
+}
+
 async fn scan_env_candidates(
     api: &dyn VaultApi,
     vault_filter: Option<&str>,
     object_id_hint: Option<[u8; 16]>,
     strict_all_vaults: bool,
-) -> Result<Vec<UnlockedSecretCandidate>> {
+) -> Result<ScanResult> {
     let vaults = filter_vaults(api.list_accessible_vaults().await?, vault_filter)?;
     let strict = strict_all_vaults || vault_filter.is_some();
     let mut candidates = Vec::new();
+    let mut had_skipped_vaults = false;
     for access in vaults {
         let vault_label = access
             .header
@@ -161,6 +167,7 @@ async fn scan_env_candidates(
             Ok(revs) => revs,
             Err(err) if !strict => {
                 eprintln!("warning: skipping Vault `{vault_label}` (list_objects failed: {err})");
+                had_skipped_vaults = true;
                 continue;
             }
             Err(err) => return Err(err),
@@ -182,6 +189,7 @@ async fn scan_env_candidates(
                 eprintln!(
                     "warning: skipping Vault `{vault_label}` (failed to unlock key: {err})"
                 );
+                had_skipped_vaults = true;
                 continue;
             }
             Err(err) => return Err(err),
@@ -189,14 +197,34 @@ async fn scan_env_candidates(
 
         for rev in matching_revs {
             if rev.vault != access.header.id {
+                if !strict {
+                    eprintln!("warning: skipping mismatched revision in Vault `{vault_label}`");
+                    had_skipped_vaults = true;
+                    continue;
+                }
                 bail!("Vault object listing returned mismatched vault id");
             }
-            let object_id: [u8; 16] = rev
-                .object
-                .as_slice()
-                .try_into()
-                .map_err(|_| anyhow!("invalid object id length in Vault listing"))?;
-            let parsed = read_manifest_v3(&root, &context, &object_id, rev.revision, &rev.manifest)?;
+            let object_id: [u8; 16] = match rev.object.as_slice().try_into() {
+                Ok(id) => id,
+                Err(_) if !strict => {
+                    eprintln!("warning: skipping invalid object id in Vault `{vault_label}`");
+                    had_skipped_vaults = true;
+                    continue;
+                }
+                Err(_) => bail!("invalid object id length in Vault listing"),
+            };
+            let parsed = match read_manifest_v3(&root, &context, &object_id, rev.revision, &rev.manifest) {
+                Ok(parsed) => parsed,
+                Err(err) if !strict => {
+                    eprintln!(
+                        "warning: skipping unreadable manifest for object {} in Vault `{vault_label}` ({err})",
+                        hex::encode(object_id)
+                    );
+                    had_skipped_vaults = true;
+                    continue;
+                }
+                Err(err) => return Err(err),
+            };
             if !is_env_metadata(&parsed.metadata) {
                 continue;
             }
@@ -218,15 +246,35 @@ async fn scan_env_candidates(
             .then_with(|| a.summary.vault_id.cmp(&b.summary.vault_id))
             .then_with(|| a.summary.object_id.cmp(&b.summary.object_id))
     });
-    Ok(candidates)
+    Ok(ScanResult {
+        candidates,
+        had_skipped_vaults,
+    })
+}
+
+async fn scan_for_selector(
+    api: &dyn VaultApi,
+    selector: &str,
+    vault_filter: Option<&str>,
+    strict_all_vaults: bool,
+) -> Result<(ScanResult, bool)> {
+    if let Some(id_hint) = parse_object_id_hex(selector) {
+        let fast = scan_env_candidates(api, vault_filter, Some(id_hint), false).await?;
+        if !fast.candidates.is_empty() {
+            return Ok((fast, true));
+        }
+        // Fallback: selector might be a 32-char hex title rather than an object ID.
+    }
+    let full = scan_env_candidates(api, vault_filter, None, strict_all_vaults).await?;
+    Ok((full, false))
 }
 
 pub async fn list_env_secrets(
     api: &dyn VaultApi,
     vault_filter: Option<&str>,
 ) -> Result<Vec<EnvSecretSummary>> {
-    let candidates = scan_env_candidates(api, vault_filter, None, false).await?;
-    Ok(candidates.into_iter().map(|c| c.summary).collect())
+    let scan = scan_env_candidates(api, vault_filter, None, false).await?;
+    Ok(scan.candidates.into_iter().map(|c| c.summary).collect())
 }
 
 fn select_candidate(
@@ -308,14 +356,19 @@ fn ambiguity_error(
     )
 }
 
-pub async fn fetch_env_secret(
+async fn fetch_env_secret_with_access(
     api: &dyn VaultApi,
     selector: &str,
     vault_filter: Option<&str>,
-) -> Result<(EnvSecretSummary, Vec<EnvEntry>)> {
-    let id_hint = parse_object_id_hex(selector);
-    let candidates = scan_env_candidates(api, vault_filter, id_hint, false).await?;
-    let selected = select_candidate(candidates, selector)?;
+) -> Result<(VaultAccess, EnvSecretSummary, Vec<EnvEntry>)> {
+    let (scan, matched_by_id) = scan_for_selector(api, selector, vault_filter, false).await?;
+    if !matched_by_id && scan.had_skipped_vaults {
+        bail!(
+            "cannot guarantee unique title match for `{selector}` because one or more Vaults could not be read; \
+             specify `--vault <name-or-id>` or pass the 32-char hex object ID"
+        );
+    }
+    let selected = select_candidate(scan.candidates, selector)?;
 
     let object_id: [u8; 16] = selected
         .revision
@@ -352,7 +405,16 @@ pub async fn fetch_env_secret(
             .context("decrypted .env document is not valid UTF-8")?,
     );
     let entries = parse_env_text_strict(&text, true)?;
-    Ok((selected.summary, entries))
+    Ok((selected.access, selected.summary, entries))
+}
+
+pub async fn fetch_env_secret(
+    api: &dyn VaultApi,
+    selector: &str,
+    vault_filter: Option<&str>,
+) -> Result<(EnvSecretSummary, Vec<EnvEntry>)> {
+    let (_, summary, entries) = fetch_env_secret_with_access(api, selector, vault_filter).await?;
+    Ok((summary, entries))
 }
 
 pub fn format_entries(entries: &[EnvEntry], format: EnvOutputFormat) -> Result<String> {
@@ -511,22 +573,51 @@ fn parse_allowlist(allow: Option<&[String]>) -> Option<HashSet<String>> {
     Some(set)
 }
 
+fn is_executable_file(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
 /// Resolve a bare executable name using the *parent* process's `PATH` so that
-/// Vault-supplied variables can never redirect executable lookup.
-fn resolve_program_from_parent_path(program: &str) -> PathBuf {
+/// Vault-supplied variables (even with `--allow PATH`) can never redirect initial executable lookup.
+fn resolve_program_from_parent_path(program: &str) -> Result<PathBuf> {
     let path = Path::new(program);
     if path.components().count() > 1 || path.is_absolute() {
-        return path.to_path_buf();
+        return Ok(path.to_path_buf());
     }
     if let Some(parent_path) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&parent_path) {
             let candidate = dir.join(program);
-            if candidate.is_file() {
-                return candidate;
+            if is_executable_file(&candidate) {
+                return Ok(candidate);
             }
         }
     }
-    path.to_path_buf()
+    bail!("executable `{program}` not found in parent PATH")
+}
+
+async fn vault_has_other_editors(api: &dyn VaultApi, access: &VaultAccess) -> bool {
+    if access.role != AccessRole::Owner {
+        return true;
+    }
+    match api.list_vault_members(access).await {
+        Ok(members) => members.iter().any(|m| m.role == AccessRole::Editor),
+        // Fail closed: if member list cannot be verified, treat as shared-editable.
+        Err(_) => true,
+    }
 }
 
 pub async fn execute_env_run(
@@ -539,12 +630,15 @@ pub async fn execute_env_run(
     if command.is_empty() {
         bail!("command is required after `--`");
     }
-    let (summary, entries) = fetch_env_secret(api, selector, vault_filter).await?;
-    let is_shared = summary.role != "owner";
+    let (access, summary, entries) =
+        fetch_env_secret_with_access(api, selector, vault_filter).await?;
     let allowlist = parse_allowlist(options.allow);
-    if is_shared && allowlist.is_none() && !options.trust_shared_env {
+    if allowlist.is_none()
+        && !options.trust_shared_env
+        && vault_has_other_editors(api, &access).await
+    {
         bail!(
-            "refusing to inject arbitrary environment variables from shared Vault `{}` (role: {}); \
+            "refusing to inject arbitrary environment variables from shared-editable Vault `{}` (role: {}); \
              pass `--allow KEY1,KEY2` to allowlist specific variables, or `--trust-shared-env` if you trust all editors of this Vault with child-process environment control",
             summary.vault_name.as_deref().unwrap_or(&summary.vault_id),
             summary.role
@@ -563,7 +657,7 @@ pub async fn run_child_with_env(
     }
     let allowlist = parse_allowlist(options.allow);
     let program = &command[0];
-    let resolved_program = resolve_program_from_parent_path(program);
+    let resolved_program = resolve_program_from_parent_path(program)?;
     let args = &command[1..];
     let mut cmd = Command::new(&resolved_program);
     cmd.args(args);
@@ -686,9 +780,8 @@ pub async fn push_env_secret(
     }
     let normalized_tags = normalize_tags(tags_override)?;
 
-    let id_hint = parse_object_id_hex(selector);
-    let candidates = scan_env_candidates(api, vault_filter, id_hint, id_hint.is_none()).await?;
-    let existing = select_candidate_optional(candidates, selector)?;
+    let (scan, _) = scan_for_selector(api, selector, vault_filter, true).await?;
+    let existing = select_candidate_optional(scan.candidates, selector)?;
 
     let (action_label, access, context, root, object_id, expected_revision, metadata) =
         if let Some(found) = existing {
@@ -887,7 +980,7 @@ mod tests {
     use candid::Principal;
     use std::collections::HashMap;
     use std::sync::Mutex;
-    use vault_types::{DeriveKey, Header, KeyReply};
+    use vault_types::{DeriveKey, Header, KeyReply, VaultMember};
 
     use crate::vault_env::crypto::encrypt_document_v3;
     use crate::vault_env::dotenv::ENV_MIME;
@@ -898,6 +991,7 @@ mod tests {
         roots: HashMap<Vec<u8>, [u8; 32]>,
         objects: Mutex<HashMap<Vec<u8>, Vec<Revision>>>,
         chunks: Mutex<HashMap<(Vec<u8>, Vec<u8>, u64, u32), Vec<u8>>>,
+        members: HashMap<Vec<u8>, Vec<VaultMember>>,
         drop_first_mutate_response: std::sync::atomic::AtomicBool,
         receipts: Mutex<HashMap<Vec<u8>, Revision>>,
     }
@@ -910,6 +1004,7 @@ mod tests {
                 roots: HashMap::new(),
                 objects: Mutex::new(HashMap::new()),
                 chunks: Mutex::new(HashMap::new()),
+                members: HashMap::new(),
                 drop_first_mutate_response: std::sync::atomic::AtomicBool::new(false),
                 receipts: Mutex::new(HashMap::new()),
             }
@@ -1061,6 +1156,13 @@ mod tests {
                 }
                 other => bail!("unexpected mutation in mock: {other:?}"),
             }
+        }
+        async fn list_vault_members(&self, access: &VaultAccess) -> Result<Vec<VaultMember>> {
+            Ok(self
+                .members
+                .get(&access.header.id)
+                .cloned()
+                .unwrap_or_default())
         }
     }
 
@@ -1261,7 +1363,7 @@ mod tests {
         let err = execute_env_run(&mock, "team-env", None, &RunEnvOptions::default(), &cmd)
             .await
             .unwrap_err();
-        assert!(err.to_string().contains("shared Vault"));
+        assert!(err.to_string().contains("shared-editable Vault"));
 
         // Succeeds with explicit --allow.
         let allow = vec!["FOO".to_string()];
@@ -1304,6 +1406,74 @@ mod tests {
         // Verify only 1 document was created (no duplicate from replay).
         let listed = list_env_secrets(&mock, None).await.unwrap();
         assert_eq!(listed.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn env_run_protects_owner_of_vault_with_shared_editors() {
+        let mut mock = MockVault::new();
+        let owner_vault =
+            mock.add_vault([0x07; 16], Some("TeamOwned"), AccessRole::Owner, [0xdd; 32]);
+        mock.add_doc(&owner_vault, [0x70; 16], 1, false, env_meta("app"), b"FOO=bar");
+        mock.members.insert(
+            owner_vault.header.id.clone(),
+            vec![VaultMember {
+                principal: Principal::from_text("2vxsx-fae").unwrap(),
+                role: AccessRole::Editor,
+            }],
+        );
+
+        let cmd = vec!["sh".to_string(), "-c".to_string(), "true".to_string()];
+        let err = execute_env_run(&mock, "app", None, &RunEnvOptions::default(), &cmd)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("shared-editable Vault"));
+
+        // Succeeds with explicit --allow.
+        let allow = vec!["FOO".to_string()];
+        let status = execute_env_run(
+            &mock,
+            "app",
+            None,
+            &RunEnvOptions {
+                no_override: false,
+                allow: Some(&allow),
+                trust_shared_env: false,
+            },
+            &cmd,
+        )
+        .await
+        .unwrap();
+        assert!(status.success());
+    }
+
+    #[tokio::test]
+    async fn hex32_title_falls_back_from_object_id_hint_for_fetch_and_push() {
+        let mut mock = MockVault::new();
+        mock.add_vault([0x08; 16], Some("Personal"), AccessRole::Owner, [0xee; 32]);
+        let hex_title = "0123456789abcdef0123456789abcdef";
+
+        let created = push_env_secret(&mock, hex_title, None, "A=1\n", true, None)
+            .await
+            .unwrap();
+        assert_eq!(created.action, "created");
+
+        let (summary, entries) = fetch_env_secret(&mock, hex_title, None).await.unwrap();
+        assert_eq!(summary.object_id, created.secret.object_id);
+        assert_eq!(entries[0].value, "1");
+
+        let updated = push_env_secret(&mock, hex_title, None, "A=2\n", false, None)
+            .await
+            .unwrap();
+        assert_eq!(updated.action, "updated");
+        assert_eq!(updated.secret.object_id, created.secret.object_id);
+        assert_eq!(updated.secret.revision, 2);
+    }
+
+    #[test]
+    fn resolve_program_rejects_missing_bare_command() {
+        let err = resolve_program_from_parent_path("definitely-nonexistent-kinic-cmd-xyz")
+            .unwrap_err();
+        assert!(err.to_string().contains("not found in parent PATH"));
     }
 
     #[tokio::test]

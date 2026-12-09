@@ -279,7 +279,9 @@ fn format_env_value(value: &str) -> String {
         return String::new();
     }
     let needs_quotes = value.chars().any(|c| {
-        c.is_whitespace() || matches!(c, '#' | '"' | '\'' | '`' | '\\' | '=' | '\r' | '\n' | '\t')
+        is_js_whitespace(c)
+            || c.is_whitespace()
+            || matches!(c, '#' | '"' | '\'' | '`' | '\\' | '=' | '\r' | '\n' | '\t')
     });
     if !needs_quotes {
         return value.to_string();
@@ -421,5 +423,17 @@ mod tests {
             value: "1".into(),
         }];
         assert!(format_env_export(&entries).is_err());
+    }
+
+    #[test]
+    fn preserves_bom_char_in_value_round_trip() {
+        let entries = vec![EnvEntry {
+            key: "WITH_BOM".into(),
+            value: "\u{feff}val".into(),
+        }];
+        let serialized = serialize_env_entries(&entries);
+        assert_eq!(serialized, "WITH_BOM=\"\u{feff}val\"\n");
+        let reparsed = parse_env_text_strict(&serialized, true).unwrap();
+        assert_eq!(reparsed, entries);
     }
 }
