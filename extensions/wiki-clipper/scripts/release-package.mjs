@@ -11,7 +11,17 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const releaseDir = resolve(root, "release");
 const stagingDir = resolve(releaseDir, "staging");
 const zipPath = resolve(releaseDir, `kinic-wiki-clipper-${manifest.version}.zip`);
-const packageRoots = ["manifest.json", "icons", "offscreen", "popup/popup.css", "popup/popup.html", "dist"];
+const packageRoots = [
+  "manifest.json",
+  "auth/vault-login.html",
+  "icons",
+  "offscreen",
+  "popup/action-popup.css",
+  "popup/action-popup.html",
+  "popup/popup.css",
+  "popup/popup.html",
+  "dist"
+];
 
 await rm(releaseDir, { recursive: true, force: true });
 await mkdir(stagingDir, { recursive: true });
