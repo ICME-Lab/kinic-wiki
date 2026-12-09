@@ -530,7 +530,13 @@ export async function handleMcpRequest(
       );
     }
 
-    if (accessPolicy === "public" && env.MCP_PUBLIC_RATE_LIMIT) {
+    if (accessPolicy === "public") {
+      if (!env.MCP_PUBLIC_RATE_LIMIT) {
+        return withCors(
+          Response.json({ error: "temporarily_unavailable" }, { status: 503, headers: { "cache-control": "no-store" } }),
+          "POST,OPTIONS"
+        );
+      }
       let rateLimitAllowed: boolean;
       try {
         const clientAddress = request.headers.get("cf-connecting-ip")?.trim() || "unknown";
@@ -651,6 +657,10 @@ export function createServer(
     }
   );
 
+  const hubReadScope: ReadScopeOptions = {
+    allowedDatabaseIds: options.hubMode ? CURATED_HUB_DATABASE_IDS : null
+  };
+
   server.registerTool(
     "find_databases",
     {
@@ -660,12 +670,7 @@ export function createServer(
       annotations: TOOL_ANNOTATIONS,
       _meta: readToolMeta
     },
-    async ({ query, limit }) =>
-      toToolResult(
-        await findDatabases(env, { query, limit }, {
-          allowedDatabaseIds: options.hubMode ? CURATED_HUB_DATABASE_IDS : null
-        })
-      )
+    async ({ query, limit }) => toToolResult(await findDatabases(env, { query, limit }, hubReadScope))
   );
 
   server.registerTool(
@@ -679,7 +684,7 @@ export function createServer(
       _meta: readToolMeta
     },
     async ({ database_id, query, prefix, limit, preview_mode }) =>
-      toToolResult(await searchDatabase(env, { database_id, query, prefix, limit, preview_mode }))
+      toToolResult(await searchDatabase(env, { database_id, query, prefix, limit, preview_mode }, hubReadScope))
   );
 
   server.registerTool(
@@ -691,7 +696,7 @@ export function createServer(
       annotations: TOOL_ANNOTATIONS,
       _meta: readToolMeta
     },
-    async ({ ids }) => toFetchManyToolResult(await fetchManySearchResults(env, { ids }))
+    async ({ ids }) => toFetchManyToolResult(await fetchManySearchResults(env, { ids }, hubReadScope))
   );
 
   server.registerTool(
@@ -704,7 +709,7 @@ export function createServer(
       annotations: TOOL_ANNOTATIONS,
       _meta: readToolMeta
     },
-    async ({ database_id, paths }) => toReadPathsToolResult(await readPaths(env, { database_id, paths }))
+    async ({ database_id, paths }) => toReadPathsToolResult(await readPaths(env, { database_id, paths }, hubReadScope))
   );
 
   server.registerTool(
@@ -718,7 +723,7 @@ export function createServer(
       _meta: readToolMeta
     },
     async ({ database_id, prefix, recursive, limit }) =>
-      toToolResult(await listDatabaseNodes(env, { database_id, prefix, recursive, limit }))
+      toToolResult(await listDatabaseNodes(env, { database_id, prefix, recursive, limit }, hubReadScope))
   );
 
   server.registerTool(
@@ -730,7 +735,7 @@ export function createServer(
       annotations: TOOL_ANNOTATIONS,
       _meta: readToolMeta
     },
-    async ({ database_id }) => toToolResult(await readMemoryManifest(env, { database_id }))
+    async ({ database_id }) => toToolResult(await readMemoryManifest(env, { database_id }, hubReadScope))
   );
 
   server.registerTool(
@@ -745,15 +750,19 @@ export function createServer(
     },
     async ({ database_id, task, entities, namespace, budget_tokens, include_evidence, depth }) =>
       toContextToolResult(
-        await queryTaskContext(env, {
-          database_id,
-          task,
-          entities,
-          namespace,
-          budget_tokens,
-          include_evidence,
-          depth
-        })
+        await queryTaskContext(
+          env,
+          {
+            database_id,
+            task,
+            entities,
+            namespace,
+            budget_tokens,
+            include_evidence,
+            depth
+          },
+          hubReadScope
+        )
     )
   );
 
@@ -1107,10 +1116,23 @@ type NodeReadRequest = { databaseId: string; path: string };
 type ReadWikiNode = WikiNode & { contentTruncated?: boolean };
 type NodeReadResult = { node: ReadWikiNode | null; error: string | null };
 
+type ReadScopeOptions = {
+  allowedDatabaseIds?: ReadonlySet<string> | null;
+};
+
+const HUB_DATABASE_DISALLOWED_MESSAGE = "database is not available on the public Knowledge Hub endpoint";
+
+function disallowedHubDatabaseError(databaseId: string) {
+  return toolError(HUB_DATABASE_DISALLOWED_MESSAGE, {
+    error: "database_not_in_hub",
+    database_id: databaseId
+  });
+}
+
 export async function findDatabases(
   env: RuntimeEnv,
   input: FindDatabasesInput,
-  options: { allowedDatabaseIds?: ReadonlySet<string> | null } = {}
+  options: ReadScopeOptions = {}
 ) {
   const query = normalizeQuery(input.query ?? "");
   const limit = clampInt(input.limit, DEFAULT_DATABASE_LIMIT, MAX_DATABASE_LIMIT);
@@ -1131,10 +1153,13 @@ export async function findDatabases(
   };
 }
 
-export async function searchDatabase(env: RuntimeEnv, input: SearchInput) {
+export async function searchDatabase(env: RuntimeEnv, input: SearchInput, options: ReadScopeOptions = {}) {
   const databaseId = input.database_id.trim();
   if (!databaseId) {
     return toolError("database_id is required", { error: "database_id is required" });
+  }
+  if (options.allowedDatabaseIds && !options.allowedDatabaseIds.has(databaseId)) {
+    return disallowedHubDatabaseError(databaseId);
   }
   const query = normalizeQuery(input.query);
   if (!query) {
@@ -1159,7 +1184,7 @@ export async function searchDatabase(env: RuntimeEnv, input: SearchInput) {
   return { results: hits.map((hit) => searchResult(env, canisterId, databaseId, hit)) };
 }
 
-export async function fetchManySearchResults(env: RuntimeEnv, input: FetchManyInput) {
+export async function fetchManySearchResults(env: RuntimeEnv, input: FetchManyInput, options: ReadScopeOptions = {}) {
   const canisterId = resolveCanisterId(env);
   const ids = input.ids.slice(0, MAX_FETCH_MANY_IDS);
   const results: Array<Record<string, unknown> | null> = [];
@@ -1170,10 +1195,16 @@ export async function fetchManySearchResults(env: RuntimeEnv, input: FetchManyIn
       results[index] = fetchItemError(id, "invalid search result id");
     } else if (decoded.canister_id !== canisterId) {
       results[index] = fetchItemError(id, "search result id is for another canister");
+    } else if (options.allowedDatabaseIds && !options.allowedDatabaseIds.has(decoded.database_id)) {
+      results[index] = fetchItemError(id, HUB_DATABASE_DISALLOWED_MESSAGE);
     } else {
       validItems.push({ index, id, decoded });
       results[index] = null;
     }
+  }
+
+  if (validItems.length === 0) {
+    return { results };
   }
 
   const reads = await readNodeItems(env, validItems.map(({ decoded }) => ({
@@ -1207,10 +1238,13 @@ export async function readPath(env: RuntimeEnv, input: ReadPathInput) {
   return fetchedNode(env, id, databaseId, node);
 }
 
-export async function readPaths(env: RuntimeEnv, input: ReadPathsInput) {
+export async function readPaths(env: RuntimeEnv, input: ReadPathsInput, options: ReadScopeOptions = {}) {
   const databaseId = input.database_id.trim();
   if (!databaseId) {
     return toolError("database_id is required", { error: "database_id is required" });
+  }
+  if (options.allowedDatabaseIds && !options.allowedDatabaseIds.has(databaseId)) {
+    return disallowedHubDatabaseError(databaseId);
   }
   const paths = input.paths.slice(0, MAX_READ_PATHS).map((path) => normalizePrefix(path));
   const reads = await readNodeItems(env, paths.map((path) => ({ databaseId, path })));
@@ -1236,10 +1270,13 @@ export async function readPaths(env: RuntimeEnv, input: ReadPathsInput) {
   };
 }
 
-export async function listDatabaseNodes(env: RuntimeEnv, input: ListInput) {
+export async function listDatabaseNodes(env: RuntimeEnv, input: ListInput, options: ReadScopeOptions = {}) {
   const databaseId = input.database_id.trim();
   if (!databaseId) {
     return toolError("database_id is required", { error: "database_id is required" });
+  }
+  if (options.allowedDatabaseIds && !options.allowedDatabaseIds.has(databaseId)) {
+    return disallowedHubDatabaseError(databaseId);
   }
   const prefix = normalizePrefix(input.prefix);
   const recursive = input.recursive ?? false;
@@ -1259,10 +1296,13 @@ export async function listDatabaseNodes(env: RuntimeEnv, input: ListInput) {
   };
 }
 
-export async function queryTaskContext(env: RuntimeEnv, input: ContextInput) {
+export async function queryTaskContext(env: RuntimeEnv, input: ContextInput, options: ReadScopeOptions = {}) {
   const databaseId = input.database_id.trim();
   if (!databaseId) {
     return toolError("database_id is required", { error: "database_id is required" });
+  }
+  if (options.allowedDatabaseIds && !options.allowedDatabaseIds.has(databaseId)) {
+    return disallowedHubDatabaseError(databaseId);
   }
   const task = normalizeQuery(input.task);
   if (!task) {
@@ -1280,10 +1320,13 @@ export async function queryTaskContext(env: RuntimeEnv, input: ContextInput) {
   return taskContext(context);
 }
 
-export async function readMemoryManifest(env: RuntimeEnv, input: MemoryManifestInput) {
+export async function readMemoryManifest(env: RuntimeEnv, input: MemoryManifestInput, options: ReadScopeOptions = {}) {
   const databaseId = input.database_id.trim();
   if (!databaseId) {
     return toolError("database_id is required", { error: "database_id is required" });
+  }
+  if (options.allowedDatabaseIds && !options.allowedDatabaseIds.has(databaseId)) {
+    return disallowedHubDatabaseError(databaseId);
   }
   return manifestResult(await memoryManifest(env, databaseId));
 }
@@ -1730,7 +1773,7 @@ function withCors(response: Response, allowedMethods = "GET,POST,OPTIONS"): Resp
   headers.set("access-control-allow-origin", "*");
   headers.set("access-control-allow-headers", "authorization,content-type,mcp-session-id,last-event-id,mcp-protocol-version");
   headers.set("access-control-allow-methods", allowedMethods);
-  headers.set("access-control-expose-headers", "mcp-session-id,mcp-protocol-version,www-authenticate");
+  headers.set("access-control-expose-headers", "mcp-session-id,mcp-protocol-version,www-authenticate,retry-after");
   return new Response(response.body, { status: response.status, headers });
 }
 

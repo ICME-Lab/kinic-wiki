@@ -67,6 +67,11 @@ const env = {
   KINIC_WIKI_PUBLIC_ORIGIN: "https://wiki.kinic.test",
   MCP_ACCESS_POLICY: "public",
   MCP_WRITE_POLICY: "disabled",
+  MCP_PUBLIC_RATE_LIMIT: {
+    async limit() {
+      return { success: true };
+    }
+  } as RateLimit,
   OPENAI_APPS_CHALLENGE_TOKEN: "test-openai-apps-challenge"
 };
 
@@ -2029,3 +2034,134 @@ async function parseMcpResponse(response: Response) {
   }
   return JSON.parse(dataLine.slice("data: ".length));
 }
+
+describe("public /hub/mcp curated database boundary", () => {
+  const hubUrl = "https://wiki-mcp.kinic.xyz/hub/mcp";
+  const publicMcpUrl = "https://wiki-mcp.kinic.xyz/mcp";
+  const curatedDbId = "db_nceojpdjvdoz";
+  const uncuratedDbId = "db_nnoe2kborlsq";
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.resolveCanisterId.mockReturnValue("canister-a");
+    mocks.createNodeReader.mockReturnValue({ readMany: mocks.readMany });
+  });
+
+  it("rejects direct read tools for uncurated databases on /hub/mcp without calling the backend", async () => {
+    const calls = [
+      { name: "search", arguments: { database_id: uncuratedDbId, query: "icp" } },
+      { name: "read_paths", arguments: { database_id: uncuratedDbId, paths: ["/Knowledge/index.md"] } },
+      { name: "list", arguments: { database_id: uncuratedDbId, prefix: "/" } },
+      { name: "memory_manifest", arguments: { database_id: uncuratedDbId } },
+      { name: "context", arguments: { database_id: uncuratedDbId, task: "icp" } }
+    ];
+
+    for (const [idx, params] of calls.entries()) {
+      const response = await fetchMcp(
+        { jsonrpc: "2.0", id: idx + 1, method: "tools/call", params },
+        env,
+        hubUrl
+      );
+      expect(response.status).toBe(200);
+      const body = await parseMcpResponse(response);
+      expect(body.result.isError).toBe(true);
+      expect(JSON.parse(body.result.content[0].text)).toMatchObject({
+        error: "database_not_in_hub",
+        database_id: uncuratedDbId
+      });
+    }
+
+    expect(mocks.searchNodes).not.toHaveBeenCalled();
+    expect(mocks.readMany).not.toHaveBeenCalled();
+    expect(mocks.createNodeReader).not.toHaveBeenCalled();
+    expect(mocks.listNodes).not.toHaveBeenCalled();
+    expect(mocks.memoryManifest).not.toHaveBeenCalled();
+    expect(mocks.queryContext).not.toHaveBeenCalled();
+  });
+
+  it("rejects uncurated items in fetch_many on /hub/mcp while still serving curated items in a mixed batch", async () => {
+    const uncuratedUrl = `https://wiki.kinic.test/db/${uncuratedDbId}/Knowledge/secret.md`;
+    const curatedUrl = `https://wiki.kinic.test/db/${curatedDbId}/Knowledge/limits.md`;
+
+    // Uncurated-only batch must never touch the backend
+    const onlyUncuratedRes = await fetchMcp(
+      { jsonrpc: "2.0", id: 10, method: "tools/call", params: { name: "fetch_many", arguments: { ids: [uncuratedUrl] } } },
+      env,
+      hubUrl
+    );
+    const onlyUncuratedBody = await parseMcpResponse(onlyUncuratedRes);
+    expect(onlyUncuratedBody.result.structuredContent.results).toEqual([
+      {
+        id: uncuratedUrl,
+        error: "database is not available on the public Knowledge Hub endpoint",
+        is_error: true
+      }
+    ]);
+    expect(mocks.createNodeReader).not.toHaveBeenCalled();
+    expect(mocks.readMany).not.toHaveBeenCalled();
+
+    // Mixed batch returns item-level error for uncurated and reads only the curated item
+    mocks.readMany.mockResolvedValue([
+      {
+        node: {
+          path: "/Knowledge/limits.md",
+          kind: "file",
+          content: "128 MB isolate memory limit",
+          contentSize: 27,
+          etag: "etag-1",
+          createdAt: "1",
+          updatedAt: "2",
+          metadataJson: "{}"
+        },
+        error: null
+      }
+    ]);
+    const mixedRes = await fetchMcp(
+      {
+        jsonrpc: "2.0",
+        id: 11,
+        method: "tools/call",
+        params: { name: "fetch_many", arguments: { ids: [uncuratedUrl, curatedUrl] } }
+      },
+      env,
+      hubUrl
+    );
+    const mixedBody = await parseMcpResponse(mixedRes);
+    expect(mocks.readMany).toHaveBeenCalledTimes(1);
+    expect(mocks.readMany).toHaveBeenCalledWith(curatedDbId, ["/Knowledge/limits.md"]);
+    expect(mixedBody.result.structuredContent.results[0]).toEqual({
+      id: uncuratedUrl,
+      error: "database is not available on the public Knowledge Hub endpoint",
+      is_error: true
+    });
+    expect(mixedBody.result.structuredContent.results[1]).toMatchObject({
+      id: curatedUrl,
+      text: "128 MB isolate memory limit",
+      metadata: { database_id: curatedDbId, path: "/Knowledge/limits.md" }
+    });
+  });
+
+  it("allows curated reads on /hub/mcp and keeps standard /mcp unrestricted for public databases", async () => {
+    mocks.searchNodes.mockResolvedValue([
+      { path: "/Knowledge/limits.md", kind: "file", score: 1, snippet: "limits", preview: null, matchReasons: ["body"] }
+    ]);
+
+    const hubCurated = await fetchMcp(
+      { jsonrpc: "2.0", id: 20, method: "tools/call", params: { name: "search", arguments: { database_id: curatedDbId, query: "limits" } } },
+      env,
+      hubUrl
+    );
+    const hubCuratedBody = await parseMcpResponse(hubCurated);
+    expect(hubCuratedBody.result.isError).toBeUndefined();
+    expect(hubCuratedBody.result.structuredContent.results).toHaveLength(1);
+
+    const standardUncurated = await fetchMcp(
+      { jsonrpc: "2.0", id: 21, method: "tools/call", params: { name: "search", arguments: { database_id: uncuratedDbId, query: "icp" } } },
+      env,
+      publicMcpUrl
+    );
+    const standardUncuratedBody = await parseMcpResponse(standardUncurated);
+    expect(standardUncuratedBody.result.isError).toBeUndefined();
+    expect(standardUncuratedBody.result.structuredContent.results).toHaveLength(1);
+  });
+});

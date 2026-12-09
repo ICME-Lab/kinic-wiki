@@ -1107,6 +1107,7 @@ describe("hub-router", () => {
     expect(limitedRes.status).toBe(429);
     expect(limitedRes.headers.get("retry-after")).toBe("60");
     expect(limitedRes.headers.get("access-control-allow-origin")).toBe("*");
+    expect(limitedRes.headers.get("access-control-expose-headers")).toContain("retry-after");
     expect(keys).toEqual(["public-hub-mcp:203.0.113.10"]);
 
     allowNext = true;
@@ -1146,5 +1147,22 @@ describe("hub-router", () => {
     );
     expect(errRes.status).toBe(503);
     expect(errRes.headers.get("access-control-allow-origin")).toBe("*");
+
+    const missingLimiterRes = await handleMcpRequest(
+      new Request("https://wiki-mcp.kinic.xyz/hub/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream"
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} })
+      }),
+      {
+        MCP_ACCESS_POLICY: "public",
+        MCP_WRITE_POLICY: "disabled"
+      }
+    );
+    expect(missingLimiterRes.status).toBe(503);
+    expect(missingLimiterRes.headers.get("access-control-allow-origin")).toBe("*");
   });
 });
