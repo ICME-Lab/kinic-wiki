@@ -5,6 +5,7 @@
 
 import KinicVaultCore
 import SwiftUI
+import UIKit
 
 @MainActor @Observable
 final class VaultItemEditorDraft {
@@ -24,12 +25,21 @@ final class VaultItemEditorDraft {
             return nil
         }
 
+        var isEnvSecrets: Bool {
+            existingSummary?.kind == .note && existingSummary?.mime == "text/x-dotenv"
+        }
+
         var navigationTitle: String {
             switch self {
             case .create(.credential): "New Login"
             case .create(.note): "New Secure Note"
             case .create(.attachment): "New Item"
-            case .edit(let item): item.summary.kind == .note ? "Edit Note" : "Edit Login"
+            case .edit(let item):
+                if item.summary.kind == .note {
+                    isEnvSecrets ? "Edit Env / Secrets" : "Edit Note"
+                } else {
+                    "Edit Login"
+                }
             }
         }
     }
@@ -542,10 +552,22 @@ private struct VaultItemEditorForm: View {
         }
     }
 
+    @ViewBuilder
     private var noteFormSection: some View {
-        Section("Secure Note") {
-            TextEditor(text: $draft.fields.notes)
-                .frame(minHeight: 220)
+        if mode.isEnvSecrets {
+            Section {
+                EnvSecretTextView(text: $draft.fields.notes)
+                    .frame(minHeight: 220)
+            } header: {
+                Text("Env / Secrets")
+            } footer: {
+                Text("Autocorrect and smart punctuation are disabled to preserve exact .env syntax.")
+            }
+        } else {
+            Section("Secure Note") {
+                TextEditor(text: $draft.fields.notes)
+                    .frame(minHeight: 220)
+            }
         }
     }
 
@@ -580,6 +602,53 @@ private struct VaultItemEditorForm: View {
             showToast(message)
         } catch {
             saveError = error.localizedDescription
+        }
+    }
+}
+
+private struct EnvSecretTextView: UIViewRepresentable {
+    @Binding var text: String
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(text: $text)
+    }
+
+    func makeUIView(context: Context) -> UITextView {
+        let textView = UITextView()
+        textView.delegate = context.coordinator
+        textView.backgroundColor = .clear
+        textView.font = UIFont.monospacedSystemFont(
+            ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize,
+            weight: .regular
+        )
+        textView.autocorrectionType = .no
+        textView.autocapitalizationType = .none
+        textView.spellCheckingType = .no
+        textView.smartQuotesType = .no
+        textView.smartDashesType = .no
+        textView.smartInsertDeleteType = .no
+        textView.inlinePredictionType = .no
+        textView.textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+        textView.textContainer.lineFragmentPadding = 0
+        textView.text = text
+        return textView
+    }
+
+    func updateUIView(_ uiView: UITextView, context: Context) {
+        if uiView.text != text {
+            uiView.text = text
+        }
+    }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        @Binding var text: String
+
+        init(text: Binding<String>) {
+            _text = text
+        }
+
+        func textViewDidChange(_ textView: UITextView) {
+            text = textView.text ?? ""
         }
     }
 }

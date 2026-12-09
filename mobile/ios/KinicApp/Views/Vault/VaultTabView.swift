@@ -456,7 +456,7 @@ struct VaultTabView: View {
         .searchable(
             text: $model.searchQuery,
             placement: .navigationBarDrawer(displayMode: .always),
-            prompt: "Search logins, domains"
+            prompt: "Search logins, notes, domains"
         )
         .refreshable {
             if model.isSignedIn {
@@ -971,7 +971,7 @@ private struct VaultItemRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 } else if item.kind == .note {
-                    Text("Secure Note")
+                    Text(item.mime == "text/x-dotenv" ? "Env / Secrets" : "Secure Note")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }

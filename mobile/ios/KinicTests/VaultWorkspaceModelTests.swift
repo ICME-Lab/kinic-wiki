@@ -248,11 +248,11 @@ struct VaultWorkspaceModelTests {
     @Test func filtersByCategoryTagAndDomainAndSupportsCRUDAndLock() async throws {
         let model = VaultWorkspaceModel.preview()
         #expect(model.isUnlocked)
-        #expect(model.items.count == 3)
+        #expect(model.items.count == 4)
         #expect(model.itemCount(for: .logins) == 2)
         #expect(VaultCategoryFilter.allCases.map(\.displayName) == ["All", "Favorites", "Logins", "Notes"])
-        #expect(model.itemCount(for: .notes) == 1)
-        #expect(model.itemCount(for: .favorites) == 2)
+        #expect(model.itemCount(for: .notes) == 2)
+        #expect(model.itemCount(for: .favorites) == 3)
 
         model.selectedCategory = .logins
         #expect(Set(model.filteredItems.map(\.title)) == ["GitHub", "Linear"])
@@ -280,14 +280,14 @@ struct VaultWorkspaceModelTests {
                 tags: ["infra"]
             )
         )
-        #expect(model.items.count == 4)
+        #expect(model.items.count == 5)
         let decrypted = try #require(try model.decryptItem(objectId: newID))
         #expect(decrypted.credential?.customFields.first?.value == "acc-123")
         #expect(decrypted.summary.domains == ["dash.cloudflare.com"])
 
         // Delete it and verify count drops.
         try await model.deleteItem(decrypted.summary)
-        #expect(model.items.count == 3)
+        #expect(model.items.count == 4)
 
         // Lock clears in-memory items and blocks decryption.
         model.lock()

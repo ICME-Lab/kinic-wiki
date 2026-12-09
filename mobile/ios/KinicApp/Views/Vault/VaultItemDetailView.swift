@@ -11,6 +11,7 @@ struct VaultItemDetailView: View {
     let showToast: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var decrypted: VaultDecryptedItem?
     @State private var loadError: String?
     @State private var isPasswordVisible = false
@@ -86,8 +87,17 @@ struct VaultItemDetailView: View {
         .onChange(of: model.isUnlocked) { _, unlocked in
             if !unlocked {
                 decrypted = nil
+                isPasswordVisible = false
                 isEnvVisible = false
+                revealedAdditionalLoginIndices.removeAll()
                 dismiss()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                isPasswordVisible = false
+                isEnvVisible = false
+                revealedAdditionalLoginIndices.removeAll()
             }
         }
     }
@@ -122,6 +132,7 @@ struct VaultItemDetailView: View {
                             }
                         } else {
                             Label("Delete Item", systemImage: "trash")
+                                .foregroundStyle(.red)
                         }
                     }
                     .disabled(isDeleting || !model.canWrite)
@@ -130,6 +141,7 @@ struct VaultItemDetailView: View {
                 Text("Revision \(item.summary.revision) · End-to-end encrypted")
             }
         }
+        .contentMargins(.bottom, 28, for: .scrollContent)
     }
 
     private func headerSection(_ summary: VaultItemSummary) -> some View {
@@ -144,7 +156,7 @@ struct VaultItemDetailView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     } else {
-                        Text(summary.kind == .note ? "Secure Note" : "Login")
+                        Text(summary.kind == .note ? (summary.mime == "text/x-dotenv" ? "Env / Secrets" : "Secure Note") : "Login")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -160,7 +172,7 @@ struct VaultItemDetailView: View {
             [(url: credential.url, username: credential.username, password: credential.password)]
             + credential.additionalLogins.map { (url: $0.url, username: $0.username, password: $0.password) }
 
-        Section("Logins") {
+        Section(allLogins.count > 1 ? "Logins" : "Login") {
             ForEach(Array(allLogins.enumerated()), id: \.offset) { index, login in
                 let trimmedURL = login.url.trimmingCharacters(in: .whitespacesAndNewlines)
                 let isRevealed = index == 0 ? isPasswordVisible : revealedAdditionalLoginIndices.contains(index - 1)
@@ -227,7 +239,7 @@ struct VaultItemDetailView: View {
                                     .frame(width: 36, height: 36)
                             }
                             .buttonStyle(.borderless)
-                            .foregroundStyle(.secondary)
+                            .tint(KinicDesign.hotPink)
                             .accessibilityLabel(
                                 index == 0
                                     ? (isRevealed ? "Hide password" : "Show password")
@@ -287,7 +299,7 @@ struct VaultItemDetailView: View {
                                 .frame(width: 40, height: 40)
                         }
                         .buttonStyle(.borderless)
-                        .foregroundStyle(.secondary)
+                        .tint(KinicDesign.hotPink)
                         .accessibilityLabel("Copy URL")
                     }
                 }
@@ -319,9 +331,13 @@ struct VaultItemDetailView: View {
                         .foregroundStyle(.secondary)
                 }
             } else if isEnv {
-                Text(noteText)
-                    .font(.system(.footnote, design: .monospaced))
-                    .textSelection(.enabled)
+                ScrollView(.horizontal, showsIndicators: true) {
+                    Text(noteText)
+                        .font(.system(.footnote, design: .monospaced))
+                        .fixedSize(horizontal: true, vertical: false)
+                        .textSelection(.enabled)
+                        .padding(.vertical, 2)
+                }
             } else {
                 Text(noteText)
                     .font(.body)
@@ -421,7 +437,7 @@ struct VaultItemBadge: View {
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
                 .fill(summary.kind == .note ? KinicDesign.vaultIndigo.opacity(0.16) : KinicDesign.hotPink.opacity(0.14))
             if summary.kind == .note {
-                Image(systemName: "doc.text.fill")
+                Image(systemName: summary.mime == "text/x-dotenv" ? "terminal.fill" : "doc.text.fill")
                     .font(.system(size: size * 0.44, weight: .semibold))
                     .foregroundStyle(KinicDesign.vaultIndigo)
             } else {
