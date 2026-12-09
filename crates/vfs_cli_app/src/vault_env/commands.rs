@@ -1174,12 +1174,14 @@ mod tests {
     use crate::vault_env::crypto::encrypt_document_v3;
     use crate::vault_env::dotenv::ENV_MIME;
 
+    type ChunkKey = (Vec<u8>, Vec<u8>, u64, u32);
+
     struct MockVault {
         canister: Principal,
         vaults: Vec<VaultAccess>,
         roots: HashMap<Vec<u8>, [u8; 32]>,
         objects: Mutex<HashMap<Vec<u8>, Vec<Revision>>>,
-        chunks: Mutex<HashMap<(Vec<u8>, Vec<u8>, u64, u32), Vec<u8>>>,
+        chunks: Mutex<HashMap<ChunkKey, Vec<u8>>>,
         members: HashMap<Vec<u8>, Vec<VaultMember>>,
         drop_first_mutate_response: std::sync::atomic::AtomicBool,
         receipts: Mutex<HashMap<Vec<u8>, Revision>>,
