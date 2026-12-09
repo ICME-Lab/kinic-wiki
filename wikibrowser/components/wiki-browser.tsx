@@ -819,9 +819,11 @@ function WikiBrowserContent() {
   }
 
   const isReadOnlyPublicPack =
+    (!readIdentity || memberDatabasesLoaded) &&
     (publicDatabaseIds.has(databaseId) || FEATURED_HUB_PACKS.some((pack) => pack.databaseId === databaseId)) &&
     currentDatabaseRole !== "owner" &&
     currentDatabaseRole !== "writer";
+  const effectiveView: ViewMode = isReadOnlyPublicPack && view === "edit" ? "preview" : view;
 
   return (
     <WorkflowPresentationProvider canisterId={canisterId} databaseId={databaseId} identity={effectiveReadIdentity} metadataChange={workflowMetadataChange}>
@@ -990,7 +992,7 @@ function WikiBrowserContent() {
                 canisterId={canisterId}
                 databaseId={databaseId}
                 path={selectedPath}
-                view={view}
+                view={effectiveView}
                 editState={activeEditState}
                 rawContent={currentNode.data?.kind === "file" ? currentNode.data.content : null}
                 actions={currentNode.data?.kind === "file" && currentNode.data.path.endsWith(".md") ? (
@@ -1017,7 +1019,7 @@ function WikiBrowserContent() {
                 node={currentNode}
                 folderOverviewNode={currentFolderOverviewNode}
                 childrenState={currentChildren}
-                view={view}
+                view={effectiveView}
                 canisterId={canisterId}
                 databaseId={databaseId}
                 authPrompt={authPrompt}
