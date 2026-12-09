@@ -1,0 +1,689 @@
+// Where: crates/vfs_cli_app/src/vault_env/commands.rs
+// What: Business logic and execution handlers for `kinic-vfs-cli env list|pull|run`.
+// Why: Connects Vault encrypted .env documents to local developer workflows without leaking secrets.
+
+use std::io::Write;
+use std::path::Path;
+use std::process::ExitStatus;
+
+use anyhow::{Context, Result, anyhow, bail};
+use serde::Serialize;
+use tokio::process::Command;
+use vault_types::{AccessRole, Revision, VaultAccess, VaultState};
+use zeroize::Zeroizing;
+
+use super::client::VaultApi;
+use super::crypto::{Metadata, VaultContext, decrypt_document_v3, read_manifest_v3};
+use super::dotenv::{
+    EnvEntry, format_env_export, format_env_json, is_env_metadata, parse_env_text_strict,
+    serialize_env_entries,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnvOutputFormat {
+    Dotenv,
+    Export,
+    Json,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct EnvSecretSummary {
+    pub vault_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vault_name: Option<String>,
+    pub role: String,
+    pub object_id: String,
+    pub title: String,
+    pub revision: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    pub favorite: bool,
+}
+
+struct UnlockedSecretCandidate {
+    access: VaultAccess,
+    context: VaultContext,
+    root: Zeroizing<[u8; 32]>,
+    revision: Revision,
+    summary: EnvSecretSummary,
+}
+
+fn role_label(role: AccessRole) -> &'static str {
+    match role {
+        AccessRole::Owner => "owner",
+        AccessRole::Editor => "editor",
+        AccessRole::Viewer => "viewer",
+    }
+}
+
+fn filter_vaults(vaults: Vec<VaultAccess>, vault_filter: Option<&str>) -> Result<Vec<VaultAccess>> {
+    let active: Vec<VaultAccess> = vaults
+        .into_iter()
+        .filter(|v| v.header.state == VaultState::Active)
+        .collect();
+
+    let Some(selector) = vault_filter.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(active);
+    };
+
+    let selector_lower = selector.to_ascii_lowercase();
+    let exact: Vec<VaultAccess> = active
+        .iter()
+        .filter(|v| {
+            let id_hex = hex::encode(&v.header.id);
+            id_hex == selector_lower
+                || v.header.name.as_deref() == Some(selector)
+        })
+        .cloned()
+        .collect();
+    if !exact.is_empty() {
+        return Ok(exact);
+    }
+
+    let ci: Vec<VaultAccess> = active
+        .into_iter()
+        .filter(|v| {
+            v.header
+                .name
+                .as_deref()
+                .is_some_and(|n| n.eq_ignore_ascii_case(selector))
+        })
+        .collect();
+    if ci.is_empty() {
+        bail!("no active Vault matched `--vault {selector}`");
+    }
+    Ok(ci)
+}
+
+fn build_summary(access: &VaultAccess, rev: &Revision, meta: &Metadata) -> EnvSecretSummary {
+    EnvSecretSummary {
+        vault_id: hex::encode(&access.header.id),
+        vault_name: access.header.name.clone(),
+        role: role_label(access.role).to_string(),
+        object_id: hex::encode(&rev.object),
+        title: meta.title.clone(),
+        revision: rev.revision,
+        tags: meta.tags.clone().unwrap_or_default(),
+        favorite: meta.favorite.unwrap_or(false),
+    }
+}
+
+async fn scan_env_candidates(
+    api: &dyn VaultApi,
+    vault_filter: Option<&str>,
+) -> Result<Vec<UnlockedSecretCandidate>> {
+    let vaults = filter_vaults(api.list_accessible_vaults().await?, vault_filter)?;
+    let mut candidates = Vec::new();
+    for access in vaults {
+        let context = VaultContext::from_header(api.canister_id(), access.owner, &access.header)?;
+        let root = api.unlock_vault_root(&access).await?;
+        let revisions = api.list_objects(&access).await?;
+        for rev in revisions {
+            if rev.deleted {
+                continue;
+            }
+            if rev.vault != access.header.id {
+                bail!("Vault object listing returned mismatched vault id");
+            }
+            let object_id: [u8; 16] = rev
+                .object
+                .as_slice()
+                .try_into()
+                .map_err(|_| anyhow!("invalid object id length in Vault listing"))?;
+            let parsed = read_manifest_v3(&root, &context, &object_id, rev.revision, &rev.manifest)?;
+            if !is_env_metadata(&parsed.metadata) {
+                continue;
+            }
+            let summary = build_summary(&access, &rev, &parsed.metadata);
+            candidates.push(UnlockedSecretCandidate {
+                access: access.clone(),
+                context: context.clone(),
+                root: Zeroizing::new(*root),
+                revision: rev,
+                summary,
+            });
+        }
+    }
+    candidates.sort_by(|a, b| {
+        a.summary
+            .title
+            .cmp(&b.summary.title)
+            .then_with(|| a.summary.vault_id.cmp(&b.summary.vault_id))
+            .then_with(|| a.summary.object_id.cmp(&b.summary.object_id))
+    });
+    Ok(candidates)
+}
+
+pub async fn list_env_secrets(
+    api: &dyn VaultApi,
+    vault_filter: Option<&str>,
+) -> Result<Vec<EnvSecretSummary>> {
+    let candidates = scan_env_candidates(api, vault_filter).await?;
+    Ok(candidates.into_iter().map(|c| c.summary).collect())
+}
+
+fn select_candidate(
+    candidates: Vec<UnlockedSecretCandidate>,
+    selector: &str,
+) -> Result<UnlockedSecretCandidate> {
+    let needle = selector.trim();
+    if needle.is_empty() {
+        bail!("secret title or object id cannot be empty");
+    }
+    let needle_lower = needle.to_ascii_lowercase();
+
+    // 1. Exact object ID hex match.
+    let id_indices: Vec<usize> = candidates
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.summary.object_id == needle_lower)
+        .map(|(i, _)| i)
+        .collect();
+    if id_indices.len() == 1 {
+        return Ok(candidates.into_iter().nth(id_indices[0]).unwrap());
+    }
+    if id_indices.len() > 1 {
+        return Err(ambiguity_error(needle, &candidates, &id_indices));
+    }
+
+    // 2. Exact title match.
+    let exact_indices: Vec<usize> = candidates
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.summary.title == needle)
+        .map(|(i, _)| i)
+        .collect();
+    if exact_indices.len() == 1 {
+        return Ok(candidates.into_iter().nth(exact_indices[0]).unwrap());
+    }
+    if exact_indices.len() > 1 {
+        return Err(ambiguity_error(needle, &candidates, &exact_indices));
+    }
+
+    // 3. Case-insensitive title match.
+    let ci_indices: Vec<usize> = candidates
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.summary.title.eq_ignore_ascii_case(needle))
+        .map(|(i, _)| i)
+        .collect();
+    if ci_indices.len() == 1 {
+        return Ok(candidates.into_iter().nth(ci_indices[0]).unwrap());
+    }
+    if ci_indices.len() > 1 {
+        return Err(ambiguity_error(needle, &candidates, &ci_indices));
+    }
+
+    bail!(
+        "no .env secret matched `{needle}`; run `kinic-vfs-cli env list` to inspect available secrets"
+    )
+}
+
+fn ambiguity_error(
+    needle: &str,
+    candidates: &[UnlockedSecretCandidate],
+    indices: &[usize],
+) -> anyhow::Error {
+    let lines = indices
+        .iter()
+        .map(|&i| {
+            let s = &candidates[i].summary;
+            let vault_label = s.vault_name.as_deref().unwrap_or(&s.vault_id);
+            format!(
+                "  - title=`{}` object_id={} vault={} ({})",
+                s.title, s.object_id, vault_label, s.vault_id
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    anyhow!(
+        "multiple .env secrets matched `{needle}`; disambiguate with `--vault <vault>` or pass the 32-char object id:\n{lines}"
+    )
+}
+
+pub async fn fetch_env_secret(
+    api: &dyn VaultApi,
+    selector: &str,
+    vault_filter: Option<&str>,
+) -> Result<(EnvSecretSummary, Vec<EnvEntry>)> {
+    let candidates = scan_env_candidates(api, vault_filter).await?;
+    let selected = select_candidate(candidates, selector)?;
+
+    let object_id: [u8; 16] = selected
+        .revision
+        .object
+        .as_slice()
+        .try_into()
+        .map_err(|_| anyhow!("invalid object id length"))?;
+
+    let mut chunks = Vec::with_capacity(selected.revision.chunk_hashes.len());
+    for index in 0..selected.revision.chunk_hashes.len() {
+        let chunk = api
+            .get_chunk(
+                &selected.access,
+                &selected.revision.object,
+                selected.revision.revision,
+                index as u32,
+            )
+            .await?;
+        chunks.push(chunk);
+    }
+
+    let (_, plaintext) = decrypt_document_v3(
+        &selected.root,
+        &selected.context,
+        &object_id,
+        selected.revision.revision,
+        &selected.revision.manifest,
+        &chunks,
+        &selected.revision.chunk_hashes,
+    )?;
+
+    let text = Zeroizing::new(
+        String::from_utf8(plaintext.to_vec())
+            .context("decrypted .env document is not valid UTF-8")?,
+    );
+    let entries = parse_env_text_strict(&text, true)?;
+    Ok((selected.summary, entries))
+}
+
+pub fn format_entries(entries: &[EnvEntry], format: EnvOutputFormat) -> Result<String> {
+    match format {
+        EnvOutputFormat::Dotenv => Ok(serialize_env_entries(entries)),
+        EnvOutputFormat::Export => format_env_export(entries),
+        EnvOutputFormat::Json => format_env_json(entries),
+    }
+}
+
+pub fn write_secret_file_atomic(path: &Path, contents: &str, force: bool) -> Result<()> {
+    if path.symlink_metadata().is_ok() && !force {
+        bail!(
+            "refusing to overwrite existing file `{}`; pass `--force` to overwrite or `-o -` for stdout",
+            path.display()
+        );
+    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    if !parent.exists() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create parent directory {}", parent.display()))?;
+    }
+
+    let mut tmp = tempfile::Builder::new()
+        .prefix(".kinic-env-")
+        .tempfile_in(parent)
+        .with_context(|| format!("failed to create temporary file in {}", parent.display()))?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        tmp.as_file()
+            .set_permissions(std::fs::Permissions::from_mode(0o600))
+            .context("failed to set 0600 permissions on temporary .env file")?;
+    }
+
+    tmp.write_all(contents.as_bytes())
+        .context("failed to write secret contents")?;
+    tmp.as_file()
+        .sync_all()
+        .context("failed to flush secret file")?;
+
+    tmp.persist(path)
+        .map_err(|err| anyhow!("failed to persist {}: {}", path.display(), err.error))?;
+    Ok(())
+}
+
+pub async fn execute_env_list(
+    api: &dyn VaultApi,
+    vault_filter: Option<&str>,
+    json: bool,
+) -> Result<()> {
+    let summaries = list_env_secrets(api, vault_filter).await?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&summaries)?);
+        return Ok(());
+    }
+    if summaries.is_empty() {
+        println!("No .env secrets found.");
+        return Ok(());
+    }
+    for item in &summaries {
+        let vault_label = item.vault_name.as_deref().unwrap_or(&item.vault_id);
+        let tags = if item.tags.is_empty() {
+            String::new()
+        } else {
+            format!(" [{}]", item.tags.join(", "))
+        };
+        let fav = if item.favorite { " *" } else { "" };
+        println!(
+            "{}{}{}  (object: {}, vault: {}, rev: {}, role: {})",
+            item.title, fav, tags, item.object_id, vault_label, item.revision, item.role
+        );
+    }
+    Ok(())
+}
+
+pub async fn execute_env_pull(
+    api: &dyn VaultApi,
+    selector: &str,
+    vault_filter: Option<&str>,
+    output: &Path,
+    force: bool,
+    format: EnvOutputFormat,
+) -> Result<()> {
+    let (summary, entries) = fetch_env_secret(api, selector, vault_filter).await?;
+    let formatted = Zeroizing::new(format_entries(&entries, format)?);
+    if output == Path::new("-") {
+        let mut stdout = std::io::stdout().lock();
+        stdout.write_all(formatted.as_bytes())?;
+        stdout.flush()?;
+    } else {
+        write_secret_file_atomic(output, &formatted, force)?;
+        eprintln!(
+            "Wrote {} environment variable(s) from `{}` (rev {}) to {} (mode 0600).",
+            entries.len(),
+            summary.title,
+            summary.revision,
+            output.display()
+        );
+    }
+    Ok(())
+}
+
+pub async fn execute_env_run(
+    api: &dyn VaultApi,
+    selector: &str,
+    vault_filter: Option<&str>,
+    no_override: bool,
+    command: &[String],
+) -> Result<ExitStatus> {
+    if command.is_empty() {
+        bail!("command is required after `--`");
+    }
+    let (_, entries) = fetch_env_secret(api, selector, vault_filter).await?;
+    run_child_with_env(&entries, no_override, command).await
+}
+
+pub async fn run_child_with_env(
+    entries: &[EnvEntry],
+    no_override: bool,
+    command: &[String],
+) -> Result<ExitStatus> {
+    let program = &command[0];
+    let args = &command[1..];
+    let mut cmd = Command::new(program);
+    cmd.args(args);
+    for entry in entries {
+        if no_override && std::env::var_os(&entry.key).is_some() {
+            continue;
+        }
+        cmd.env(&entry.key, &entry.value);
+    }
+    let status = cmd
+        .status()
+        .await
+        .with_context(|| format!("failed to execute `{program}`"))?;
+    Ok(status)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use async_trait::async_trait;
+    use candid::Principal;
+    use std::collections::HashMap;
+    use vault_types::{DeriveKey, Header, KeyReply};
+
+    use crate::vault_env::crypto::encrypt_document_v3;
+    use crate::vault_env::dotenv::ENV_MIME;
+
+    struct MockVault {
+        canister: Principal,
+        vaults: Vec<VaultAccess>,
+        roots: HashMap<Vec<u8>, [u8; 32]>,
+        objects: HashMap<Vec<u8>, Vec<Revision>>,
+        chunks: HashMap<(Vec<u8>, Vec<u8>, u64, u32), Vec<u8>>,
+    }
+
+    impl MockVault {
+        fn new() -> Self {
+            Self {
+                canister: Principal::from_text("mcx4q-2qaaa-aaaao-qqn3a-cai").unwrap(),
+                vaults: Vec::new(),
+                roots: HashMap::new(),
+                objects: HashMap::new(),
+                chunks: HashMap::new(),
+            }
+        }
+
+        fn add_vault(&mut self, id: [u8; 16], name: Option<&str>, role: AccessRole, root: [u8; 32]) -> VaultAccess {
+            let owner = Principal::from_text("r75h6-lqd7b-5jack-at55d-vvti2-lg5qy-ly73a-5ezve-odnkc-kagu3-nae").unwrap();
+            let access = VaultAccess {
+                owner,
+                role,
+                header: Header {
+                    id: id.to_vec(),
+                    nonce: [0x33; 32].to_vec(),
+                    state: VaultState::Active,
+                    sequence: 1,
+                    key_name: "key_1".to_string(),
+                    public_key: vec![0u8; 96],
+                    name: name.map(str::to_string),
+                },
+            };
+            self.vaults.push(access.clone());
+            self.roots.insert(id.to_vec(), root);
+            access
+        }
+
+        fn add_doc(
+            &mut self,
+            access: &VaultAccess,
+            object: [u8; 16],
+            revision: u64,
+            deleted: bool,
+            metadata: Metadata,
+            plaintext: &[u8],
+        ) {
+            let root = self.roots[&access.header.id];
+            let ctx = VaultContext::from_header(self.canister, access.owner, &access.header).unwrap();
+            let (manifest, chunks, hashes) =
+                encrypt_document_v3(&root, &ctx, &object, revision, &metadata, plaintext).unwrap();
+            for (idx, chunk) in chunks.into_iter().enumerate() {
+                self.chunks.insert(
+                    (access.header.id.clone(), object.to_vec(), revision, idx as u32),
+                    chunk,
+                );
+            }
+            let rev = Revision {
+                vault: access.header.id.clone(),
+                object: object.to_vec(),
+                revision,
+                plain_size: plaintext.len() as u64,
+                manifest,
+                chunk_hashes: hashes,
+                deleted,
+                sequence: revision,
+            };
+            self.objects
+                .entry(access.header.id.clone())
+                .or_default()
+                .push(rev);
+        }
+    }
+
+    #[async_trait]
+    impl VaultApi for MockVault {
+        fn canister_id(&self) -> Principal {
+            self.canister
+        }
+        fn is_local(&self) -> bool {
+            true
+        }
+        async fn list_accessible_vaults(&self) -> Result<Vec<VaultAccess>> {
+            Ok(self.vaults.clone())
+        }
+        async fn derive_vault_key(&self, _access: &VaultAccess, _request: &DeriveKey) -> Result<KeyReply> {
+            bail!("not called in mock")
+        }
+        async fn unlock_vault_root(&self, access: &VaultAccess) -> Result<Zeroizing<[u8; 32]>> {
+            Ok(Zeroizing::new(self.roots[&access.header.id]))
+        }
+        async fn list_objects(&self, access: &VaultAccess) -> Result<Vec<Revision>> {
+            Ok(self.objects.get(&access.header.id).cloned().unwrap_or_default())
+        }
+        async fn get_chunk(
+            &self,
+            access: &VaultAccess,
+            object: &[u8],
+            revision: u64,
+            index: u32,
+        ) -> Result<Vec<u8>> {
+            self.chunks
+                .get(&(access.header.id.clone(), object.to_vec(), revision, index))
+                .cloned()
+                .ok_or_else(|| anyhow!("missing chunk"))
+        }
+    }
+
+    fn env_meta(title: &str) -> Metadata {
+        Metadata {
+            kind: "note".to_string(),
+            title: title.to_string(),
+            filename: None,
+            mime: Some(ENV_MIME.to_string()),
+            username: None,
+            domains: None,
+            has_totp: None,
+            favorite: Some(false),
+            tags: Some(vec!["api".to_string()]),
+        }
+    }
+
+    fn plain_note_meta(title: &str) -> Metadata {
+        Metadata {
+            kind: "note".to_string(),
+            title: title.to_string(),
+            filename: None,
+            mime: Some("text/markdown".to_string()),
+            username: None,
+            domains: None,
+            has_totp: None,
+            favorite: None,
+            tags: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn list_and_fetch_filters_only_active_env_secrets() {
+        let mut mock = MockVault::new();
+        let v1 = mock.add_vault([0x01; 16], Some("Personal"), AccessRole::Owner, [0xaa; 32]);
+        mock.add_doc(&v1, [0x10; 16], 2, false, env_meta("app-prod"), b"API_KEY=prod_123\nPORT=8080");
+        mock.add_doc(&v1, [0x11; 16], 1, true, env_meta("deleted-env"), b"OLD=1");
+        mock.add_doc(&v1, [0x12; 16], 1, false, plain_note_meta("meeting-notes"), b"hello world");
+
+        let listed = list_env_secrets(&mock, None).await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].title, "app-prod");
+        assert_eq!(listed[0].object_id, hex::encode([0x10; 16]));
+
+        let (summary, entries) = fetch_env_secret(&mock, "app-prod", None).await.unwrap();
+        assert_eq!(summary.revision, 2);
+        assert_eq!(
+            entries,
+            vec![
+                EnvEntry { key: "API_KEY".into(), value: "prod_123".into() },
+                EnvEntry { key: "PORT".into(), value: "8080".into() },
+            ]
+        );
+
+        // Fetch by object ID hex works too.
+        let (_, by_id) = fetch_env_secret(&mock, &hex::encode([0x10; 16]), None).await.unwrap();
+        assert_eq!(by_id.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn duplicate_title_across_vaults_requires_disambiguation() {
+        let mut mock = MockVault::new();
+        let v1 = mock.add_vault([0x01; 16], Some("Dev"), AccessRole::Owner, [0xaa; 32]);
+        let v2 = mock.add_vault([0x02; 16], Some("Prod"), AccessRole::Viewer, [0xbb; 32]);
+        mock.add_doc(&v1, [0x10; 16], 1, false, env_meta(".env"), b"ENV=dev");
+        mock.add_doc(&v2, [0x20; 16], 1, false, env_meta(".env"), b"ENV=prod");
+
+        let err = fetch_env_secret(&mock, ".env", None).await.unwrap_err();
+        assert!(err.to_string().contains("multiple .env secrets matched"));
+
+        let (_, prod_entries) = fetch_env_secret(&mock, ".env", Some("Prod")).await.unwrap();
+        assert_eq!(prod_entries[0].value, "prod");
+    }
+
+    #[test]
+    fn atomic_file_write_sets_0600_and_guards_overwrite() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join(".env");
+
+        write_secret_file_atomic(&target, "SECRET=abc\n", false).unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "SECRET=abc\n");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        // Refuses overwrite without --force.
+        assert!(write_secret_file_atomic(&target, "SECRET=def\n", false).is_err());
+
+        // Succeeds with --force.
+        write_secret_file_atomic(&target, "SECRET=def\n", true).unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "SECRET=def\n");
+    }
+
+    #[tokio::test]
+    async fn run_child_injects_env_and_propagates_exit_code() {
+        let entries = vec![
+            EnvEntry { key: "KINIC_TEST_VAR_A".into(), value: "hello".into() },
+            EnvEntry { key: "KINIC_TEST_VAR_B".into(), value: "world".into() },
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let out_file = dir.path().join("captured.txt");
+        let cmd = vec![
+            "sh".to_string(),
+            "-c".to_string(),
+            format!(
+                "printf '%s:%s' \"$KINIC_TEST_VAR_A\" \"$KINIC_TEST_VAR_B\" > '{}'",
+                out_file.display()
+            ),
+        ];
+        let status = run_child_with_env(&entries, false, &cmd).await.unwrap();
+        assert!(status.success());
+        assert_eq!(std::fs::read_to_string(&out_file).unwrap(), "hello:world");
+
+        let exit_cmd = vec!["sh".to_string(), "-c".to_string(), "exit 42".to_string()];
+        let exit_status = run_child_with_env(&entries, false, &exit_cmd).await.unwrap();
+        assert_eq!(exit_status.code(), Some(42));
+
+        // --no-override preserves variables already set in the parent process environment.
+        let path_entries = vec![EnvEntry {
+            key: "PATH".into(),
+            value: "/should/not/override".into(),
+        }];
+        let no_override_file = dir.path().join("path.txt");
+        let no_override_cmd = vec![
+            "sh".to_string(),
+            "-c".to_string(),
+            format!("printf '%s' \"$PATH\" > '{}'", no_override_file.display()),
+        ];
+        let status = run_child_with_env(&path_entries, true, &no_override_cmd)
+            .await
+            .unwrap();
+        assert!(status.success());
+        assert_ne!(
+            std::fs::read_to_string(&no_override_file).unwrap(),
+            "/should/not/override"
+        );
+    }
+}

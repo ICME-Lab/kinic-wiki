@@ -1,7 +1,7 @@
 use super::{
     ClaudeCommand, Cli, CodexCommand, Command, ContextPackCommand, CyclesCommand, DatabaseCommand,
-    HermesCommand, IdentityModeArg, MarketCommand, NodeKindArg, SkillCommand, SkillImportCommand,
-    SkillRunOutcomeArg, SkillStatusArg,
+    EnvCommand, EnvFormatArg, HermesCommand, IdentityModeArg, MarketCommand, NodeKindArg,
+    SkillCommand, SkillImportCommand, SkillRunOutcomeArg, SkillStatusArg,
 };
 use clap::{CommandFactory, Parser};
 use std::path::PathBuf;
@@ -1402,4 +1402,66 @@ fn cli_reference_accepts_command_examples_and_guide_references() {
     assert!(names.contains("learn"));
     assert!(names.contains("read-node"));
     assert!(names.contains("query-context"));
+}
+
+#[test]
+fn main_cli_parses_env_subcommands() {
+    let list = Cli::parse_from(["kinic-vfs-cli", "env", "list", "--vault", "Personal", "--json"]);
+    assert!(matches!(
+        list.command,
+        Command::Env {
+            command: EnvCommand::List {
+                vault: Some(ref v),
+                json: true,
+                ..
+            }
+        } if v == "Personal"
+    ));
+
+    let pull = Cli::parse_from([
+        "kinic-vfs-cli",
+        "env",
+        "pull",
+        "api-prod",
+        "-o",
+        ".env.local",
+        "--force",
+        "--format",
+        "export",
+    ]);
+    assert!(matches!(
+        pull.command,
+        Command::Env {
+            command: EnvCommand::Pull {
+                ref secret,
+                ref output,
+                force: true,
+                format: EnvFormatArg::Export,
+                ..
+            }
+        } if secret == "api-prod" && output == &PathBuf::from(".env.local")
+    ));
+
+    let run = Cli::parse_from([
+        "kinic-vfs-cli",
+        "env",
+        "run",
+        "api-prod",
+        "--no-override",
+        "--",
+        "npm",
+        "run",
+        "dev",
+    ]);
+    assert!(matches!(
+        run.command,
+        Command::Env {
+            command: EnvCommand::Run {
+                ref secret,
+                no_override: true,
+                ref command,
+                ..
+            }
+        } if secret == "api-prod" && command == &vec!["npm".to_string(), "run".to_string(), "dev".to_string()]
+    ));
 }

@@ -15,6 +15,10 @@ exclude = ["src/bin/**"]
 name = "vfs_cli_app"
 
 [dependencies]
+aes-gcm = "0.10.3"
+base64 = "0.22.1"
+getrandom = "0.2.17"
+ic-vetkeys = "=0.9.0"
 tempfile = "3.23.0"
 toml = "0.9.8"
 toml_edit = "0.23"
@@ -34,10 +38,12 @@ serde_json = "1.0.145"
 serde_yaml = "0.9.34"
 sha2 = "0.10.9"
 tokio = { version = "1.47.1", features = ["fs", "io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
+vault-types = { path = "../vault_types" }
 vfs_cli = { package = "kinic-vfs-cli-core", version = "0.1.0", path = "../vfs_cli_core" }
 vfs_client = { package = "kinic-vfs-client", version = "0.1.0", path = "../vfs_client" }
 vfs_types = { package = "kinic-vfs-types", version = "0.1.0", path = "../vfs_types" }
 wiki_domain = { package = "kinic-wiki-domain", version = "0.1.0", path = "../wiki_domain" }
+zeroize = { version = "1.8.2", features = ["derive"] }
 
 rusqlite = { version = "0.37.0", features = ["bundled"] }
 

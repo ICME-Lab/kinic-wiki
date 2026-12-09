@@ -44,7 +44,7 @@ impl Grant {
                 | DatabaseCommand::Current { .. }
                 | DatabaseCommand::Unlink => {}
             },
-            Command::Market { .. } => {
+            Command::Market { .. } | Command::Env { .. } => {
                 anyhow::bail!(
                     "scoped identity grant cannot authorize this command; use a separately authorized administration workspace"
                 );

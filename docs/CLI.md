@@ -416,6 +416,31 @@ These command groups have their own guides:
 - `learn ...`: continual learning setup, status, proposals and promotion; see [`CONTINUAL_LEARNING.md`](CONTINUAL_LEARNING.md) and [`PORTABLE_LEARNING.md`](PORTABLE_LEARNING.md).
 - `eval run|compare|report`: offline learning evaluation without a canister connection; see [`CONTINUAL_LEARNING.md`](CONTINUAL_LEARNING.md) and [`evaluation/continual-learning/README.md`](../evaluation/continual-learning/README.md).
 
+## Vault `.env` Secrets
+
+`env` connects directly to the Kinic Vault canister (`mcx4q-2qaaa-aaaao-qqn3a-cai` on mainnet by default, or `KINIC_VAULT_CANISTER_ID` / `--vault-canister-id`), verifies the IC vetKD root key locally, and decrypts `text/x-dotenv` secrets client-side.
+
+Link Internet Identity to the Vault canister's canonical derivation origin before running `env` commands:
+
+```bash
+icp identity link ii vault-ii --host https://mcx4q-2qaaa-aaaao-qqn3a-cai.icp0.io
+icp identity default vault-ii
+```
+
+List, pull, or inject encrypted `.env` secrets without writing plaintext to disk:
+
+```bash
+kinic-vfs-cli env list --json
+kinic-vfs-cli env pull "my-app/.env" -o .env --force
+kinic-vfs-cli env pull "my-app/.env" -o - --format export
+kinic-vfs-cli env run "my-app/.env" -- npm run dev
+kinic-vfs-cli env run "my-app/.env" --vault Personal --no-override -- env
+```
+
+- `env list`: lists metadata only (never fetches ciphertext chunks or prints secret values).
+- `env pull`: writes atomically with `0600` permissions on Unix and refuses to overwrite an existing file unless `--force` is passed. Use `-o -` for stdout (`--format dotenv|export|json`).
+- `env run`: decrypts in memory, injects variables into the child process, propagates the child exit code, and never writes a `.env` file to disk.
+
 ## Wiki Skill Distribution
 
 Repository `skills/` is the canonical source for the Wiki workflow packages. Before replacing an installed package, compare it and review installed-only instructions; preserve useful customizations in the repository deliberately, not by blindly copying obsolete instructions. Back up the installed packages outside the install root, then install each complete repository package through the environment's skill installation flow. Ship the five query/ingest/edit/lint/maintain packages from the same Git revision and record that revision with the deployment. Do not modify arbitrary user skills as a side effect of application deployment.
