@@ -416,6 +416,33 @@ These command groups have their own guides:
 - `learn ...`: continual learning setup, status, proposals and promotion; see [`CONTINUAL_LEARNING.md`](CONTINUAL_LEARNING.md) and [`PORTABLE_LEARNING.md`](PORTABLE_LEARNING.md).
 - `eval run|compare|report`: offline learning evaluation without a canister connection; see [`CONTINUAL_LEARNING.md`](CONTINUAL_LEARNING.md) and [`evaluation/continual-learning/README.md`](../evaluation/continual-learning/README.md).
 
+## Vault `.env` Secrets
+
+`env` connects directly to the Kinic Vault canister (`mcx4q-2qaaa-aaaao-qqn3a-cai` on mainnet by default, or `KINIC_VAULT_CANISTER_ID` / `--vault-canister-id`), verifies the IC vetKD root key locally, and decrypts `text/x-dotenv` secrets client-side.
+
+Link Internet Identity to the Vault canister's canonical derivation origin before running `env` commands (pass `--vault-identity <name>` or set `KINIC_VAULT_IDENTITY=<name>` to avoid switching `icp identity default` away from Wiki):
+
+```bash
+icp identity link ii vault-ii --host https://mcx4q-2qaaa-aaaao-qqn3a-cai.icp0.io
+export KINIC_VAULT_IDENTITY=vault-ii
+```
+
+List, pull, push, or inject encrypted `.env` secrets:
+
+```bash
+kinic-vfs-cli env list --json
+kinic-vfs-cli env pull "my-app/.env" -o .env --force
+kinic-vfs-cli env pull "my-app/.env" -o - --format export
+kinic-vfs-cli env push "my-app/.env" -i .env --create --tags prod,api
+kinic-vfs-cli env run "my-app/.env" -- npm run dev
+kinic-vfs-cli env run "my-app/.env" --vault Personal --no-override -- env
+```
+
+- `env list`: lists metadata only (never fetches ciphertext chunks or prints secret values).
+- `env pull`: writes atomically with `0600` permissions on Unix and refuses to overwrite an existing file (`persist_noclobber`) unless `--force` is passed. Use `-o -` for stdout (`--format dotenv|export|json`). `--format export` is for POSIX shells (`sh`/`bash`/`zsh`, not `fish`), rejects best-effort blocked execution-control variables, and requires `--trust-shared-env` for shared-editable Vaults.
+- `env push`: validates, strips comments, canonicalizes, and encrypts a local `.env` file (or `-` stdin, bounded to 256 KiB) with AES-256-GCM v3 via `SaveInline`. Without `--vault`, title matching and `--create` only target Vaults you own (preventing accidental writes to unilaterally shared Vaults); pass `--vault <id-or-name>` explicitly to target a shared Vault.
+- `env run`: decrypts in memory without writing plaintext to disk, resolves bare executables from the parent `PATH`, applies a best-effort blocklist for loader/execution-control variables (`PATH`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `BASH_FUNC_*`, `GIT_CONFIG_*`, etc.) unless allowlisted with `--allow`, and requires `--allow <KEYS>` or `--trust-shared-env` whenever other editors currently have write access to the Vault (note: Vault revisions do not record the author principal, so access checks reflect current Vault membership). Propagates the child exit code.
+
 ## Wiki Skill Distribution
 
 Repository `skills/` is the canonical source for the Wiki workflow packages. Before replacing an installed package, compare it and review installed-only instructions; preserve useful customizations in the repository deliberately, not by blindly copying obsolete instructions. Back up the installed packages outside the install root, then install each complete repository package through the environment's skill installation flow. Ship the five query/ingest/edit/lint/maintain packages from the same Git revision and record that revision with the deployment. Do not modify arbitrary user skills as a side effect of application deployment.

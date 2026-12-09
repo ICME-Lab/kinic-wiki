@@ -256,6 +256,11 @@ pub enum Command {
         #[command(subcommand)]
         command: ClaudeCommand,
     },
+    #[command(about = "Manage encrypted .env secrets stored in Kinic Vault")]
+    Env {
+        #[command(subcommand)]
+        command: EnvCommand,
+    },
     #[command(about = "Ingest GitHub issue or pull request context into the wiki")]
     Github {
         #[command(subcommand)]
@@ -929,6 +934,137 @@ pub enum SkillRunOutcomeArg {
     Fail,
 }
 
+#[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnvFormatArg {
+    Dotenv,
+    Export,
+    Json,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum EnvCommand {
+    #[command(about = "List encrypted .env secrets across accessible Kinic Vaults")]
+    List {
+        #[arg(long, help = "Filter by Vault ID (32-char hex) or display name")]
+        vault: Option<String>,
+        #[arg(
+            long,
+            help = "icp-cli identity name for Vault (env: KINIC_VAULT_IDENTITY)"
+        )]
+        vault_identity: Option<String>,
+        #[arg(
+            long,
+            help = "Override Vault canister ID (env: KINIC_VAULT_CANISTER_ID)"
+        )]
+        vault_canister_id: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    #[command(about = "Decrypt a Vault .env secret and write it to a file (mode 0600) or stdout")]
+    Pull {
+        #[arg(help = "Secret title or 32-char hex object ID")]
+        secret: String,
+        #[arg(long, help = "Filter by Vault ID (32-char hex) or display name")]
+        vault: Option<String>,
+        #[arg(
+            short = 'o',
+            long,
+            default_value = ".env",
+            help = "Destination file path, or `-` for stdout"
+        )]
+        output: PathBuf,
+        #[arg(long, help = "Overwrite the destination file if it already exists")]
+        force: bool,
+        #[arg(long, value_enum, default_value_t = EnvFormatArg::Dotenv)]
+        format: EnvFormatArg,
+        #[arg(
+            long,
+            help = "Allow `--format export` from a shared-editable Vault (requires trusting Vault editors with shell env)"
+        )]
+        trust_shared_env: bool,
+        #[arg(
+            long,
+            help = "icp-cli identity name for Vault (env: KINIC_VAULT_IDENTITY)"
+        )]
+        vault_identity: Option<String>,
+        #[arg(
+            long,
+            help = "Override Vault canister ID (env: KINIC_VAULT_CANISTER_ID)"
+        )]
+        vault_canister_id: Option<String>,
+    },
+    #[command(about = "Encrypt a local .env file and push it to Kinic Vault")]
+    Push {
+        #[arg(help = "Secret title or 32-char hex object ID")]
+        secret: String,
+        #[arg(
+            short = 'i',
+            long,
+            default_value = ".env",
+            help = "Source .env file path, or `-` for stdin"
+        )]
+        input: PathBuf,
+        #[arg(long, help = "Target Vault ID (32-char hex) or display name")]
+        vault: Option<String>,
+        #[arg(long, help = "Create a new secret if none matches the given title")]
+        create: bool,
+        #[arg(long, help = "Comma-separated or repeated tags to set on the secret")]
+        tags: Option<Vec<String>>,
+        #[arg(
+            long,
+            help = "icp-cli identity name for Vault (env: KINIC_VAULT_IDENTITY)"
+        )]
+        vault_identity: Option<String>,
+        #[arg(
+            long,
+            help = "Override Vault canister ID (env: KINIC_VAULT_CANISTER_ID)"
+        )]
+        vault_canister_id: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    #[command(
+        about = "Decrypt a Vault .env secret in memory and run a command with those variables"
+    )]
+    Run {
+        #[arg(help = "Secret title or 32-char hex object ID")]
+        secret: String,
+        #[arg(long, help = "Filter by Vault ID (32-char hex) or display name")]
+        vault: Option<String>,
+        #[arg(
+            long,
+            help = "Do not overwrite variables already set in the current environment"
+        )]
+        no_override: bool,
+        #[arg(
+            long,
+            help = "Explicitly allowlist variable names to inject (comma-separated or repeated); required for blocked loader vars or untrusted shared Vaults"
+        )]
+        allow: Option<Vec<String>>,
+        #[arg(
+            long,
+            help = "Allow injecting arbitrary non-blocked variables from a shared Vault (requires trusting Vault editors with child process env)"
+        )]
+        trust_shared_env: bool,
+        #[arg(
+            long,
+            help = "icp-cli identity name for Vault (env: KINIC_VAULT_IDENTITY)"
+        )]
+        vault_identity: Option<String>,
+        #[arg(
+            long,
+            help = "Override Vault canister ID (env: KINIC_VAULT_CANISTER_ID)"
+        )]
+        vault_canister_id: Option<String>,
+        #[arg(
+            last = true,
+            required = true,
+            help = "Command and arguments to execute (after `--`)"
+        )]
+        command: Vec<String>,
+    },
+}
+
 #[derive(Subcommand, Debug, Clone)]
 pub enum GitHubCommand {
     #[command(about = "Ingest GitHub issue or pull request content")]
@@ -990,6 +1126,7 @@ impl Command {
                     | HermesCommand::FlushPending { .. }
             ),
             Self::Codex { .. } | Self::Claude { .. } => false,
+            Self::Env { .. } => true,
             Self::Identity { .. } => true,
             Self::Github { .. }
             | Self::RebuildIndex
@@ -1071,6 +1208,7 @@ impl Command {
             | Self::Hermes { .. }
             | Self::Codex { .. }
             | Self::Claude { .. }
+            | Self::Env { .. }
             | Self::Github { .. }
             | Self::ContextPack {
                 command: ContextPackCommand::Verify(_) | ContextPackCommand::Inspect(_),

@@ -35,3 +35,4 @@ pub mod agent_setup;
 pub mod agent_status;
 
 pub mod identity_policy;
+pub mod vault_env;

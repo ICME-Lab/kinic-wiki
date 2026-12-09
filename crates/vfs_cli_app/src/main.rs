@@ -166,6 +166,10 @@ async fn execute_cli(mut cli: Cli) -> Result<()> {
         run_claude_command(command)?;
         return Ok(());
     }
+    if let Command::Env { command } = cli.command.clone() {
+        vfs_cli_app::vault_env::run_env_command(command, &cli.connection).await?;
+        return Ok(());
+    }
     if let Command::ContextPack { command } = cli.command.clone() {
         match command {
             ContextPackCommand::Verify(args) => {

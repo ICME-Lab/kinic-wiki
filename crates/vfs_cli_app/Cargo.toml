@@ -15,6 +15,10 @@ exclude = ["src/bin/**"]
 name = "vfs_cli_app"
 
 [dependencies]
+aes-gcm = "0.10.3"
+base64 = "0.22.1"
+getrandom = "0.2.17"
+ic-vetkeys = "=0.9.0"
 tempfile = "3.23.0"
 toml = "0.9.8"
 toml_edit = "0.23"
@@ -38,6 +42,7 @@ vfs_cli = { package = "kinic-vfs-cli-core", version = "0.1.0", path = "../vfs_cl
 vfs_client = { package = "kinic-vfs-client", version = "0.1.0", path = "../vfs_client" }
 vfs_types = { package = "kinic-vfs-types", version = "0.1.0", path = "../vfs_types" }
 wiki_domain = { package = "kinic-wiki-domain", version = "0.1.0", path = "../wiki_domain" }
+zeroize = { version = "1.8.2", features = ["derive"] }
 
 rusqlite = { version = "0.37.0", features = ["bundled"] }
 
