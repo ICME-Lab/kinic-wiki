@@ -4,9 +4,21 @@ Kinic Wiki is a canister-backed four-store interface for coding agents.
 It stores durable knowledge nodes in an Internet Computer canister and exposes them through a browser UI, `kinic-vfs-cli`, a remote MCP server, an iOS app, a Chrome extension, agent plugins, and agent-readable APIs.
 
 - Browser: https://wiki.kinic.xyz
+- Private Vault overview: https://wiki.kinic.xyz/vault (`https://vault.kinic.xyz`)
 - CLI guide: https://wiki.kinic.xyz/docs/cli
-- Public MCP: `https://wiki-mcp.kinic.xyz/mcp` (anonymous, read-only)
+- Public Knowledge Hub MCP: `https://wiki-mcp.kinic.xyz/hub/mcp` (free, zero-auth, multi-pack `ask_hub` routing — see [server.json](server.json))
+- Public MCP (per-DB): `https://wiki-mcp.kinic.xyz/mcp` (anonymous, read-only)
 - Private MCP: `https://wiki-private-mcp.kinic.xyz/mcp` (OAuth with Internet Identity)
+
+Quick connect to the free Public Knowledge Hub MCP:
+
+```bash
+# Claude Code
+claude mcp add --transport http kinic-hub https://wiki-mcp.kinic.xyz/hub/mcp
+
+# Codex
+codex mcp add kinic-hub --url https://wiki-mcp.kinic.xyz/hub/mcp
+```
 
 For end-to-end encrypted private documents, see [Kinic Vault](#kinic-vault) (`https://vault.kinic.xyz`), which runs on a separate origin and dedicated canister.
 

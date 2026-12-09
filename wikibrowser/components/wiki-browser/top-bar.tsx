@@ -31,6 +31,7 @@ export function TopBar({
   currentDatabase,
   currentDatabaseName,
   cyclesConfig,
+  showCyclesBadge = true,
   publicReadable,
   databaseListError,
   selectedPath,
@@ -57,6 +58,7 @@ export function TopBar({
   currentDatabase: DatabaseSummary | null;
   currentDatabaseName: string;
   cyclesConfig: CyclesBillingConfig | null;
+  showCyclesBadge?: boolean;
   publicReadable: boolean;
   databaseListError: string | null;
   selectedPath: string;
@@ -173,7 +175,7 @@ export function TopBar({
           <Settings aria-hidden size={18} />
           <span className="sr-only xl:not-sr-only">Manage</span>
         </WikiNavigationLink>
-        <DatabaseCyclesBadge cycles={cycles} database={currentDatabase} />
+        {showCyclesBadge ? <DatabaseCyclesBadge cycles={cycles} database={currentDatabase} /> : null}
         {principal ? (
           <Button className="ml-auto rounded-2xl border-transparent bg-transparent text-muted hover:bg-paper hover:text-ink lg:ml-0" variant="outline" type="button" onClick={onLogout}>
             Logout

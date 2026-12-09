@@ -818,6 +818,11 @@ function WikiBrowserContent() {
     }
   }
 
+  const isReadOnlyPublicPack =
+    (publicDatabaseIds.has(databaseId) || FEATURED_HUB_PACKS.some((pack) => pack.databaseId === databaseId)) &&
+    currentDatabaseRole !== "owner" &&
+    currentDatabaseRole !== "writer";
+
   return (
     <WorkflowPresentationProvider canisterId={canisterId} databaseId={databaseId} identity={effectiveReadIdentity} metadataChange={workflowMetadataChange}>
     <main className="flex min-h-screen flex-col bg-canvas text-ink lg:h-screen lg:overflow-hidden">
@@ -841,6 +846,7 @@ function WikiBrowserContent() {
         currentDatabase={currentDatabase}
         currentDatabaseName={currentDatabase?.metadata.name ?? ""}
         cyclesConfig={cyclesConfig}
+        showCyclesBadge={!isReadOnlyPublicPack}
         publicReadable={publicDatabaseIds.has(databaseId)}
         databaseListError={databaseListError}
         selectedPath={selectedPath}
@@ -970,7 +976,7 @@ function WikiBrowserContent() {
             <SearchPanel canisterId={canisterId} databaseId={databaseId} query={query} initialKind={searchKind} searchOptions={searchOptions} readIdentity={effectiveReadIdentity} />
           ) : (
             <>
-              {(publicDatabaseIds.has(databaseId) || FEATURED_HUB_PACKS.some((pack) => pack.databaseId === databaseId)) && currentDatabaseRole !== "owner" && currentDatabaseRole !== "writer" ? (
+              {isReadOnlyPublicPack ? (
                 <PublicPackCtaBar
                   canisterId={canisterId}
                   databaseId={databaseId}
@@ -1005,6 +1011,7 @@ function WikiBrowserContent() {
                 }}
                 isDirectory={currentNode.data?.kind === "folder" || (!currentNode.data && Boolean(currentChildren.data))}
                 canEditDirectory={currentNode.data?.kind === "folder"}
+                canEditDocument={!isReadOnlyPublicPack}
               />
               <DocumentPane
                 node={currentNode}
