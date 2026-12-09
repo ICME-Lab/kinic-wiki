@@ -13,7 +13,9 @@ use crate::cli::{ConnectionArgs, EnvCommand, EnvFormatArg};
 use crate::identity::load_default_identity;
 
 use self::client::{CanisterVaultClient, resolve_vault_connection};
-use self::commands::{EnvOutputFormat, execute_env_list, execute_env_pull, execute_env_run};
+use self::commands::{
+    EnvOutputFormat, execute_env_list, execute_env_pull, execute_env_push, execute_env_run,
+};
 
 impl From<EnvFormatArg> for EnvOutputFormat {
     fn from(value: EnvFormatArg) -> Self {
@@ -31,6 +33,9 @@ pub async fn run_env_command(command: EnvCommand, connection: &ConnectionArgs) -
             vault_canister_id, ..
         }
         | EnvCommand::Pull {
+            vault_canister_id, ..
+        }
+        | EnvCommand::Push {
             vault_canister_id, ..
         }
         | EnvCommand::Run {
@@ -69,6 +74,26 @@ pub async fn run_env_command(command: EnvCommand, connection: &ConnectionArgs) -
                 &output,
                 force,
                 format.into(),
+            )
+            .await
+        }
+        EnvCommand::Push {
+            secret,
+            input,
+            vault,
+            create,
+            tags,
+            json,
+            ..
+        } => {
+            execute_env_push(
+                &client,
+                &secret,
+                vault.as_deref(),
+                &input,
+                create,
+                tags.as_deref(),
+                json,
             )
             .await
         }

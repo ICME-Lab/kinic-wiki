@@ -433,12 +433,14 @@ List, pull, or inject encrypted `.env` secrets without writing plaintext to disk
 kinic-vfs-cli env list --json
 kinic-vfs-cli env pull "my-app/.env" -o .env --force
 kinic-vfs-cli env pull "my-app/.env" -o - --format export
+kinic-vfs-cli env push "my-app/.env" -i .env --create --tags prod,api
 kinic-vfs-cli env run "my-app/.env" -- npm run dev
 kinic-vfs-cli env run "my-app/.env" --vault Personal --no-override -- env
 ```
 
 - `env list`: lists metadata only (never fetches ciphertext chunks or prints secret values).
 - `env pull`: writes atomically with `0600` permissions on Unix and refuses to overwrite an existing file unless `--force` is passed. Use `-o -` for stdout (`--format dotenv|export|json`).
+- `env push`: validates and encrypts a local `.env` file (or `-` stdin) with AES-256-GCM v3 and saves it atomically via `SaveInline`. Updates an existing secret by title/object ID, or creates a new secret when `--create` is passed.
 - `env run`: decrypts in memory, injects variables into the child process, propagates the child exit code, and never writes a `.env` file to disk.
 
 ## Wiki Skill Distribution

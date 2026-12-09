@@ -972,6 +972,31 @@ pub enum EnvCommand {
         #[arg(long, help = "Override Vault canister ID (env: KINIC_VAULT_CANISTER_ID)")]
         vault_canister_id: Option<String>,
     },
+    #[command(about = "Encrypt a local .env file and push it to Kinic Vault")]
+    Push {
+        #[arg(help = "Secret title or 32-char hex object ID")]
+        secret: String,
+        #[arg(
+            short = 'i',
+            long,
+            default_value = ".env",
+            help = "Source .env file path, or `-` for stdin"
+        )]
+        input: PathBuf,
+        #[arg(long, help = "Target Vault ID (32-char hex) or display name")]
+        vault: Option<String>,
+        #[arg(long, help = "Create a new secret if none matches the given title")]
+        create: bool,
+        #[arg(
+            long,
+            help = "Comma-separated or repeated tags to set on the secret"
+        )]
+        tags: Option<Vec<String>>,
+        #[arg(long, help = "Override Vault canister ID (env: KINIC_VAULT_CANISTER_ID)")]
+        vault_canister_id: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
     #[command(about = "Decrypt a Vault .env secret in memory and run a command with those variables")]
     Run {
         #[arg(help = "Secret title or 32-char hex object ID")]

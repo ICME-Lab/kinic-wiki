@@ -92,6 +92,11 @@ pub fn context_input(context: &VaultContext) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+pub fn context_hash(context: &VaultContext) -> Result<Vec<u8>> {
+    let input = context_input(context)?;
+    Ok(Sha256::digest(&input).to_vec())
+}
+
 pub fn document_aad(
     context: &VaultContext,
     object: &[u8; 16],
@@ -401,7 +406,12 @@ pub fn decrypt_document_v3(
     Ok((parsed.metadata, plaintext))
 }
 
-#[cfg(test)]
+pub struct EncryptedDocument {
+    pub manifest: Vec<u8>,
+    pub chunks: Vec<Vec<u8>>,
+    pub hashes: Vec<Vec<u8>>,
+}
+
 pub fn encrypt_document_v3(
     root: &[u8; 32],
     context: &VaultContext,
@@ -409,7 +419,7 @@ pub fn encrypt_document_v3(
     revision: u64,
     metadata: &Metadata,
     plaintext: &[u8],
-) -> Result<(Vec<u8>, Vec<Vec<u8>>, Vec<Vec<u8>>)> {
+) -> Result<EncryptedDocument> {
     if !valid_metadata(metadata) || !valid_length(metadata, plaintext.len() as u64) {
         bail!("SizeLimit");
     }
@@ -482,7 +492,11 @@ pub fn encrypt_document_v3(
         metadata: meta_env,
         nonces,
     })?;
-    Ok((manifest, chunks, hashes))
+    Ok(EncryptedDocument {
+        manifest,
+        chunks,
+        hashes,
+    })
 }
 
 #[cfg(test)]
@@ -535,17 +549,25 @@ mod tests {
             tags: Some(vec!["prod".to_string()]),
         };
         let plaintext = b"DATABASE_URL=postgres://user:pass@localhost/db\nAPI_KEY=secret123";
-        let (manifest, chunks, hashes) =
+        let encrypted =
             encrypt_document_v3(&root, &ctx, &object, revision, &metadata, plaintext).unwrap();
 
-        let parsed = read_manifest_v3(&root, &ctx, &object, revision, &manifest).unwrap();
+        let parsed =
+            read_manifest_v3(&root, &ctx, &object, revision, &encrypted.manifest).unwrap();
         assert_eq!(parsed.metadata, metadata);
         assert_eq!(parsed.plaintext_length, plaintext.len() as u64);
         assert_eq!(parsed.chunk_count, 1);
 
-        let (dec_meta, dec_plain) =
-            decrypt_document_v3(&root, &ctx, &object, revision, &manifest, &chunks, &hashes)
-                .unwrap();
+        let (dec_meta, dec_plain) = decrypt_document_v3(
+            &root,
+            &ctx,
+            &object,
+            revision,
+            &encrypted.manifest,
+            &encrypted.chunks,
+            &encrypted.hashes,
+        )
+        .unwrap();
         assert_eq!(dec_meta, metadata);
         assert_eq!(dec_plain.as_slice(), plaintext);
     }
@@ -566,16 +588,24 @@ mod tests {
             favorite: None,
             tags: None,
         };
-        let (manifest, mut chunks, hashes) =
+        let mut encrypted =
             encrypt_document_v3(&root, &ctx, &object, 1, &metadata, b"FOO=bar").unwrap();
 
         // Wrong revision fails AAD check on DEK.
-        assert!(read_manifest_v3(&root, &ctx, &object, 2, &manifest).is_err());
+        assert!(read_manifest_v3(&root, &ctx, &object, 2, &encrypted.manifest).is_err());
 
         // Tampered chunk fails hash check.
-        chunks[0][0] ^= 0xff;
-        let err = decrypt_document_v3(&root, &ctx, &object, 1, &manifest, &chunks, &hashes)
-            .unwrap_err();
+        encrypted.chunks[0][0] ^= 0xff;
+        let err = decrypt_document_v3(
+            &root,
+            &ctx,
+            &object,
+            1,
+            &encrypted.manifest,
+            &encrypted.chunks,
+            &encrypted.hashes,
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("CorruptChunk"));
     }
 

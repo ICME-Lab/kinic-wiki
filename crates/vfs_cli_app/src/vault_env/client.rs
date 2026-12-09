@@ -7,7 +7,8 @@ use async_trait::async_trait;
 use candid::{Decode, Encode, Principal};
 use ic_agent::Agent;
 use vault_types::{
-    AccessRole, DeriveKey, KeyReply, ObjectPage, Revision, VaultAccess, VaultAccessPage,
+    AccessRole, DeriveKey, KeyReply, Mutation, MutationResult, ObjectPage, Revision, VaultAccess,
+    VaultAccessPage,
 };
 
 use crate::cli::ConnectionArgs;
@@ -34,6 +35,7 @@ pub trait VaultApi: Send + Sync {
         revision: u64,
         index: u32,
     ) -> Result<Vec<u8>>;
+    async fn mutate(&self, access: &VaultAccess, mutation: &Mutation) -> Result<MutationResult>;
 
     async fn unlock_vault_root(&self, access: &VaultAccess) -> Result<Zeroizing<[u8; 32]>> {
         let context = VaultContext::from_header(self.canister_id(), access.owner, &access.header)?;
@@ -213,6 +215,16 @@ impl VaultApi for CanisterVaultClient {
         let object_vec = object.to_vec();
         let args = Encode!(&access.header.id, &object_vec, &revision, &index)?;
         self.update_call(method, args).await
+    }
+
+    async fn mutate(&self, access: &VaultAccess, mutation: &Mutation) -> Result<MutationResult> {
+        if access.role == AccessRole::Owner {
+            let args = Encode!(mutation)?;
+            self.update_call("mutate", args).await
+        } else {
+            let args = Encode!(&access.header.id, mutation)?;
+            self.update_call("shared_mutate", args).await
+        }
     }
 }
 

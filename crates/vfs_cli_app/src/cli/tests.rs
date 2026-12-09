@@ -1442,6 +1442,34 @@ fn main_cli_parses_env_subcommands() {
         } if secret == "api-prod" && output == &PathBuf::from(".env.local")
     ));
 
+    let push = Cli::parse_from([
+        "kinic-vfs-cli",
+        "env",
+        "push",
+        "api-prod",
+        "-i",
+        ".env.prod",
+        "--create",
+        "--tags",
+        "prod,api",
+        "--json",
+    ]);
+    assert!(matches!(
+        push.command,
+        Command::Env {
+            command: EnvCommand::Push {
+                ref secret,
+                ref input,
+                create: true,
+                tags: Some(ref tags),
+                json: true,
+                ..
+            }
+        } if secret == "api-prod"
+            && input == &PathBuf::from(".env.prod")
+            && tags == &vec!["prod,api".to_string()]
+    ));
+
     let run = Cli::parse_from([
         "kinic-vfs-cli",
         "env",
