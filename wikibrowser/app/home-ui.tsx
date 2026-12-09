@@ -187,7 +187,7 @@ export function DatabaseBody({
     return <DatabaseSection action={createDatabaseAction} cyclesConfig={cyclesConfig} emptyMessage="No public databases are available." mode="public" publicError={publicError} rows={publicDatabases} showTitle={false} title="Public databases" />;
   }
   return (
-    <div className="grid gap-5">
+    <div className="grid min-w-0 grid-cols-1 gap-5">
       <DatabaseSection
         action={createDatabaseAction}
         cyclesConfig={cyclesConfig}
@@ -251,7 +251,7 @@ function DatabaseSection({
 }) {
   if (rows.length === 0) {
     return (
-      <section id={mode === "public" ? "public-databases" : undefined} className={showTitle ? "rounded-xl border border-line bg-white" : "p-4"}>
+      <section id={mode === "public" ? "public-databases" : undefined} className={showTitle ? "min-w-0 rounded-xl border border-line bg-white" : "min-w-0 p-4"}>
         {showTitle ? <DatabaseSectionHeader action={action} description={description} title={title} /> : null}
         {publicError && mode === "public" ? <p className={showTitle ? "px-4 pt-3 text-sm text-muted" : "mt-2 text-sm text-muted"}>{publicError}</p> : null}
         <p className={showTitle ? "px-4 pb-4 pt-3 text-sm text-muted" : "mt-2 text-sm text-muted"}>{emptyMessage}</p>
@@ -259,7 +259,7 @@ function DatabaseSection({
     );
   }
   return (
-    <section id={mode === "public" ? "public-databases" : undefined} className={showTitle ? "overflow-hidden rounded-xl border border-line bg-white" : undefined}>
+    <section id={mode === "public" ? "public-databases" : undefined} className={showTitle ? "min-w-0 overflow-hidden rounded-xl border border-line bg-white" : "min-w-0"}>
       {showTitle ? <DatabaseSectionHeader action={action} description={description} publicError={mode === "public" ? publicError : null} title={title} /> : null}
       {!showTitle && publicError && mode === "public" ? <p className="px-4 pt-4 text-sm text-muted">{publicError}</p> : null}
       <div className="grid gap-3 p-3 sm:hidden">
@@ -271,12 +271,12 @@ function DatabaseSection({
         <table className="w-full border-collapse text-left text-sm">
           <thead className="border-b border-line text-xs text-muted">
             <tr>
-              <th className="px-4 py-2.5 font-medium">Database</th>
-              <th className="px-4 py-2.5 font-medium">Status</th>
-              <th className="hidden px-4 py-2.5 font-medium lg:table-cell">Role</th>
-              <th className="hidden px-4 py-2.5 text-right font-medium md:table-cell">Size</th>
-              <th className="px-4 py-2.5 text-right font-medium">Cycles</th>
-              <th className="px-4 py-2.5 font-medium">
+              <th className="w-full px-4 py-2.5 font-medium">Database</th>
+              <th className="whitespace-nowrap px-4 py-2.5 font-medium">Status</th>
+              <th className="hidden whitespace-nowrap px-4 py-2.5 font-medium lg:table-cell">Role</th>
+              <th className="hidden whitespace-nowrap px-4 py-2.5 text-right font-medium md:table-cell">Size</th>
+              <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">Cycles</th>
+              <th className="whitespace-nowrap px-4 py-2.5 font-medium">
                 <span className="sr-only">Actions</span>
               </th>
             </tr>
@@ -295,7 +295,7 @@ function DatabaseSection({
 function DatabaseSectionHeader({ action, description, publicError = null, title }: { action?: ReactNode; description?: string; publicError?: string | null; title: string }) {
   return (
     <div className="flex flex-col gap-3 border-b border-line px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-      <div>
+      <div className="min-w-0">
         <h3 className="text-sm font-semibold text-ink">{title}</h3>
         {description ? <p className="mt-1 text-xs leading-5 text-muted">{description}</p> : null}
         {publicError ? <p className="mt-2 text-sm text-muted">{publicError}</p> : null}
@@ -311,26 +311,26 @@ function DatabaseTableRow({ cyclesConfig, database, mode }: { cyclesConfig: Cycl
   const title = database.metadata.name;
   return (
     <tr className="group border-t border-line first:border-t-0 hover:bg-paper/60">
-      <td className="px-4 py-3">
-        <div className="flex min-w-[200px] items-center gap-2">
+      <td className="w-full max-w-0 px-4 py-3">
+        <div className="flex min-w-0 items-center gap-2">
           {active ? (
-            <Link className="truncate font-semibold text-ink no-underline hover:underline" href={openDatabaseHref(database)}>
+            <Link className="min-w-0 truncate font-semibold text-ink no-underline hover:underline" href={openDatabaseHref(database)} title={title}>
               {title}
             </Link>
           ) : (
-            <span className="truncate font-semibold text-ink">{title}</span>
+            <span className="min-w-0 truncate font-semibold text-ink" title={title}>{title}</span>
           )}
           {database.publicReadable ? <PublicBadge /> : null}
         </div>
-        <p className="mt-0.5 font-mono text-[11px] text-muted">{database.databaseId}</p>
+        <p className="mt-0.5 truncate font-mono text-[11px] text-muted">{database.databaseId}</p>
       </td>
-      <td className="px-4 py-3">
+      <td className="whitespace-nowrap px-4 py-3">
         <DatabaseStatusPill cycles={cycles} database={database} />
       </td>
-      <td className="hidden px-4 py-3 capitalize text-muted lg:table-cell">{database.role}</td>
+      <td className="hidden whitespace-nowrap px-4 py-3 capitalize text-muted lg:table-cell">{database.role}</td>
       <td className="hidden whitespace-nowrap px-4 py-3 text-right tabular-nums text-muted md:table-cell">{formatBytes(database.logicalSizeBytes)}</td>
       <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-ink">{databaseCyclesBalanceSummary(database)}</td>
-      <td className="px-4 py-3">
+      <td className="whitespace-nowrap px-4 py-3">
         <div className="flex items-center justify-end gap-0.5">
           {active && database.publicReadable ? <ShareDatabaseLink database={database} iconOnly /> : null}
           {mode === "member" ? <DatabaseActionLink href={databaseCyclesHref(database)} icon={<Wallet aria-hidden size={14} />} label="Top up" /> : null}

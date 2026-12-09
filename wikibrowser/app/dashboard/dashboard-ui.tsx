@@ -247,9 +247,9 @@ export function DashboardSettingsPanel(props: {
   onEditMetadata: () => void;
 }) {
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       {props.canEditMetadata ? (
-        <section className="rounded-lg border border-line bg-paper shadow-sm">
+        <section className="min-w-0 rounded-lg border border-line bg-paper shadow-sm">
           <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <h2 className="text-lg font-semibold text-ink">Database metadata</h2>
@@ -604,8 +604,8 @@ export function CyclesHistoryPanel(props: {
   onRefresh: () => void;
 }) {
   return (
-    <div className="grid gap-4">
-      <section className="rounded-lg border border-line bg-paper shadow-sm">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
+      <section className="min-w-0 rounded-lg border border-line bg-paper shadow-sm">
         <div className="flex flex-col gap-3 border-b border-line px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-lg font-semibold text-ink">Pending purchases</h2>
@@ -622,7 +622,7 @@ export function CyclesHistoryPanel(props: {
         {props.pendingPurchases.length > 0 ? <PendingPurchasesTable purchases={props.pendingPurchases} /> : null}
       </section>
 
-      <section className="rounded-lg border border-line bg-paper shadow-sm">
+      <section className="min-w-0 rounded-lg border border-line bg-paper shadow-sm">
         <div className="flex flex-col gap-3 border-b border-line px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-lg font-semibold text-ink">Ledger entries</h2>

@@ -408,7 +408,7 @@ function OverviewPanel({ listing, stats }: { listing: MarketListing; stats: Mark
 
 function ContentsPanel({ excerpts, paths }: { excerpts: MarketPreviewExcerpt[]; paths: string[] }) {
   return (
-    <div className="grid gap-3">
+    <div className="grid min-w-0 grid-cols-1 gap-3">
       <div>
         <h2 className="text-lg font-semibold text-ink">Contents</h2>
         <p className="mt-1 text-sm leading-6 text-muted">Preview excerpts and top-level paths exposed by the canister listing preview.</p>
@@ -454,7 +454,7 @@ function ContentsPanel({ excerpts, paths }: { excerpts: MarketPreviewExcerpt[]; 
 
 function NodeSizeDetails({ excerpts }: { excerpts: MarketPreviewExcerpt[] }) {
   return (
-    <div className="grid gap-3">
+    <div className="grid min-w-0 grid-cols-1 gap-3">
       <div>
         <h2 className="text-lg font-semibold text-ink">Details</h2>
         <p className="mt-1 text-sm leading-6 text-muted">Wiki node character counts from the canister listing preview.</p>
