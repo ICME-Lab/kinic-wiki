@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ICME-Lab/kinic-wiki-hub",
+  "title": "Kinic Wiki Public Knowledge Hub",
+  "description": "Free, zero-auth MCP hub of primary-source law, tax, security & regulation packs with citations.",
+  "version": "1.0.0",
+  "websiteUrl": "https://wiki.kinic.xyz",
+  "repository": {
+    "url": "https://github.com/ICME-Lab/kinic-wiki",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://wiki-mcp.kinic.xyz/hub/mcp"
+    }
+  ]
+}

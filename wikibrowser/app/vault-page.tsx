@@ -110,7 +110,7 @@ export default function VaultPage() {
       </header>
 
       {/* 1. Hero */}
-      <section className="relative isolate bg-white px-4 pb-20 pt-16 sm:px-6 sm:pb-28 sm:pt-24">
+      <section className="relative isolate bg-white px-4 pb-14 pt-12 sm:px-6 sm:pb-24 sm:pt-20">
         <div
           className="pointer-events-none absolute right-[-12%] top-[-30%] -z-10 h-[620px] w-[760px] rounded-full bg-[radial-gradient(closest-side,rgb(var(--brand-accent)/0.10),transparent)]"
           aria-hidden="true"
@@ -143,7 +143,7 @@ export default function VaultPage() {
       </section>
 
       {/* 2. Capabilities */}
-      <section className="bg-paper px-4 py-20 sm:px-6 sm:py-28">
+      <section className="bg-paper px-4 py-14 sm:px-6 sm:py-24">
         <div className="mx-auto max-w-[1180px]">
           <h2 className={sectionHeading}>
             What belongs in Private Vault.
@@ -172,7 +172,7 @@ export default function VaultPage() {
       </section>
 
       {/* 3. Wiki vs Vault */}
-      <section className="bg-white px-4 py-20 sm:px-6 sm:py-28" id="compare">
+      <section className="bg-white px-4 py-14 sm:px-6 sm:py-24" id="compare">
         <div className="mx-auto max-w-[1180px]">
           <h2 className={sectionHeading}>
             Kinic Wiki vs Kinic Vault.
@@ -223,7 +223,7 @@ export default function VaultPage() {
       </section>
 
       {/* 4. Security & Trust Boundaries */}
-      <section className="bg-paper px-4 py-20 sm:px-6 sm:py-28">
+      <section className="bg-paper px-4 py-14 sm:px-6 sm:py-24">
         <div className="mx-auto max-w-[1180px]">
           <h2 className={sectionHeading}>
             Built for strict isolation.
@@ -240,7 +240,7 @@ export default function VaultPage() {
       </section>
 
       {/* 5. Final CTA */}
-      <section className="bg-white px-4 py-20 sm:px-6 sm:py-28">
+      <section className="bg-white px-4 py-14 sm:px-6 sm:py-24">
         <div className="mx-auto max-w-[1180px]">
           <div className="relative isolate flex flex-col gap-8 overflow-hidden rounded-3xl bg-action px-7 py-12 text-onAction sm:flex-row sm:items-end sm:justify-between sm:px-12 sm:py-16">
             <div

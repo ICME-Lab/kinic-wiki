@@ -818,6 +818,13 @@ function WikiBrowserContent() {
     }
   }
 
+  const isReadOnlyPublicPack =
+    (!readIdentity || memberDatabasesLoaded) &&
+    (publicDatabaseIds.has(databaseId) || FEATURED_HUB_PACKS.some((pack) => pack.databaseId === databaseId)) &&
+    currentDatabaseRole !== "owner" &&
+    currentDatabaseRole !== "writer";
+  const effectiveView: ViewMode = isReadOnlyPublicPack && view === "edit" ? "preview" : view;
+
   return (
     <WorkflowPresentationProvider canisterId={canisterId} databaseId={databaseId} identity={effectiveReadIdentity} metadataChange={workflowMetadataChange}>
     <main className="flex min-h-screen flex-col bg-canvas text-ink lg:h-screen lg:overflow-hidden">
@@ -841,6 +848,7 @@ function WikiBrowserContent() {
         currentDatabase={currentDatabase}
         currentDatabaseName={currentDatabase?.metadata.name ?? ""}
         cyclesConfig={cyclesConfig}
+        showCyclesBadge={!isReadOnlyPublicPack}
         publicReadable={publicDatabaseIds.has(databaseId)}
         databaseListError={databaseListError}
         selectedPath={selectedPath}
@@ -970,7 +978,7 @@ function WikiBrowserContent() {
             <SearchPanel canisterId={canisterId} databaseId={databaseId} query={query} initialKind={searchKind} searchOptions={searchOptions} readIdentity={effectiveReadIdentity} />
           ) : (
             <>
-              {(publicDatabaseIds.has(databaseId) || FEATURED_HUB_PACKS.some((pack) => pack.databaseId === databaseId)) && currentDatabaseRole !== "owner" && currentDatabaseRole !== "writer" ? (
+              {isReadOnlyPublicPack ? (
                 <PublicPackCtaBar
                   canisterId={canisterId}
                   databaseId={databaseId}
@@ -984,7 +992,7 @@ function WikiBrowserContent() {
                 canisterId={canisterId}
                 databaseId={databaseId}
                 path={selectedPath}
-                view={view}
+                view={effectiveView}
                 editState={activeEditState}
                 rawContent={currentNode.data?.kind === "file" ? currentNode.data.content : null}
                 actions={currentNode.data?.kind === "file" && currentNode.data.path.endsWith(".md") ? (
@@ -1005,12 +1013,13 @@ function WikiBrowserContent() {
                 }}
                 isDirectory={currentNode.data?.kind === "folder" || (!currentNode.data && Boolean(currentChildren.data))}
                 canEditDirectory={currentNode.data?.kind === "folder"}
+                canEditDocument={!isReadOnlyPublicPack}
               />
               <DocumentPane
                 node={currentNode}
                 folderOverviewNode={currentFolderOverviewNode}
                 childrenState={currentChildren}
-                view={view}
+                view={effectiveView}
                 canisterId={canisterId}
                 databaseId={databaseId}
                 authPrompt={authPrompt}

@@ -36,6 +36,7 @@ export function DocumentHeader({
   onViewChange,
   isDirectory,
   canEditDirectory,
+  canEditDocument = true,
   editState,
   rawContent,
   actions
@@ -47,6 +48,7 @@ export function DocumentHeader({
   onViewChange: (view: ViewMode) => void;
   isDirectory: boolean;
   canEditDirectory: boolean;
+  canEditDocument?: boolean;
   editState: DocumentEditState;
   rawContent: string | null;
   actions?: ReactNode;
@@ -74,7 +76,7 @@ export function DocumentHeader({
           <div className="flex shrink-0 rounded-lg bg-line/50 p-0.5 text-xs font-medium">
             <ViewButton active={view === "preview"} label="Preview" onClick={() => onViewChange("preview")} />
             <ViewButton active={view === "raw"} label="Raw" onClick={() => onViewChange("raw")} />
-            {!isDirectory || canEditDirectory ? <ViewButton active={view === "edit"} label="Edit" onClick={() => onViewChange("edit")} /> : null}
+            {canEditDocument && (!isDirectory || canEditDirectory) ? <ViewButton active={view === "edit"} label="Edit" onClick={() => onViewChange("edit")} /> : null}
           </div>
           {rawContent !== null ? (
             <div className="flex h-8 shrink-0 items-center text-xs">
