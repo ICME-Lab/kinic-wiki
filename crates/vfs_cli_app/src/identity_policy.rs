@@ -231,6 +231,25 @@ pub fn lookup_for_command(
     lookup_inner(home, root, connection, Some(command))
 }
 
+/// Enforces workspace grant command restrictions for non-VFS commands (e.g. `env`)
+/// before any credentials are loaded.
+pub fn check_workspace_grant_for_command(
+    home: &Path,
+    root: &Path,
+    command: &crate::cli::Command,
+) -> Result<()> {
+    let path = grant_path(home, root);
+    if !path.try_exists()? {
+        return Ok(());
+    }
+    let grant = read_grant(&path)?;
+    ensure!(
+        grant.project_root == root,
+        "scoped identity grant project mismatch"
+    );
+    grant.check_command(command)
+}
+
 fn lookup_inner(
     home: &Path,
     root: &Path,

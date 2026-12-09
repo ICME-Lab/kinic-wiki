@@ -182,6 +182,7 @@ pub fn random_operation_id() -> Result<[u8; 16]> {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct PackedEnvelope {
     pub version: u8,
     pub nonce: String,
@@ -189,6 +190,7 @@ pub struct PackedEnvelope {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub version: u8,
     pub dek: PackedEnvelope,
@@ -197,7 +199,7 @@ pub struct Manifest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Metadata {
     pub kind: String,
     pub title: String,
@@ -249,22 +251,22 @@ fn unb64(encoded: &str) -> Result<Vec<u8>> {
     Ok(decoded)
 }
 
-fn valid_string_list(list: &Option<Vec<String>>, max_items: usize, max_len: usize) -> bool {
+fn valid_string_list(list: &Option<Vec<String>>, max_items: usize, max_utf16_len: usize) -> bool {
     let Some(items) = list else {
         return true;
     };
     items.len() <= max_items
         && items
             .iter()
-            .all(|s| !s.is_empty() && s.chars().count() <= max_len)
+            .all(|s| !s.is_empty() && s.encode_utf16().count() <= max_utf16_len)
 }
 
 fn valid_metadata(m: &Metadata) -> bool {
     matches!(m.kind.as_str(), "note" | "credential" | "attachment")
-        && m.title.chars().count() <= 512
+        && m.title.encode_utf16().count() <= 512
         && m.username
             .as_ref()
-            .is_none_or(|u| u.chars().count() <= 256)
+            .is_none_or(|u| u.encode_utf16().count() <= 256)
         && valid_string_list(&m.domains, 32, 255)
         && valid_string_list(&m.tags, 32, 64)
 }
@@ -390,6 +392,7 @@ pub fn decrypt_document_v3(
         bail!("MissingChunk");
     }
     let mut plaintext = Zeroizing::new(Vec::with_capacity(parsed.plaintext_length as usize));
+    let total_chunks = chunks.len();
     for (idx, (chunk, expected_hash)) in chunks.iter().zip(hashes.iter()).enumerate() {
         let actual_hash = Sha256::digest(chunk);
         if actual_hash.as_slice() != expected_hash.as_slice() {
@@ -398,6 +401,12 @@ pub fn decrypt_document_v3(
         let nonce = unb64(&parsed.manifest.nonces[idx])?;
         let aad = document_aad(context, object, revision, "chunk", idx as u32)?;
         let decrypted_chunk = aes_open(&parsed.dek, &nonce, chunk, &aad)?;
+        let is_last = idx + 1 == total_chunks;
+        if (!is_last && decrypted_chunk.len() != CHUNK_SIZE)
+            || (is_last && decrypted_chunk.len() > CHUNK_SIZE)
+        {
+            bail!("InvalidLength");
+        }
         plaintext.extend_from_slice(&decrypted_chunk);
     }
     if plaintext.len() as u64 != parsed.plaintext_length {
@@ -616,5 +625,26 @@ mod tests {
         assert!(anchored_master("key_1", true).is_ok());
         assert!(anchored_master("test_key_1", true).is_ok());
         assert!(anchored_master("unknown_key", false).is_err());
+    }
+
+    #[test]
+    fn metadata_limits_match_browser_utf16_code_units() {
+        let ctx = sample_context();
+        let root = [0x42u8; 32];
+        let object = [0x99u8; 16];
+        // 33 astral emojis = 33 Unicode scalars, 66 UTF-16 code units (> 64 browser limit).
+        let emoji_tag: String = std::iter::repeat_n('🔑', 33).collect();
+        let metadata = Metadata {
+            kind: "note".to_string(),
+            title: ".env".to_string(),
+            filename: None,
+            mime: Some("text/x-dotenv".to_string()),
+            username: None,
+            domains: None,
+            has_totp: None,
+            favorite: None,
+            tags: Some(vec![emoji_tag]),
+        };
+        assert!(encrypt_document_v3(&root, &ctx, &object, 1, &metadata, b"A=1").is_err());
     }
 }

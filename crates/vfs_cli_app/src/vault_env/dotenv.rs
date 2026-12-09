@@ -3,9 +3,11 @@
 // Why: CLI env pull/run must enforce the same parsing, control-character, and size invariants as the web Vault.
 
 use std::collections::{BTreeMap, HashSet};
+use std::fmt;
 
 use anyhow::{Result, bail};
 use serde::Serialize;
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use super::crypto::Metadata;
 
@@ -13,10 +15,28 @@ pub const ENV_MIME: &str = "text/x-dotenv";
 pub const MAX_ENV_BYTES: usize = 256 * 1024;
 pub const MAX_ENV_ENTRIES: usize = 500;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Zeroize, ZeroizeOnDrop)]
 pub struct EnvEntry {
     pub key: String,
     pub value: String,
+}
+
+impl fmt::Debug for EnvEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EnvEntry")
+            .field("key", &self.key)
+            .field("value", &"<redacted>")
+            .finish()
+    }
+}
+
+/// Matches ECMAScript String.prototype.trim() whitespace (notably excluding U+0085 NEL).
+fn is_js_whitespace(c: char) -> bool {
+    c != '\u{0085}' && (c.is_whitespace() || c == '\u{feff}')
+}
+
+fn trim_js_whitespace(s: &str) -> &str {
+    s.trim_matches(is_js_whitespace)
 }
 
 pub fn is_env_metadata(metadata: &Metadata) -> bool {
@@ -75,11 +95,12 @@ fn find_inline_comment_start(raw: &str) -> Option<usize> {
 }
 
 pub fn parse_env_text_strict(text: &str, reject_invalid_lines: bool) -> Result<Vec<EnvEntry>> {
-    if text.len() > MAX_ENV_BYTES {
+    let stripped = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let source = Zeroizing::new(stripped.replace("\r\n", "\n").replace('\r', "\n"));
+    let effective_len = source.strip_suffix('\n').unwrap_or(&source).len();
+    if effective_len > MAX_ENV_BYTES {
         bail!("Stored .env exceeds 256 KiB limit.");
     }
-    let stripped = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let source = stripped.replace("\r\n", "\n").replace('\r', "\n");
     if has_disallowed_ctrl(&source) {
         bail!("Input contains NUL or unsupported control characters.");
     }
@@ -124,7 +145,7 @@ pub fn parse_env_text_strict(text: &str, reject_invalid_lines: bool) -> Result<V
             continue;
         };
 
-        let key = source[i..eq_index].trim();
+        let key = trim_js_whitespace(&source[i..eq_index]);
         if !is_valid_env_key(key) {
             if reject_invalid_lines {
                 bail!("Stored .env contains an invalid variable key: {key}");
@@ -245,7 +266,7 @@ pub fn parse_env_text_strict(text: &str, reject_invalid_lines: bool) -> Result<V
         };
         entries.push(EnvEntry {
             key: key.to_string(),
-            value: without_comment.trim().to_string(),
+            value: trim_js_whitespace(without_comment).to_string(),
         });
         i = segment_end.saturating_add(1).min(bytes.len());
     }

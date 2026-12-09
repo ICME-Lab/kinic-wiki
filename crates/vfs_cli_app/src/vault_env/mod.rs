@@ -7,14 +7,15 @@ pub mod commands;
 pub mod crypto;
 pub mod dotenv;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 
-use crate::cli::{ConnectionArgs, EnvCommand, EnvFormatArg};
+use crate::cli::{Command, ConnectionArgs, EnvCommand, EnvFormatArg, IdentityModeArg};
 use crate::identity::load_default_identity;
 
 use self::client::{CanisterVaultClient, resolve_vault_connection};
 use self::commands::{
-    EnvOutputFormat, execute_env_list, execute_env_pull, execute_env_push, execute_env_run,
+    EnvOutputFormat, RunEnvOptions, execute_env_list, execute_env_pull, execute_env_push,
+    execute_env_run,
 };
 
 impl From<EnvFormatArg> for EnvOutputFormat {
@@ -28,6 +29,24 @@ impl From<EnvFormatArg> for EnvOutputFormat {
 }
 
 pub async fn run_env_command(command: EnvCommand, connection: &ConnectionArgs) -> Result<()> {
+    if matches!(connection.identity_mode, IdentityModeArg::Anonymous) {
+        bail!(
+            "Vault `env` commands require an authenticated identity and cannot run with `--identity-mode anonymous`"
+        );
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        let cwd = std::env::current_dir()?;
+        let scope_root = crate::identity_policy::project_root(&cwd)?;
+        let cmd_for_policy = Command::Env {
+            command: command.clone(),
+        };
+        crate::identity_policy::check_workspace_grant_for_command(
+            std::path::Path::new(&home),
+            &scope_root,
+            &cmd_for_policy,
+        )?;
+    }
+
     let vault_canister_id_arg = match &command {
         EnvCommand::List {
             vault_canister_id, ..
@@ -101,11 +120,23 @@ pub async fn run_env_command(command: EnvCommand, connection: &ConnectionArgs) -
             secret,
             vault,
             no_override,
+            allow,
+            trust_shared_env,
             command,
             ..
         } => {
-            let status =
-                execute_env_run(&client, &secret, vault.as_deref(), no_override, &command).await?;
+            let status = execute_env_run(
+                &client,
+                &secret,
+                vault.as_deref(),
+                &RunEnvOptions {
+                    no_override,
+                    allow: allow.as_deref(),
+                    trust_shared_env,
+                },
+                &command,
+            )
+            .await?;
             if !status.success() {
                 let code = status.code().unwrap_or(1);
                 std::process::exit(code);

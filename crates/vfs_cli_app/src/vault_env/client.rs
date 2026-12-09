@@ -93,10 +93,25 @@ pub fn resolve_vault_connection(
 }
 
 fn is_local_replica(host: &str) -> bool {
-    let lower = host.to_ascii_lowercase();
-    lower.starts_with("http://127.0.0.1")
-        || lower.starts_with("http://localhost")
-        || lower.starts_with("http://[::1]")
+    let Ok(url) = reqwest::Url::parse(host) else {
+        return false;
+    };
+    if url.scheme() != "http" {
+        return false;
+    }
+    let Some(host_str) = url.host_str() else {
+        return false;
+    };
+    if host_str.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    let ip_str = host_str
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(host_str);
+    ip_str
+        .parse::<std::net::IpAddr>()
+        .is_ok_and(|ip| ip.is_loopback())
 }
 
 pub struct CanisterVaultClient {
@@ -259,5 +274,12 @@ mod tests {
         assert_eq!(local_resolved.replica_host, "http://127.0.0.1:8000");
         assert!(local_resolved.is_local);
         assert_eq!(local_resolved.canister_id.to_text(), "aaaaa-aa");
+
+        // Spoofed localhost prefix must NOT be classified as local.
+        assert!(!is_local_replica("http://localhost.example:8000"));
+        assert!(!is_local_replica("https://localhost:8000"));
+        assert!(is_local_replica("http://localhost:8000"));
+        assert!(is_local_replica("http://127.0.0.1:4943"));
+        assert!(is_local_replica("http://[::1]:8000"));
     }
 }

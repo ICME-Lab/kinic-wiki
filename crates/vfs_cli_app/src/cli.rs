@@ -1005,6 +1005,16 @@ pub enum EnvCommand {
         vault: Option<String>,
         #[arg(long, help = "Do not overwrite variables already set in the current environment")]
         no_override: bool,
+        #[arg(
+            long,
+            help = "Explicitly allowlist variable names to inject (comma-separated or repeated); required for blocked loader vars or untrusted shared Vaults"
+        )]
+        allow: Option<Vec<String>>,
+        #[arg(
+            long,
+            help = "Allow injecting arbitrary non-blocked variables from a shared Vault (requires trusting Vault editors with child process env)"
+        )]
+        trust_shared_env: bool,
         #[arg(long, help = "Override Vault canister ID (env: KINIC_VAULT_CANISTER_ID)")]
         vault_canister_id: Option<String>,
         #[arg(

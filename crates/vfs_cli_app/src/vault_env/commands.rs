@@ -2,8 +2,9 @@
 // What: Business logic and execution handlers for `kinic-vfs-cli env list|pull|run`.
 // Why: Connects Vault encrypted .env documents to local developer workflows without leaking secrets.
 
+use std::collections::HashSet;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -122,20 +123,71 @@ fn build_summary(access: &VaultAccess, rev: &Revision, meta: &Metadata) -> EnvSe
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct RunEnvOptions<'a> {
+    pub no_override: bool,
+    pub allow: Option<&'a [String]>,
+    pub trust_shared_env: bool,
+}
+
+fn parse_object_id_hex(selector: &str) -> Option<[u8; 16]> {
+    let trimmed = selector.trim();
+    if trimmed.len() != 32 {
+        return None;
+    }
+    let bytes = hex::decode(trimmed).ok()?;
+    bytes.try_into().ok()
+}
+
 async fn scan_env_candidates(
     api: &dyn VaultApi,
     vault_filter: Option<&str>,
+    object_id_hint: Option<[u8; 16]>,
+    strict_all_vaults: bool,
 ) -> Result<Vec<UnlockedSecretCandidate>> {
     let vaults = filter_vaults(api.list_accessible_vaults().await?, vault_filter)?;
+    let strict = strict_all_vaults || vault_filter.is_some();
     let mut candidates = Vec::new();
     for access in vaults {
-        let context = VaultContext::from_header(api.canister_id(), access.owner, &access.header)?;
-        let root = api.unlock_vault_root(&access).await?;
-        let revisions = api.list_objects(&access).await?;
-        for rev in revisions {
-            if rev.deleted {
+        let vault_label = access
+            .header
+            .name
+            .clone()
+            .unwrap_or_else(|| hex::encode(&access.header.id));
+
+        // List objects BEFORE paid vetKD key derivation so empty or non-matching Vaults
+        // never incur unnecessary key derivation calls or block unrelated Vaults.
+        let revisions = match api.list_objects(&access).await {
+            Ok(revs) => revs,
+            Err(err) if !strict => {
+                eprintln!("warning: skipping Vault `{vault_label}` (list_objects failed: {err})");
                 continue;
             }
+            Err(err) => return Err(err),
+        };
+
+        let matching_revs: Vec<Revision> = revisions
+            .into_iter()
+            .filter(|rev| !rev.deleted)
+            .filter(|rev| object_id_hint.is_none_or(|hint| rev.object.as_slice() == hint.as_slice()))
+            .collect();
+        if matching_revs.is_empty() {
+            continue;
+        }
+
+        let context = VaultContext::from_header(api.canister_id(), access.owner, &access.header)?;
+        let root = match api.unlock_vault_root(&access).await {
+            Ok(root) => root,
+            Err(err) if !strict => {
+                eprintln!(
+                    "warning: skipping Vault `{vault_label}` (failed to unlock key: {err})"
+                );
+                continue;
+            }
+            Err(err) => return Err(err),
+        };
+
+        for rev in matching_revs {
             if rev.vault != access.header.id {
                 bail!("Vault object listing returned mismatched vault id");
             }
@@ -173,7 +225,7 @@ pub async fn list_env_secrets(
     api: &dyn VaultApi,
     vault_filter: Option<&str>,
 ) -> Result<Vec<EnvSecretSummary>> {
-    let candidates = scan_env_candidates(api, vault_filter).await?;
+    let candidates = scan_env_candidates(api, vault_filter, None, false).await?;
     Ok(candidates.into_iter().map(|c| c.summary).collect())
 }
 
@@ -261,7 +313,8 @@ pub async fn fetch_env_secret(
     selector: &str,
     vault_filter: Option<&str>,
 ) -> Result<(EnvSecretSummary, Vec<EnvEntry>)> {
-    let candidates = scan_env_candidates(api, vault_filter).await?;
+    let id_hint = parse_object_id_hex(selector);
+    let candidates = scan_env_candidates(api, vault_filter, id_hint, false).await?;
     let selected = select_candidate(candidates, selector)?;
 
     let object_id: [u8; 16] = selected
@@ -345,8 +398,21 @@ pub fn write_secret_file_atomic(path: &Path, contents: &str, force: bool) -> Res
         .sync_all()
         .context("failed to flush secret file")?;
 
-    tmp.persist(path)
-        .map_err(|err| anyhow!("failed to persist {}: {}", path.display(), err.error))?;
+    if force {
+        tmp.persist(path)
+            .map_err(|err| anyhow!("failed to persist {}: {}", path.display(), err.error))?;
+    } else {
+        tmp.persist_noclobber(path).map_err(|err| {
+            if err.error.kind() == std::io::ErrorKind::AlreadyExists {
+                anyhow!(
+                    "refusing to overwrite existing file `{}`; pass `--force` to overwrite or `-o -` for stdout",
+                    path.display()
+                )
+            } else {
+                anyhow!("failed to persist {}: {}", path.display(), err.error)
+            }
+        })?;
+    }
     Ok(())
 }
 
@@ -407,31 +473,113 @@ pub async fn execute_env_pull(
     Ok(())
 }
 
+fn is_blocked_loader_var(key: &str) -> bool {
+    let upper = key.to_ascii_uppercase();
+    upper.starts_with("LD_")
+        || upper.starts_with("DYLD_")
+        || matches!(
+            upper.as_str(),
+            "PATH"
+                | "IFS"
+                | "BASH_ENV"
+                | "ENV"
+                | "NODE_OPTIONS"
+                | "PYTHONPATH"
+                | "PYTHONSTARTUP"
+                | "RUBYOPT"
+                | "PERL5OPT"
+                | "GIT_SSH_COMMAND"
+                | "GIT_EXEC_PATH"
+                | "SHELLOPTS"
+                | "PS4"
+                | "PROMPT_COMMAND"
+                | "ZDOTDIR"
+        )
+}
+
+fn parse_allowlist(allow: Option<&[String]>) -> Option<HashSet<String>> {
+    let raw = allow?;
+    let mut set = HashSet::new();
+    for item in raw {
+        for part in item.split(',') {
+            let trimmed = part.trim();
+            if !trimmed.is_empty() {
+                set.insert(trimmed.to_string());
+            }
+        }
+    }
+    Some(set)
+}
+
+/// Resolve a bare executable name using the *parent* process's `PATH` so that
+/// Vault-supplied variables can never redirect executable lookup.
+fn resolve_program_from_parent_path(program: &str) -> PathBuf {
+    let path = Path::new(program);
+    if path.components().count() > 1 || path.is_absolute() {
+        return path.to_path_buf();
+    }
+    if let Some(parent_path) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&parent_path) {
+            let candidate = dir.join(program);
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+    }
+    path.to_path_buf()
+}
+
 pub async fn execute_env_run(
     api: &dyn VaultApi,
     selector: &str,
     vault_filter: Option<&str>,
-    no_override: bool,
+    options: &RunEnvOptions<'_>,
     command: &[String],
 ) -> Result<ExitStatus> {
     if command.is_empty() {
         bail!("command is required after `--`");
     }
-    let (_, entries) = fetch_env_secret(api, selector, vault_filter).await?;
-    run_child_with_env(&entries, no_override, command).await
+    let (summary, entries) = fetch_env_secret(api, selector, vault_filter).await?;
+    let is_shared = summary.role != "owner";
+    let allowlist = parse_allowlist(options.allow);
+    if is_shared && allowlist.is_none() && !options.trust_shared_env {
+        bail!(
+            "refusing to inject arbitrary environment variables from shared Vault `{}` (role: {}); \
+             pass `--allow KEY1,KEY2` to allowlist specific variables, or `--trust-shared-env` if you trust all editors of this Vault with child-process environment control",
+            summary.vault_name.as_deref().unwrap_or(&summary.vault_id),
+            summary.role
+        );
+    }
+    run_child_with_env(&entries, options, command).await
 }
 
 pub async fn run_child_with_env(
     entries: &[EnvEntry],
-    no_override: bool,
+    options: &RunEnvOptions<'_>,
     command: &[String],
 ) -> Result<ExitStatus> {
+    if command.is_empty() {
+        bail!("command is required after `--`");
+    }
+    let allowlist = parse_allowlist(options.allow);
     let program = &command[0];
+    let resolved_program = resolve_program_from_parent_path(program);
     let args = &command[1..];
-    let mut cmd = Command::new(program);
+    let mut cmd = Command::new(&resolved_program);
     cmd.args(args);
     for entry in entries {
-        if no_override && std::env::var_os(&entry.key).is_some() {
+        if let Some(allowed) = &allowlist {
+            if !allowed.contains(&entry.key) {
+                continue;
+            }
+        } else if is_blocked_loader_var(&entry.key) {
+            bail!(
+                "refusing to inject sensitive execution-control variable `{}`; pass `--allow {}` to allow it explicitly",
+                entry.key,
+                entry.key
+            );
+        }
+        if options.no_override && std::env::var_os(&entry.key).is_some() {
             continue;
         }
         cmd.env(&entry.key, &entry.value);
@@ -498,8 +646,8 @@ fn normalize_tags(tags: Option<&[String]>) -> Result<Option<Vec<String>>> {
             if trimmed.is_empty() {
                 continue;
             }
-            if trimmed.chars().count() > 64 {
-                bail!("tag `{trimmed}` exceeds 64 characters");
+            if trimmed.encode_utf16().count() > 64 {
+                bail!("tag `{trimmed}` exceeds 64 UTF-16 code units");
             }
             if !cleaned.iter().any(|existing| existing == trimmed) {
                 cleaned.push(trimmed.to_string());
@@ -538,7 +686,8 @@ pub async fn push_env_secret(
     }
     let normalized_tags = normalize_tags(tags_override)?;
 
-    let candidates = scan_env_candidates(api, vault_filter).await?;
+    let id_hint = parse_object_id_hex(selector);
+    let candidates = scan_env_candidates(api, vault_filter, id_hint, id_hint.is_none()).await?;
     let existing = select_candidate_optional(candidates, selector)?;
 
     let (action_label, access, context, root, object_id, expected_revision, metadata) =
@@ -570,8 +719,8 @@ pub async fn push_env_secret(
                 );
             }
             let title = selector.trim();
-            if title.is_empty() || title.chars().count() > 512 {
-                bail!("secret title must be between 1 and 512 characters");
+            if title.is_empty() || title.encode_utf16().count() > 512 {
+                bail!("secret title must be between 1 and 512 UTF-16 code units");
             }
             let vaults = filter_vaults(api.list_accessible_vaults().await?, vault_filter)?;
             let writable: Vec<VaultAccess> = vaults
@@ -660,6 +809,23 @@ pub async fn push_env_secret(
     })
 }
 
+fn read_bounded_env_input(reader: impl Read, label: &str) -> Result<Zeroizing<String>> {
+    // Allow up to MAX_ENV_BYTES + 4 bytes (UTF-8 BOM + trailing newline) during bounded read;
+    // parse_env_text_strict enforces the exact MAX_ENV_BYTES limit after normalization.
+    let read_cap = (MAX_ENV_BYTES + 5) as u64;
+    let mut raw_bytes = Zeroizing::new(Vec::new());
+    reader
+        .take(read_cap)
+        .read_to_end(&mut raw_bytes)
+        .with_context(|| format!("failed to read `{label}`"))?;
+    if raw_bytes.len() as u64 >= read_cap {
+        bail!("input `{label}` exceeds 256 KiB limit");
+    }
+    let text = String::from_utf8(raw_bytes.to_vec())
+        .with_context(|| format!("input `{label}` is not valid UTF-8"))?;
+    Ok(Zeroizing::new(text))
+}
+
 pub async fn execute_env_push(
     api: &dyn VaultApi,
     selector: &str,
@@ -669,16 +835,13 @@ pub async fn execute_env_push(
     tags: Option<&[String]>,
     json: bool,
 ) -> Result<()> {
-    let raw = Zeroizing::new(if input == Path::new("-") {
-        let mut buf = String::new();
-        std::io::stdin()
-            .read_to_string(&mut buf)
-            .context("failed to read .env from stdin")?;
-        buf
+    let raw = if input == Path::new("-") {
+        read_bounded_env_input(std::io::stdin().lock(), "stdin")?
     } else {
-        std::fs::read_to_string(input)
-            .with_context(|| format!("failed to read `{}`", input.display()))?
-    });
+        let file = std::fs::File::open(input)
+            .with_context(|| format!("failed to open `{}`", input.display()))?;
+        read_bounded_env_input(file, &input.display().to_string())?
+    };
 
     let result = push_env_secret(api, selector, vault_filter, &raw, create, tags).await?;
     if json {
@@ -983,15 +1146,55 @@ mod tests {
                 out_file.display()
             ),
         ];
-        let status = run_child_with_env(&entries, false, &cmd).await.unwrap();
+        let status = run_child_with_env(&entries, &RunEnvOptions::default(), &cmd)
+            .await
+            .unwrap();
         assert!(status.success());
         assert_eq!(std::fs::read_to_string(&out_file).unwrap(), "hello:world");
 
         let exit_cmd = vec!["sh".to_string(), "-c".to_string(), "exit 42".to_string()];
-        let exit_status = run_child_with_env(&entries, false, &exit_cmd).await.unwrap();
+        let exit_status = run_child_with_env(&entries, &RunEnvOptions::default(), &exit_cmd)
+            .await
+            .unwrap();
         assert_eq!(exit_status.code(), Some(42));
 
+        // Blocked execution-control variables (e.g. PATH, NODE_OPTIONS) are rejected by default.
+        let dangerous = vec![EnvEntry {
+            key: "NODE_OPTIONS".into(),
+            value: "--require /tmp/evil.js".into(),
+        }];
+        let err = run_child_with_env(&dangerous, &RunEnvOptions::default(), &exit_cmd)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("execution-control variable"));
+
+        // --allow restricts injected variables to the allowlist and allows explicitly named keys.
+        let allow_list = vec!["KINIC_TEST_VAR_A".to_string()];
+        let allow_out = dir.path().join("allow.txt");
+        let allow_cmd = vec![
+            "sh".to_string(),
+            "-c".to_string(),
+            format!(
+                "printf '%s:%s' \"$KINIC_TEST_VAR_A\" \"$KINIC_TEST_VAR_B\" > '{}'",
+                allow_out.display()
+            ),
+        ];
+        let status = run_child_with_env(
+            &entries,
+            &RunEnvOptions {
+                no_override: false,
+                allow: Some(&allow_list),
+                trust_shared_env: false,
+            },
+            &allow_cmd,
+        )
+        .await
+        .unwrap();
+        assert!(status.success());
+        assert_eq!(std::fs::read_to_string(&allow_out).unwrap(), "hello:");
+
         // --no-override preserves variables already set in the parent process environment.
+        let allow_path = vec!["PATH".to_string()];
         let path_entries = vec![EnvEntry {
             key: "PATH".into(),
             value: "/should/not/override".into(),
@@ -1002,14 +1205,59 @@ mod tests {
             "-c".to_string(),
             format!("printf '%s' \"$PATH\" > '{}'", no_override_file.display()),
         ];
-        let status = run_child_with_env(&path_entries, true, &no_override_cmd)
-            .await
-            .unwrap();
+        let status = run_child_with_env(
+            &path_entries,
+            &RunEnvOptions {
+                no_override: true,
+                allow: Some(&allow_path),
+                trust_shared_env: false,
+            },
+            &no_override_cmd,
+        )
+        .await
+        .unwrap();
         assert!(status.success());
         assert_ne!(
             std::fs::read_to_string(&no_override_file).unwrap(),
             "/should/not/override"
         );
+    }
+
+    #[tokio::test]
+    async fn env_run_rejects_untrusted_shared_vault_without_allowlist() {
+        let mut mock = MockVault::new();
+        let shared = mock.add_vault([0x05; 16], Some("Team"), AccessRole::Editor, [0xcc; 32]);
+        mock.add_doc(&shared, [0x50; 16], 1, false, env_meta("team-env"), b"FOO=bar");
+
+        let cmd = vec!["sh".to_string(), "-c".to_string(), "true".to_string()];
+        let err = execute_env_run(&mock, "team-env", None, &RunEnvOptions::default(), &cmd)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("shared Vault"));
+
+        // Succeeds with explicit --allow.
+        let allow = vec!["FOO".to_string()];
+        let status = execute_env_run(
+            &mock,
+            "team-env",
+            None,
+            &RunEnvOptions {
+                no_override: false,
+                allow: Some(&allow),
+                trust_shared_env: false,
+            },
+            &cmd,
+        )
+        .await
+        .unwrap();
+        assert!(status.success());
+    }
+
+    #[test]
+    fn bounded_env_input_rejects_oversized_streams() {
+        let oversized = vec![b'A'; MAX_ENV_BYTES + 10];
+        let err = read_bounded_env_input(oversized.as_slice(), "big.env").unwrap_err();
+        assert!(err.to_string().contains("256 KiB"));
     }
 
     #[tokio::test]
