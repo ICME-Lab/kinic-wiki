@@ -1,0 +1,49 @@
+name: Publish Official MCP Registry
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Validate server.json only without publishing"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    name: Publish server.json via GitHub OIDC
+    runs-on: ubuntu-latest
+    env:
+      MCP_PUBLISHER_VERSION: "1.8.23"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install and verify mcp-publisher
+        shell: bash
+        run: |
+          set -euo pipefail
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/v${MCP_PUBLISHER_VERSION}"
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          checksums="registry_${MCP_PUBLISHER_VERSION}_checksums.txt"
+
+          curl -fsSLO "${base_url}/${archive}"
+          curl -fsSLO "${base_url}/${checksums}"
+          grep " ${archive}\$" "${checksums}" | sha256sum -c -
+
+          tar -xzf "${archive}" mcp-publisher
+          install -m 0755 mcp-publisher /usr/local/bin/mcp-publisher
+          mcp-publisher --version
+
+      - name: Validate server.json
+        run: mcp-publisher validate
+
+      - name: Authenticate via GitHub OIDC and publish
+        if: ${{ !inputs.dry_run }}
+        run: |
+          mcp-publisher login github-oidc
+          mcp-publisher publish
