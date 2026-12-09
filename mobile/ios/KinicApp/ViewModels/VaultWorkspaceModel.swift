@@ -1486,6 +1486,11 @@ final class VaultWorkspaceModel {
                 meta: VaultMetadata(kind: .note, title: "SSH & Recovery Checklist", favorite: true, tags: ["ops"]),
                 plain: Data("1. Keep two Internet Identity passkeys registered.\n2. Export a backup quarterly.".utf8)
             ),
+            makeRecord(
+                byte: 13,
+                meta: VaultMetadata(kind: .note, title: "Production API .env", mime: "text/x-dotenv", favorite: true, tags: ["env", "prod"]),
+                plain: Data("APP_ENV=production\nAPI_ENDPOINT=https://api.example.com/v1/vault/sync\nSERVICE_TOKEN=demo-token-placeholder-001".utf8)
+            ),
         ]
 
         let snapshot = VaultAutoFillSnapshot(context: context, records: records)

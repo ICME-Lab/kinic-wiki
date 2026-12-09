@@ -239,4 +239,43 @@ final class VaultUITests: XCTestCase {
         copyButton.tap()
         XCTAssertTrue(app.buttons["Copied"].waitForExistence(timeout: 5))
     }
+
+    @MainActor
+    func testEnvSecretsMaskRevealAndPreserveMimeOnEdit() {
+        let app = launchVault(screen: "list")
+
+        let envRow = app.staticTexts["Production API .env"].firstMatch
+        XCTAssertTrue(envRow.waitForExistence(timeout: 10))
+        envRow.tap()
+
+        // Default state must mask secrets and identify as Env / Secrets.
+        XCTAssertTrue(app.navigationBars["Env / Secrets"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Secrets are hidden by default."].waitForExistence(timeout: 5))
+
+        // Reveal secrets and verify plaintext appears.
+        let revealButton = app.buttons["Reveal Secrets"].firstMatch
+        XCTAssertTrue(revealButton.waitForExistence(timeout: 5))
+        revealButton.tap()
+        XCTAssertTrue(app.buttons["Hide Secrets"].firstMatch.waitForExistence(timeout: 5))
+
+        // Open Edit sheet -> must use Edit Env / Secrets title and preserve mime on save.
+        let editButton = app.buttons["Edit"]
+        XCTAssertTrue(editButton.waitForExistence(timeout: 5))
+        editButton.tap()
+        XCTAssertTrue(app.navigationBars["Edit Env / Secrets"].waitForExistence(timeout: 5))
+
+        let saveButton = app.buttons["Save"]
+        XCTAssertTrue(saveButton.waitForExistence(timeout: 5))
+        saveButton.tap()
+
+        // Back on detail -> still Env / Secrets with updated revision.
+        XCTAssertTrue(app.navigationBars["Env / Secrets"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Revision 2 · End-to-end encrypted"].waitForExistence(timeout: 8))
+
+        // Navigate back and reopen -> auto re-masked.
+        app.navigationBars["Env / Secrets"].buttons["Back"].tap()
+        XCTAssertTrue(envRow.waitForExistence(timeout: 5))
+        envRow.tap()
+        XCTAssertTrue(app.staticTexts["Secrets are hidden by default."].waitForExistence(timeout: 5))
+    }
 }
