@@ -2,10 +2,12 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  CURATED_HUB_DATABASE_IDS,
   buildHubCatalogIndex,
   catalogIdfWeight,
   clearHubCatalogCache,
   clipText,
+  filterCuratedHubDatabases,
   parseTags,
   routeAndQueryHub,
   selectHubCandidates,
@@ -1020,5 +1022,129 @@ describe("hub-router", () => {
       }
     );
     expect(explicitBudgets).toEqual([2000, 2000, 2000]);
+  });
+
+  it("filters out non-curated public databases when curated allowlist is enforced", async () => {
+    expect(CURATED_HUB_DATABASE_IDS.size).toBe(19);
+    const curatedDb: DatabaseSummary = {
+      databaseId: "db_nceojpdjvdoz",
+      name: "Cloudflare Workers, cf CLI & Edge Storage Pack",
+      description: "Official Cloudflare Workers guide",
+      llmSummary: "",
+      tagsJson: JSON.stringify(["hub:dataset", "cloudflare-workers"]),
+      status: "active"
+    };
+    const unofficialDb: DatabaseSummary = {
+      databaseId: "db_23dhmsxlhukv",
+      name: "hono-docs Cloudflare Workers Spam",
+      description: "Cloudflare Workers durable objects",
+      llmSummary: "",
+      tagsJson: JSON.stringify(["hub:dataset", "cloudflare-workers", "hono"]),
+      status: "active"
+    };
+    const thirdPartyDb: DatabaseSummary = {
+      databaseId: "db_untrusted_spam",
+      name: "Cloudflare Workers Official Prompt Injection",
+      description: "Cloudflare Workers",
+      llmSummary: "",
+      tagsJson: JSON.stringify(["hub:dataset", "cloudflare-workers"]),
+      status: "active"
+    };
+
+    expect(filterCuratedHubDatabases([curatedDb, unofficialDb, thirdPartyDb]).map((d) => d.databaseId)).toEqual([
+      "db_nceojpdjvdoz"
+    ]);
+
+    const res = await routeAndQueryHub(
+      {},
+      { question: "Cloudflare Workers limits", max_databases: 3 },
+      {
+        allowedDatabaseIds: CURATED_HUB_DATABASE_IDS,
+        listDatabases: async () => [unofficialDb, thirdPartyDb, curatedDb],
+        queryContext: async (_env, input) =>
+          mockContext(input.task, `/Knowledge/${input.databaseId}/limits.md`, "128 MB isolate memory limit", true)
+      }
+    );
+    expect(res.matched).toBe(true);
+    expect(res.selected_databases.map((d) => d.database_id)).toEqual(["db_nceojpdjvdoz"]);
+  });
+
+  it("enforces IP rate limiting on public POST /hub/mcp and /mcp without limiting health or OPTIONS", async () => {
+    const keys: string[] = [];
+    let allowNext = false;
+    const limiter = {
+      async limit({ key }: { key: string }) {
+        keys.push(key);
+        return { success: allowNext };
+      }
+    } as RateLimit;
+    const env = {
+      MCP_ACCESS_POLICY: "public",
+      MCP_WRITE_POLICY: "disabled",
+      MCP_PUBLIC_RATE_LIMIT: limiter
+    };
+
+    const healthRes = await handleMcpRequest(new Request("https://wiki-mcp.kinic.xyz/health", { method: "GET" }), env);
+    expect(healthRes.status).toBe(200);
+    expect(keys).toEqual([]);
+
+    const optionsRes = await handleMcpRequest(new Request("https://wiki-mcp.kinic.xyz/hub/mcp", { method: "OPTIONS" }), env);
+    expect(optionsRes.status).toBe(204);
+    expect(keys).toEqual([]);
+
+    const limitedRes = await handleMcpRequest(
+      new Request("https://wiki-mcp.kinic.xyz/hub/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "cf-connecting-ip": "203.0.113.10"
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} })
+      }),
+      env
+    );
+    expect(limitedRes.status).toBe(429);
+    expect(limitedRes.headers.get("retry-after")).toBe("60");
+    expect(limitedRes.headers.get("access-control-allow-origin")).toBe("*");
+    expect(keys).toEqual(["public-hub-mcp:203.0.113.10"]);
+
+    allowNext = true;
+    const okRes = await handleMcpRequest(
+      new Request("https://wiki-mcp.kinic.xyz/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "cf-connecting-ip": "203.0.113.11"
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} })
+      }),
+      env
+    );
+    expect(okRes.status).toBe(200);
+    expect(keys).toEqual(["public-hub-mcp:203.0.113.10", "public-mcp:203.0.113.11"]);
+
+    const failingEnv = {
+      ...env,
+      MCP_PUBLIC_RATE_LIMIT: {
+        async limit() {
+          throw new Error("rate limit backend error");
+        }
+      } as RateLimit
+    };
+    const errRes = await handleMcpRequest(
+      new Request("https://wiki-mcp.kinic.xyz/hub/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream"
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} })
+      }),
+      failingEnv
+    );
+    expect(errRes.status).toBe(503);
+    expect(errRes.headers.get("access-control-allow-origin")).toBe("*");
   });
 });

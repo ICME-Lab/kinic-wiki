@@ -1,5 +1,5 @@
 import apiGuidance from "@kinic/vfs-client-core/api-guidance" with { type: "json" };
-import { routeAndQueryHub, type AskHubInput } from "./hub-router.js";
+import { CURATED_HUB_DATABASE_IDS, filterCuratedHubDatabases, routeAndQueryHub, type AskHubInput } from "./hub-router.js";
 import { retrievalSearch } from "./retrieval-search.js";
 import { RetrievalSearchUnavailable } from "./vfs.js";
 // Where: workers/wiki-mcp/src/index.ts
@@ -530,6 +530,29 @@ export async function handleMcpRequest(
       );
     }
 
+    if (accessPolicy === "public" && env.MCP_PUBLIC_RATE_LIMIT) {
+      let rateLimitAllowed: boolean;
+      try {
+        const clientAddress = request.headers.get("cf-connecting-ip")?.trim() || "unknown";
+        const key = isHubEndpoint ? `public-hub-mcp:${clientAddress}` : `public-mcp:${clientAddress}`;
+        rateLimitAllowed = (await env.MCP_PUBLIC_RATE_LIMIT.limit({ key })).success;
+      } catch {
+        return withCors(
+          Response.json({ error: "temporarily_unavailable" }, { status: 503, headers: { "cache-control": "no-store" } }),
+          "POST,OPTIONS"
+        );
+      }
+      if (!rateLimitAllowed) {
+        return withCors(
+          Response.json(
+            { error: "rate_limit_exceeded", message: "Too many requests. Please retry after 60 seconds." },
+            { status: 429, headers: { "retry-after": "60", "cache-control": "no-store" } }
+          ),
+          "POST,OPTIONS"
+        );
+      }
+    }
+
     let parsedBody: unknown;
     const parsed = await parseJsonBody(request);
     if (!parsed.ok) {
@@ -637,7 +660,12 @@ export function createServer(
       annotations: TOOL_ANNOTATIONS,
       _meta: readToolMeta
     },
-    async ({ query, limit }) => toToolResult(await findDatabases(env, { query, limit }))
+    async ({ query, limit }) =>
+      toToolResult(
+        await findDatabases(env, { query, limit }, {
+          allowedDatabaseIds: options.hubMode ? CURATED_HUB_DATABASE_IDS : null
+        })
+      )
   );
 
   server.registerTool(
@@ -1079,10 +1107,14 @@ type NodeReadRequest = { databaseId: string; path: string };
 type ReadWikiNode = WikiNode & { contentTruncated?: boolean };
 type NodeReadResult = { node: ReadWikiNode | null; error: string | null };
 
-export async function findDatabases(env: RuntimeEnv, input: FindDatabasesInput) {
+export async function findDatabases(
+  env: RuntimeEnv,
+  input: FindDatabasesInput,
+  options: { allowedDatabaseIds?: ReadonlySet<string> | null } = {}
+) {
   const query = normalizeQuery(input.query ?? "");
   const limit = clampInt(input.limit, DEFAULT_DATABASE_LIMIT, MAX_DATABASE_LIMIT);
-  const databases = await listDatabases(env);
+  const databases = filterCuratedHubDatabases(await listDatabases(env), options.allowedDatabaseIds ?? null);
   const ranked = rankDatabases(databases, query);
   const filtered = query ? ranked.filter(({ score }) => score > 0) : ranked;
   return {

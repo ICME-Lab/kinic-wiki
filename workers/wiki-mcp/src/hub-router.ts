@@ -1,4 +1,18 @@
+import curatedHubDatabases from "../../../shared/curated-hub-databases.json" with { type: "json" };
 import { listDatabases, queryContext, type DatabaseSummary, type QueryContext, type RuntimeEnv } from "./vfs.js";
+
+export const CURATED_HUB_DATABASE_IDS: ReadonlySet<string> = new Set([
+  ...curatedHubDatabases.global,
+  ...curatedHubDatabases.japan
+]);
+
+export function filterCuratedHubDatabases(
+  databases: DatabaseSummary[],
+  allowedDatabaseIds: ReadonlySet<string> | null = CURATED_HUB_DATABASE_IDS
+): DatabaseSummary[] {
+  if (!allowedDatabaseIds) return databases;
+  return databases.filter((db) => allowedDatabaseIds.has(db.databaseId));
+}
 
 export type ScoredHubCandidate = { database: DatabaseSummary; tags: string[]; score: number };
 
@@ -50,6 +64,7 @@ export type HubRouterDeps = {
   ) => Promise<QueryContext>;
   databaseUrl?: (env: RuntimeEnv, databaseId: string) => string;
   now?: () => number;
+  allowedDatabaseIds?: ReadonlySet<string> | null;
 };
 
 const STOP_WORDS = new Set([
@@ -363,15 +378,25 @@ export function selectHubCandidates(
 }
 
 async function loadPublicCatalogIndex(env: RuntimeEnv, deps: HubRouterDeps): Promise<HubCatalogIndex> {
+  const allowedIds = deps.allowedDatabaseIds !== undefined
+    ? deps.allowedDatabaseIds
+    : deps.listDatabases
+      ? null
+      : CURATED_HUB_DATABASE_IDS;
+  const useCache = deps.allowedDatabaseIds === undefined || deps.allowedDatabaseIds === CURATED_HUB_DATABASE_IDS;
   const now = (deps.now ?? Date.now)();
-  const key = `${env.KINIC_WIKI_IC_HOST ?? ""}\0${env.KINIC_WIKI_CANISTER_ID ?? ""}`;
-  const cached = publicCatalogCache.get(key);
-  if (cached && cached.expiresAt > now) return cached.index;
+  const scope = allowedIds ? "curated" : "all";
+  const key = `${env.KINIC_WIKI_IC_HOST ?? ""}\0${env.KINIC_WIKI_CANISTER_ID ?? ""}\0${scope}`;
+  if (useCache) {
+    const cached = publicCatalogCache.get(key);
+    if (cached && cached.expiresAt > now) return cached.index;
+  }
 
   const startEpoch = cacheEpoch;
-  const databases = await (deps.listDatabases ?? listDatabases)(env);
+  const rawDatabases = await (deps.listDatabases ?? listDatabases)(env);
+  const databases = filterCuratedHubDatabases(rawDatabases, allowedIds);
   const index = buildHubCatalogIndex(databases);
-  if (databases.length > 0 && startEpoch === cacheEpoch) {
+  if (useCache && databases.length > 0 && startEpoch === cacheEpoch) {
     const latest = publicCatalogCache.get(key);
     if (!latest || latest.expiresAt <= now) {
       publicCatalogCache.set(key, { index, expiresAt: now + PUBLIC_CATALOG_CACHE_TTL_MS, epoch: startEpoch });

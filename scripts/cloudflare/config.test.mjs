@@ -66,6 +66,20 @@ for (const [project, mode, fixture, filename] of targets) {
           MCP_REVIEW_ACCESS_VERSION: "muse-review-20261112-462627c2"
         };
       }
+      // Public MCP rate limiting was added after migration. Keep the historical
+      // wrangler.jsonc fixture unchanged and require the exact new binding in public mode.
+      if (project === "workers/wiki-mcp" && mode === "public" && field === "ratelimits") {
+        expected = [
+          {
+            name: "MCP_PUBLIC_RATE_LIMIT",
+            namespace_id: "7802030",
+            simple: {
+              limit: 60,
+              period: 60
+            }
+          }
+        ];
+      }
       assert.deepEqual(normalized(field, native[field], native.name), normalized(field, expected, legacy.name), field);
     }
     if (project === "workers/wiki-assistant") {

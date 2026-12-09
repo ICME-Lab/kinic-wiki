@@ -41,6 +41,7 @@ export type RuntimeEnv = {
   MCP_PUBLIC_ORIGIN?: string;
   MCP_KEY_ENCRYPTION_KEY?: string;
   MCP_AUTH_STATE?: DurableObjectNamespace<McpAuthStateV5>;
+  MCP_PUBLIC_RATE_LIMIT?: RateLimit;
   MCP_REGISTRATION_RATE_LIMIT?: RateLimit;
   MCP_REVIEW_LOGIN_RATE_LIMIT?: RateLimit;
   MCP_REVIEW_LOGIN_ENABLED?: string;
