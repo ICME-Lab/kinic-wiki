@@ -1,6 +1,6 @@
 # kinic-vfs-cli
 
-Operator CLI for Kinic Wiki databases and Skill Registry packages.
+Operator CLI for Kinic Wiki databases, Skill Registry packages, and Kinic Vault encrypted `.env` secrets.
 
 ## Install
 
@@ -24,6 +24,17 @@ Supported platforms:
 
 - macOS arm64
 - Linux x64
+
+## Vault `.env` Secrets
+
+List, pull, push, or inject encrypted `.env` secrets stored in [Kinic Vault](https://vault.kinic.xyz) without writing plaintext to disk during `run`:
+
+```bash
+kinic-vfs-cli env list --json
+kinic-vfs-cli env pull "my-app/.env" -o .env --force
+kinic-vfs-cli env push "my-app/.env" -i .env --create
+kinic-vfs-cli env run "my-app/.env" -- npm run dev
+```
 
 ## Codex Plugin
 

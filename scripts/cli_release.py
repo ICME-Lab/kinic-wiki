@@ -71,13 +71,30 @@ class Release:
             if not match or actual != match[1].lower():
                 raise ValueError(f'checksum mismatch or malformed checksum for {archive.name}')
 
+    def _find_draft_release(self):
+        pages = json.loads(
+            self.gh('api', '--paginate', '--slurp', f'repos/{self.repository}/releases?per_page=100')
+        )
+        matches = [
+            rel for page in pages for rel in page
+            if rel.get('tag_name') == self.tag
+        ]
+        if len(matches) > 1:
+            raise ValueError(f'multiple GitHub Releases match tag {self.tag}')
+        return matches[0] if matches else None
+
     def metadata(self, commit, allow_missing=False):
         try:
             release = json.loads(self.gh('api', f'repos/{self.repository}/releases/tags/{self.tag}'))
         except subprocess.CalledProcessError as error:
-            if allow_missing and '(HTTP 404)' in (error.stderr or ''):
-                return None
-            raise
+            if '(HTTP 404)' not in (error.stderr or ''):
+                raise
+            # GitHub's /releases/tags/{tag} endpoint returns 404 for draft releases.
+            release = self._find_draft_release()
+            if release is None:
+                if allow_missing:
+                    return None
+                raise
         if release['tag_name'] != self.tag:
             raise ValueError('GitHub Release tag mismatch')
         # A mutable branch name is not evidence of the source commit of existing assets.
