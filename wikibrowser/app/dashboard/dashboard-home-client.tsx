@@ -583,7 +583,7 @@ export function DashboardHomeClient() {
         />
 
         {principal ? (
-          <div className="grid gap-5">
+          <div className="grid min-w-0 grid-cols-1 gap-5">
             {loadState === "ready" && myDatabases.length === 0 && !pendingHubClip ? (
               <MemoryOnboardingCard
                 creating={creating}
@@ -609,15 +609,15 @@ export function DashboardHomeClient() {
             />
           </div>
         ) : (
-          <div className="grid gap-5">
+          <div className="grid min-w-0 grid-cols-1 gap-5">
             <ConnectAiCard />
-            <section className="rounded-lg border border-line bg-paper shadow-sm">
+            <section className="min-w-0 overflow-hidden rounded-lg border border-line bg-paper shadow-sm">
               <div className="flex flex-col gap-3 border-b border-line px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
+                <div className="min-w-0">
                   <h2 className="text-sm font-semibold text-ink">Public databases</h2>
                   <p className="mt-1 text-xs leading-5 text-muted">Browse public knowledge without signing in, or sign in with your passkey / Internet Identity to create your free personal memory.</p>
                 </div>
-                {createDatabaseAction}
+                <div className="shrink-0">{createDatabaseAction}</div>
               </div>
               <DatabaseBody createDatabaseAction={createDatabaseAction} cyclesConfig={cyclesConfig} loading={loadState === "loading"} myDatabases={myDatabases} principal={principal} publicDatabases={publicDatabases} publicError={publicError} purchasedDatabases={purchasedDatabases} />
             </section>

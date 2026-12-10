@@ -69,7 +69,7 @@ export function ConnectAiCard({ defaultCollapsed = false }: { defaultCollapsed?:
   return (
     <section
       id="connect-ai"
-      className="rounded-2xl border border-line bg-white p-5 shadow-sm sm:p-6"
+      className="min-w-0 rounded-2xl border border-line bg-white p-5 shadow-sm sm:p-6"
       aria-labelledby="connect-ai-heading"
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
