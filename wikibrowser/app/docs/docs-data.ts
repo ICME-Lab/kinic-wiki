@@ -16,6 +16,11 @@ export type SkillDoc = DocsLink & {
 
 export const primaryDocs: DocsLink[] = [
   {
+    href: "/docs/connect",
+    title: "Connect AI",
+    description: "Connect ChatGPT & Codex (official app), Claude Code (Private Remote MCP), or the free no-login Public Knowledge Hub."
+  },
+  {
     href: "/vault",
     title: "Private Vault",
     description: "End-to-end browser-encrypted passwords, .env secrets, private notes, and files isolated from Kinic Wiki."

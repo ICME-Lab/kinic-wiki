@@ -12,6 +12,7 @@ const STATIC_PATHS = [
   "/vault",
   "/ios",
   "/docs",
+  "/docs/connect",
   "/docs/ios",
   "/docs/clipper",
   "/docs/cli",

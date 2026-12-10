@@ -559,6 +559,7 @@ export function formatLlmsTxt(
     "",
     `- [Home & Live MCP Demo](${origin}/)`,
     `- [Documentation](${origin}/docs)`,
+    `- [Connect AI (ChatGPT, Codex & Claude)](${origin}/docs/connect)`,
     `- [CLI Guide](${origin}/docs/cli)`,
     `- [MCP Skill Guide](${origin}/docs/skills/mcp)`,
     `- [iOS App](${origin}/ios)`,

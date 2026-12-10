@@ -51,6 +51,7 @@ test("publishes all public routes in the sitemap", async ({ request }) => {
   for (const path of [
     "/",
     "/ios",
+    "/docs/connect",
     "/docs/ios",
     "/docs/clipper",
     "/docs/skills/query",

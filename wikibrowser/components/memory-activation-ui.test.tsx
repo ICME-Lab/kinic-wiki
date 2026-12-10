@@ -3,7 +3,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Identity } from "@icp-sdk/core/agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ConnectAiCard } from "@/components/connect-ai-card";
 import { MemoryOnboardingCard } from "@/components/memory-onboarding-card";
 import { SourceCapturePanel } from "@/components/source-capture-panel";
 
@@ -54,17 +53,6 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-});
-
-describe("ConnectAiCard", () => {
-  it("switches AI client instructions and shows the private MCP URL", () => {
-    render(<ConnectAiCard />);
-    expect(screen.getByText("https://wiki-private-mcp.kinic.xyz/mcp")).toBeTruthy();
-    expect(screen.getByText(/Claude Settings/)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("tab", { name: "ChatGPT" }));
-    expect(screen.getByText(/ChatGPT Settings/)).toBeTruthy();
-  });
 });
 
 describe("MemoryOnboardingCard", () => {

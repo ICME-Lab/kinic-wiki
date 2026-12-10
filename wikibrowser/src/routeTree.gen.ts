@@ -35,6 +35,7 @@ import { Route as DocsIndexRouteImport } from './routes/docs.index'
 import { Route as DocsCanisterApiRouteImport } from './routes/docs.canister-api'
 import { Route as DocsCliRouteImport } from './routes/docs.cli'
 import { Route as DocsClipperRouteImport } from './routes/docs.clipper'
+import { Route as DocsConnectRouteImport } from './routes/docs.connect'
 import { Route as DocsIosRouteImport } from './routes/docs.ios'
 import { Route as DocsSkillsRouteImport } from './routes/docs.skills'
 import { Route as MarketplaceIndexRouteImport } from './routes/marketplace.index'
@@ -186,6 +187,11 @@ const DocsClipperRoute = DocsClipperRouteImport.update({
   path: '/clipper',
   getParentRoute: () => DocsRoute,
 } as any)
+const DocsConnectRoute = DocsConnectRouteImport.update({
+  id: '/connect',
+  path: '/connect',
+  getParentRoute: () => DocsRoute,
+} as any)
 const DocsIosRoute = DocsIosRouteImport.update({
   id: '/ios',
   path: '/ios',
@@ -306,6 +312,7 @@ export interface FileRoutesByFullPath {
   '/docs/canister-api': typeof DocsCanisterApiRoute
   '/docs/cli': typeof DocsCliRoute
   '/docs/clipper': typeof DocsClipperRoute
+  '/docs/connect': typeof DocsConnectRoute
   '/docs/ios': typeof DocsIosRoute
   '/docs/skills': typeof DocsSkillsRouteWithChildren
   '/marketplace/$listingId': typeof MarketplaceListingIdRoute
@@ -348,6 +355,7 @@ export interface FileRoutesByTo {
   '/docs/canister-api': typeof DocsCanisterApiRoute
   '/docs/cli': typeof DocsCliRoute
   '/docs/clipper': typeof DocsClipperRoute
+  '/docs/connect': typeof DocsConnectRoute
   '/docs/ios': typeof DocsIosRoute
   '/marketplace/$listingId': typeof MarketplaceListingIdRoute
   '/p/$publicId': typeof PPublicIdRoute
@@ -394,6 +402,7 @@ export interface FileRoutesById {
   '/docs/canister-api': typeof DocsCanisterApiRoute
   '/docs/cli': typeof DocsCliRoute
   '/docs/clipper': typeof DocsClipperRoute
+  '/docs/connect': typeof DocsConnectRoute
   '/docs/ios': typeof DocsIosRoute
   '/docs/skills': typeof DocsSkillsRouteWithChildren
   '/marketplace/$listingId': typeof MarketplaceListingIdRoute
@@ -442,6 +451,7 @@ export interface FileRouteTypes {
     | '/docs/canister-api'
     | '/docs/cli'
     | '/docs/clipper'
+    | '/docs/connect'
     | '/docs/ios'
     | '/docs/skills'
     | '/marketplace/$listingId'
@@ -484,6 +494,7 @@ export interface FileRouteTypes {
     | '/docs/canister-api'
     | '/docs/cli'
     | '/docs/clipper'
+    | '/docs/connect'
     | '/docs/ios'
     | '/marketplace/$listingId'
     | '/p/$publicId'
@@ -529,6 +540,7 @@ export interface FileRouteTypes {
     | '/docs/canister-api'
     | '/docs/cli'
     | '/docs/clipper'
+    | '/docs/connect'
     | '/docs/ios'
     | '/docs/skills'
     | '/marketplace/$listingId'
@@ -765,6 +777,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocsClipperRouteImport
       parentRoute: typeof DocsRoute
     }
+    '/docs/connect': {
+      id: '/docs/connect'
+      path: '/connect'
+      fullPath: '/docs/connect'
+      preLoaderRoute: typeof DocsConnectRouteImport
+      parentRoute: typeof DocsRoute
+    }
     '/docs/ios': {
       id: '/docs/ios'
       path: '/ios'
@@ -926,6 +945,7 @@ interface DocsRouteChildren {
   DocsCanisterApiRoute: typeof DocsCanisterApiRoute
   DocsCliRoute: typeof DocsCliRoute
   DocsClipperRoute: typeof DocsClipperRoute
+  DocsConnectRoute: typeof DocsConnectRoute
   DocsIosRoute: typeof DocsIosRoute
   DocsSkillsRoute: typeof DocsSkillsRouteWithChildren
   DocsIndexRoute: typeof DocsIndexRoute
@@ -935,6 +955,7 @@ const DocsRouteChildren: DocsRouteChildren = {
   DocsCanisterApiRoute: DocsCanisterApiRoute,
   DocsCliRoute: DocsCliRoute,
   DocsClipperRoute: DocsClipperRoute,
+  DocsConnectRoute: DocsConnectRoute,
   DocsIosRoute: DocsIosRoute,
   DocsSkillsRoute: DocsSkillsRouteWithChildren,
   DocsIndexRoute: DocsIndexRoute,
