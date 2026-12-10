@@ -860,8 +860,8 @@ function EmptyMemoryStarterCard({
         </WikiNavigationLink>
       </div>
       <div className="mt-3 flex justify-end text-xs">
-        <a className="font-semibold text-accentText no-underline hover:underline" href="/dashboard#connect-ai">
-          Connect Claude / ChatGPT →
+        <a className="font-semibold text-accentText no-underline hover:underline" href="/docs/connect">
+          Connect ChatGPT / Claude →
         </a>
       </div>
     </div>

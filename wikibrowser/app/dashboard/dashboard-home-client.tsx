@@ -11,7 +11,6 @@ import { CreateDatabaseDialog } from "../create-database-dialog";
 import { balanceCanFund, KinicFundingSourceSelector, useFundingSourceChoice } from "../kinic-funding-source-selector";
 import { DatabaseBody, StatusPanel } from "../home-ui";
 import { AdminContent } from "@/components/admin-shell";
-import { ConnectAiCard } from "@/components/connect-ai-card";
 import { HubClipImportBanner } from "@/components/hub-clip-import-banner";
 import { MemoryOnboardingCard } from "@/components/memory-onboarding-card";
 import { formatRawCycles, KINIC_LEDGER_FEE_E8S } from "@/lib/cycles";
@@ -596,7 +595,6 @@ export function DashboardHomeClient() {
                 onQuickCreateFreeMemory={() => void quickCreateFreeMemory()}
               />
             ) : null}
-            <ConnectAiCard defaultCollapsed={myDatabases.length > 0} key={myDatabases.length > 0 ? "has-memories" : "no-memories"} />
             <DatabaseBody
               createDatabaseAction={createDatabaseAction}
               cyclesConfig={cyclesConfig}
@@ -610,7 +608,6 @@ export function DashboardHomeClient() {
           </div>
         ) : (
           <div className="grid min-w-0 grid-cols-1 gap-5">
-            <ConnectAiCard />
             <section className="min-w-0 overflow-hidden rounded-lg border border-line bg-paper shadow-sm">
               <div className="flex flex-col gap-3 border-b border-line px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">

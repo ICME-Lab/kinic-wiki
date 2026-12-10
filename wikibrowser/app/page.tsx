@@ -203,12 +203,9 @@ export default function HomePage() {
               </Link>
             </SurfaceCard>
 
-            <SurfaceCard subtitle="No install" title="Connect your AI" description="Paste one URL into Claude or ChatGPT settings." marker="AI">
-              <Link className={`${quietButton} min-h-10 px-4 text-sm`} href="/dashboard">
-                Connect in Dashboard
-              </Link>
-              <Link className={`inline-flex min-h-10 items-center text-xs ${textLink}`} href="/docs">
-                Guide →
+            <SurfaceCard subtitle="No install" title="Connect your AI" description="Use the Kinic Wiki app in ChatGPT (shared with Codex), or connect Claude Code via remote MCP." marker="AI">
+              <Link className={`${quietButton} min-h-10 px-4 text-sm`} href="/docs/connect">
+                Connect AI Guide
               </Link>
             </SurfaceCard>
 

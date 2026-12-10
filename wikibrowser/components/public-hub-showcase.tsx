@@ -424,9 +424,9 @@ export function PublicHubShowcase() {
             <div className="flex flex-wrap gap-1 self-start rounded-2xl bg-paper p-1 sm:self-auto sm:rounded-full" role="tablist" aria-label="Public Hub connection methods">
               {(
                 [
-                  { id: "apps", label: "Claude / ChatGPT" },
+                  { id: "apps", label: "Claude / MCP" },
                   { id: "cursor", label: "Cursor (1-click)" },
-                  { id: "cli", label: "Claude Code / Codex" }
+                  { id: "cli", label: "Claude Code / Codex CLI" }
                 ] as const
               ).map((item, tabIndex) => {
                 const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -472,7 +472,7 @@ export function PublicHubShowcase() {
                   value={PUBLIC_HUB_MCP_URL}
                 />
                 <p className="text-xs text-muted">
-                  Paste this URL into Claude Settings → Connectors or ChatGPT Settings → Apps &amp; Connectors. No API key or account needed.
+                  Add this URL in Claude Settings → Connectors or any remote MCP client. No API key or account needed.
                 </p>
               </div>
             ) : null}
