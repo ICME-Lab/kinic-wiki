@@ -613,7 +613,7 @@ export const PRODUCT_CATALOG_ITEMS = [
   { id: "marketplace", name: "Marketplace & Skill Registry", path: "/marketplace" },
   { id: "mcp", name: "AI Connectors & Remote MCP", path: "/docs/connect" },
   { id: "cli", name: "Kinic VFS CLI (kinic-vfs-cli)", path: "/docs/cli" },
-  { id: "plugins", name: "Agent Plugins & Workflow Skills", path: "/docs/skills" },
+  { id: "plugins", name: "Agent Hook Plugins & Workflow Skills", path: "/docs/skills" },
   { id: "store-api", name: "Canister Store API & Tool Calling", path: "/docs/canister-api" }
 ] as const;
 
