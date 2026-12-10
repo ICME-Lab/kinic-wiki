@@ -43,20 +43,21 @@ type ProductLink =
   | { kind: "external"; label: string; href: string; primary?: boolean };
 
 type ProductCatalogId = (typeof PRODUCT_CATALOG_ITEMS)[number]["id"];
+type ProductSection = "surfaces" | "developers";
 
-type ProductItem = {
-  id: ProductCatalogId;
+type ProductDetail = {
+  section: ProductSection;
   icon: LucideIcon;
   badge: string;
-  title: string;
   summary: string;
   highlights: string[];
   links: ProductLink[];
 };
 
-const catalogTitleById: Record<ProductCatalogId, string> = Object.fromEntries(
-  PRODUCT_CATALOG_ITEMS.map((item) => [item.id, item.name])
-) as Record<ProductCatalogId, string>;
+type ProductItem = ProductDetail & {
+  id: ProductCatalogId;
+  title: string;
+};
 
 const architectureLayers = [
   {
@@ -79,12 +80,12 @@ const architectureLayers = [
   }
 ];
 
-const appSurfaces: ProductItem[] = [
-  {
-    id: "wiki",
+// Record<ProductCatalogId, ProductDetail> enforces an exact 1:1 mapping with PRODUCT_CATALOG_ITEMS at compile time.
+const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
+  wiki: {
+    section: "surfaces",
     icon: BookOpen,
     badge: "Live · Web",
-    title: catalogTitleById.wiki,
     summary: "Canister-backed four-store workspace for browsing, searching, and editing Markdown knowledge graphs with member roles, cycles billing, and public node publishing.",
     highlights: ["Four stores: Memory, Knowledge, Skills, Sessions", "Public node links at /p/<public-id>", "Owner, Writer, and Reader access control"],
     links: [
@@ -92,11 +93,10 @@ const appSurfaces: ProductItem[] = [
       { kind: "internal", label: "Docs", href: "/docs" }
     ]
   },
-  {
-    id: "hub",
+  hub: {
+    section: "surfaces",
     icon: Globe2,
     badge: "Live · Free",
-    title: catalogTitleById.hub,
     summary: "19 curated, primary-source packs across Law & Tax, Payments & Stores, Security & Cloud, and AI & Web3 — inspectable in the browser or queried free via zero-auth MCP.",
     highlights: ["Cited primary-source articles", "Zero-login MCP & llms.txt discovery", "One-click clip into personal memory"],
     links: [
@@ -104,11 +104,10 @@ const appSurfaces: ProductItem[] = [
       { kind: "document", label: "llms.txt", href: "/llms.txt" }
     ]
   },
-  {
-    id: "vault",
+  vault: {
+    section: "surfaces",
     icon: LockKeyhole,
     badge: "Live · Isolated",
-    title: catalogTitleById.vault,
     summary: "Standalone, browser-encrypted vault for passwords, .env developer secrets, private notes, and file attachments on its own origin and Internet Computer canister.",
     highlights: [
       "Client-side vetKD + AES-GCM encryption",
@@ -120,11 +119,10 @@ const appSurfaces: ProductItem[] = [
       { kind: "external", label: "Open Vault", href: VAULT_ORIGIN }
     ]
   },
-  {
-    id: "ios",
+  ios: {
+    section: "surfaces",
     icon: Smartphone,
     badge: "App Store · iOS 18+",
-    title: catalogTitleById.ios,
     summary: "Native iPhone and iPad app with Share Sheet URL capture, database browsing and editing, citation-checked Ask AI, widgets, and Vault password AutoFill.",
     highlights: ["One-tap Share Extension from Safari & X", "Citation-checked Ask AI over your databases", "App Store database credits"],
     links: [
@@ -133,11 +131,10 @@ const appSurfaces: ProductItem[] = [
       { kind: "internal", label: "Guide", href: "/docs/ios" }
     ]
   },
-  {
-    id: "clipper",
+  clipper: {
+    section: "surfaces",
     icon: Chrome,
     badge: "Chrome Web Store",
-    title: catalogTitleById.clipper,
     summary: "Browser extension that captures ChatGPT, Claude, and Gemini conversations plus active-tab snapshots as /Sources evidence and generates review-ready wiki pages.",
     highlights: ["AI chat & web page evidence capture", "DeepSeek-assisted wiki page synthesis", "Direct save to authorized databases"],
     links: [
@@ -145,26 +142,21 @@ const appSurfaces: ProductItem[] = [
       { kind: "internal", label: "Guide", href: "/docs/clipper" }
     ]
   },
-  {
-    id: "marketplace",
+  marketplace: {
+    section: "surfaces",
     icon: Store,
     badge: "Live · Web",
-    title: catalogTitleById.marketplace,
     summary: "Publish curated databases for paid reader access on the Marketplace, and browse versioned SKILL.md agent packages with run evidence in the Skill Registry.",
     highlights: ["KINIC-powered reader entitlements", "Versioned draft → promoted skill lifecycle", "Public /skills/<database-id> catalog"],
     links: [
       { kind: "internal", label: "Marketplace", href: "/marketplace", primary: true },
       { kind: "internal", label: "Skill Docs", href: "/docs/skills" }
     ]
-  }
-];
-
-const developerTools: ProductItem[] = [
-  {
-    id: "mcp",
+  },
+  mcp: {
+    section: "developers",
     icon: Plug,
     badge: "Live · OAuth & Free",
-    title: catalogTitleById.mcp,
     summary: "Official Kinic Wiki app in ChatGPT (shared with Codex), Private Remote MCP with Internet Identity OAuth for Claude & Claude Code, and the free Public Hub MCP.",
     highlights: ["Official ChatGPT & Codex connector", "7 read + 8 atomic write MCP tools", "Free zero-auth Hub MCP endpoint"],
     links: [
@@ -172,20 +164,18 @@ const developerTools: ProductItem[] = [
       { kind: "internal", label: "Docs", href: "/docs" }
     ]
   },
-  {
-    id: "cli",
+  cli: {
+    section: "developers",
     icon: TerminalSquare,
     badge: "npm · macOS arm64 & Linux x64",
-    title: catalogTitleById.cli,
     summary: "Scriptable operator CLI for etag-guarded node edits, atomic batch writes, Skill Store workflows, OKF Context Pack exports, GitHub ingest, and continual learning.",
     highlights: ["npm install -g kinic-vfs-cli", "SHA-256 verified release binaries", "JSON output for automation & CI"],
     links: [{ kind: "internal", label: "CLI Guide", href: "/docs/cli", primary: true }]
   },
-  {
-    id: "plugins",
+  plugins: {
+    section: "developers",
     icon: Blocks,
     badge: "Coding Agents",
-    title: catalogTitleById.plugins,
     summary: "Adapters for Codex, Claude Code, and DeepSeek Harness (recall, run evidence, continual learning), skill-run capture for Hermes, plus reusable workflow skills.",
     highlights: ["Continual learning & guarded lesson revision", "Query, ingest, edit, lint & MCP skills", "Portable project-level setup via CLI"],
     links: [
@@ -193,18 +183,25 @@ const developerTools: ProductItem[] = [
       { kind: "internal", label: "CLI Setup", href: "/docs/cli" }
     ]
   },
-  {
-    id: "store-api",
+  "store-api": {
+    section: "developers",
     icon: Cpu,
     badge: "On-chain · IC",
-    title: catalogTitleById["store-api"],
     summary: "Direct read-only Internet Computer canister queries (memory_manifest, query_context, source_evidence, export_snapshot) and OpenAI/Anthropic-compatible Rust tool schemas.",
     highlights: ["Direct IC canister integration", "Embedded OpenAI & Anthropic schemas", "Verifiable on-chain storage"],
     links: [{ kind: "internal", label: "Canister API", href: "/docs/canister-api", primary: true }]
   }
-];
+};
 
-const totalProductsCount = appSurfaces.length + developerTools.length;
+const allProducts: ProductItem[] = PRODUCT_CATALOG_ITEMS.map((item) => ({
+  id: item.id,
+  title: item.name,
+  ...productDetailsById[item.id]
+}));
+
+const appSurfaces = allProducts.filter((item) => item.section === "surfaces");
+const developerTools = allProducts.filter((item) => item.section === "developers");
+const totalProductsCount = PRODUCT_CATALOG_ITEMS.length;
 
 export default function ProductsPage() {
   return (
