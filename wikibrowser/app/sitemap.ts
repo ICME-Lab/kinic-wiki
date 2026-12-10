@@ -9,6 +9,7 @@ import { isRoutableDatabaseId, publicDatabasePath } from "@/lib/share-links";
 
 const STATIC_PATHS = [
   "/",
+  "/products",
   "/vault",
   "/ios",
   "/docs",

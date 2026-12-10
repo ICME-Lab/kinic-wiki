@@ -12,6 +12,7 @@ it("loads the SDK only for a sitemap request, keeping active public URLs and fai
   expect(calls.imports).toBe(0);
   vi.stubEnv("VITE_KINIC_WIKI_CANISTER_ID", "");
   const staticEntries = await sitemap();
+  expect(staticEntries.map((entry) => entry.url)).toContain("https://wiki.kinic.xyz/products");
   expect(staticEntries.map((entry) => entry.url)).toContain("https://wiki.kinic.xyz/docs/connect");
   expect(calls.imports).toBe(0);
   vi.stubEnv("VITE_KINIC_WIKI_CANISTER_ID", "6emaw-iyaaa-aaaay-aacka-cai");

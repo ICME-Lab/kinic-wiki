@@ -93,6 +93,9 @@ export default function HomePage() {
             <a className={`${navLink} sm:inline-flex`} href="#use-cases">
               Personal Memory
             </a>
+            <Link className={`${navLink} lg:inline-flex`} href="/products">
+              Products
+            </Link>
             <Link className={`${navLink} md:inline-flex`} href="/vault">
               Vault
             </Link>
@@ -291,6 +294,7 @@ export default function HomePage() {
         <nav className="mx-auto flex max-w-[1180px] flex-wrap items-center justify-between gap-3" aria-label="Footer navigation">
           <span className="font-medium text-ink">Kinic Wiki</span>
           <div className="flex flex-wrap gap-x-6 gap-y-2">
+            <Link className={textLink} href="/products">Products</Link>
             <Link className={textLink} href="/vault">Private Vault</Link>
             <Link className={textLink} href="/docs">Docs</Link>
             <Link className={textLink} href="/ios">iOS App</Link>

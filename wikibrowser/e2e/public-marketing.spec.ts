@@ -187,11 +187,40 @@ test("renders the skills overview and each workflow detail", async ({ page }) =>
   }
 });
 
+test("renders the products ecosystem catalog with metadata and verified links", async ({ page }) => {
+  await page.goto("/products");
+
+  await expect(page).toHaveTitle("Kinic Products & Ecosystem — Wiki, Vault, iOS, Clipper, MCP & CLI");
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", "https://wiki.kinic.xyz/products");
+  await expect(page.locator('meta[property="og:url"]')).toHaveAttribute("content", "https://wiki.kinic.xyz/products");
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", "https://wiki.kinic.xyz/opengraph-image.png");
+  await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute("content", "https://wiki.kinic.xyz/twitter-image.png");
+
+  const jsonLdText = await page.locator('script[type="application/ld+json"]').first().textContent();
+  expect(jsonLdText).toBeTruthy();
+  const jsonLd = JSON.parse(jsonLdText!) as { "@type": string; mainEntity: { itemListElement: unknown[] } };
+  expect(jsonLd["@type"]).toBe("CollectionPage");
+  expect(jsonLd.mainEntity.itemListElement).toHaveLength(10);
+
+  await expect(page.getByRole("heading", { level: 1, name: "Everything we build for verified AI memory." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Web, mobile, browser, and encrypted vault." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Built for coding agents and automation." })).toBeVisible();
+
+  await expectExternalLink(page.getByRole("link", { name: /^Open Vault/ }), "https://vault.kinic.xyz");
+  await expectExternalLink(page.getByRole("link", { name: /^App Store/ }), APP_STORE_URL);
+  await expectExternalLink(page.getByRole("link", { name: /^Install Clipper/ }), CLIPPER_STORE_URL);
+
+  await expectNoHorizontalOverflow(page);
+  await followInternalLink(page, page.getByRole("link", { name: "Connect Guide" }), "/docs/connect", /\/docs\/connect$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Connect Kinic Wiki to your AI" })).toBeVisible();
+});
+
 for (const viewport of MOBILE_VIEWPORTS) {
   test(`keeps public calls to action visible at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     const cases = [
       { path: "/", action: (target: Page) => target.getByRole("link", { name: "Install Clipper" }) },
+      { path: "/products", action: (target: Page) => target.getByRole("link", { name: "Apps & Surfaces" }) },
       { path: "/ios", action: (target: Page) => target.getByRole("link", { name: "Download on the App Store" }) },
       { path: "/docs/ios", action: (target: Page) => target.getByRole("link", { name: "View on the App Store" }) },
       { path: "/docs/clipper", action: (target: Page) => target.getByRole("link", { name: "Add to Chrome" }) },
