@@ -1,6 +1,6 @@
 // Where: wikibrowser/app/products-page.tsx
-// What: Public overview page listing every product, surface, and developer interface in the Kinic Wiki & Vault ecosystem.
-// Why: Give visitors, teammates, and partners one shareable catalog showing how our apps, MCP servers, CLI, and canisters fit together.
+// What: Public overview page showcasing the entire Kinic Wiki & Vault ecosystem — shipped channels, flagship canisters, architecture flow, apps, and developer tools.
+// Why: Give visitors, teammates, and partners one shareable, visual catalog that proves what is live today and how every surface connects.
 
 import { AppLink as Link } from "@/components/app-link";
 import { PRODUCT_CATALOG_ITEMS } from "@/lib/public-hub";
@@ -16,6 +16,7 @@ import {
   Globe2,
   LockKeyhole,
   Plug,
+  ShieldCheck,
   Smartphone,
   Store,
   TerminalSquare
@@ -43,14 +44,16 @@ type ProductLink =
   | { kind: "external"; label: string; href: string; primary?: boolean };
 
 type ProductCatalogId = (typeof PRODUCT_CATALOG_ITEMS)[number]["id"];
-type ProductSection = "surfaces" | "developers";
+type ProductSection = "flagship" | "surfaces" | "developers";
 
 type ProductDetail = {
   section: ProductSection;
   icon: LucideIcon;
   badge: string;
+  tagline?: string;
   summary: string;
   highlights: string[];
+  codeSnippet?: string;
   links: ProductLink[];
 };
 
@@ -59,63 +62,78 @@ type ProductItem = ProductDetail & {
   title: string;
 };
 
-const architectureLayers = [
+const shippedChannels = [
+  { label: "Web Apps", value: "wiki.kinic.xyz & vault.kinic.xyz" },
+  { label: "iOS App Store", value: "KinicWiki · iOS 18+" },
+  { label: "Chrome Web Store", value: "Kinic Wiki Clipper" },
+  { label: "ChatGPT & Codex", value: "Official Connector App" },
+  { label: "npm Package", value: "kinic-vfs-cli" },
+  { label: "On-Chain", value: "2 Isolated IC Canisters" }
+];
+
+const architectureColumns = [
   {
-    number: "01",
+    step: "01",
     label: "Capture",
-    title: "Collect evidence anywhere.",
-    text: "Clip web pages and AI chats from Chrome, share URLs from iPhone Safari, ingest GitHub repos with the CLI, or write directly in the browser."
+    title: "Bring context from anywhere",
+    nodes: [
+      { name: "Chrome Clipper", detail: "ChatGPT, Claude, Gemini & web pages" },
+      { name: "iOS Share Sheet", detail: "One-tap URLs from Safari & X" },
+      { name: "Web & CLI Ingest", detail: "Direct Markdown edits & GitHub repos" }
+    ]
   },
   {
-    number: "02",
-    label: "Store",
-    title: "Two isolated on-chain layers.",
-    text: "Kinic Wiki organizes AI-readable Memory, Knowledge, Skills, Sessions, and Sources on-chain. Kinic Vault keeps human-only secrets E2E encrypted on a separate canister."
+    step: "02",
+    label: "Store On-Chain",
+    title: "Two strictly isolated canisters",
+    nodes: [
+      { name: "Kinic Wiki Canister", detail: "/Memory · /Knowledge · /Skills · /Sessions · /Sources" },
+      { name: "Kinic Vault Canister", detail: "vetKD + AES-GCM · Human-only secrets (never AI)" }
+    ]
   },
   {
-    number: "03",
-    label: "Reuse",
-    title: "Query from every AI & device.",
-    text: "Connect ChatGPT, Codex, Claude, Cursor, CLI scripts, or iOS Ask AI — with cited primary sources, etag-guarded edits, and marketplace publishing."
+    step: "03",
+    label: "Reuse & Share",
+    title: "Every AI, device & teammate",
+    nodes: [
+      { name: "ChatGPT, Codex & Claude", detail: "Official app + Private OAuth MCP" },
+      { name: "Public Hub & Marketplace", detail: "19 free rule packs + paid reader access" },
+      { name: "iOS Ask AI & CLI", detail: "Citation-checked answers & automation" }
+    ]
   }
 ];
 
 // Record<ProductCatalogId, ProductDetail> enforces an exact 1:1 mapping with PRODUCT_CATALOG_ITEMS at compile time.
 const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
   wiki: {
-    section: "surfaces",
+    section: "flagship",
     icon: BookOpen,
-    badge: "Live · Web",
+    badge: "Flagship · AI-Readable Memory",
+    tagline: "Structured, cited knowledge your AI can search and update.",
     summary: "Canister-backed four-store workspace for browsing, searching, and editing Markdown knowledge graphs with member roles, cycles billing, and public node publishing.",
-    highlights: ["Four stores: Memory, Knowledge, Skills, Sessions", "Public node links at /p/<public-id>", "Owner, Writer, and Reader access control"],
+    highlights: [
+      "etag-guarded edits & atomic batch writes for safe agent workflows",
+      "Owner, Writer, and Reader roles with anonymous public reads",
+      "Publish individual notes at /p/<public-id> or sell access"
+    ],
     links: [
       { kind: "internal", label: "Open Dashboard", href: "/dashboard", primary: true },
-      { kind: "internal", label: "Docs", href: "/docs" }
-    ]
-  },
-  hub: {
-    section: "surfaces",
-    icon: Globe2,
-    badge: "Live · Free",
-    summary: "19 curated, primary-source packs across Law & Tax, Payments & Stores, Security & Cloud, and AI & Web3 — inspectable in the browser or queried free via zero-auth MCP.",
-    highlights: ["Cited primary-source articles", "Zero-login MCP & llms.txt discovery", "One-click clip into personal memory"],
-    links: [
-      { kind: "document", label: "Explore Hub", href: "/#knowledge-hub", primary: true },
-      { kind: "document", label: "llms.txt", href: "/llms.txt" }
+      { kind: "internal", label: "Read Docs", href: "/docs" }
     ]
   },
   vault: {
-    section: "surfaces",
+    section: "flagship",
     icon: LockKeyhole,
-    badge: "Live · Isolated",
-    summary: "Standalone, browser-encrypted vault for passwords, .env developer secrets, private notes, and file attachments on its own origin and Internet Computer canister.",
+    badge: "Flagship · Human-Only Secrets",
+    tagline: "Browser-encrypted storage isolated from every AI.",
+    summary: "Standalone, end-to-end encrypted vault for passwords, .env developer secrets, private notes, and file attachments on its own origin and Internet Computer canister.",
     highlights: [
-      "Client-side vetKD + AES-GCM encryption",
-      "iOS AutoFill, Chrome extension & .env editor",
-      "Dedicated vault.kinic.xyz canister & Wiki embeds"
+      "iOS AutoFill, Chrome extension & structured .env secret editor",
+      "Encrypted files up to 10 MiB with Owner, Editor & Viewer sharing",
+      "Opaque Wiki embeds decrypted only inside an isolated Vault frame"
     ],
     links: [
-      { kind: "internal", label: "Overview", href: "/vault", primary: true },
+      { kind: "internal", label: "Vault Overview", href: "/vault", primary: true },
       { kind: "external", label: "Open Vault", href: VAULT_ORIGIN }
     ]
   },
@@ -124,11 +142,30 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     icon: Smartphone,
     badge: "App Store · iOS 18+",
     summary: "Native iPhone and iPad app with Share Sheet URL capture, database browsing and editing, citation-checked Ask AI, widgets, and Vault password AutoFill.",
-    highlights: ["One-tap Share Extension from Safari & X", "Citation-checked Ask AI over your databases", "App Store database credits"],
+    highlights: [
+      "One-tap Share Extension from Safari & X into /Sources",
+      "Citation-checked Ask AI over your selected databases",
+      "Native Vault AutoFill & App Store database credits"
+    ],
     links: [
       { kind: "internal", label: "Overview", href: "/ios", primary: true },
       { kind: "external", label: "App Store", href: APP_STORE_URL },
       { kind: "internal", label: "Guide", href: "/docs/ios" }
+    ]
+  },
+  hub: {
+    section: "surfaces",
+    icon: Globe2,
+    badge: "Live · Free",
+    summary: "19 curated, primary-source packs across Law & Tax, Payments & Stores, Security & Cloud, and AI & Web3 — inspectable in the browser or queried free via zero-auth MCP.",
+    highlights: [
+      "Cited primary-source articles",
+      "Zero-login MCP & llms.txt discovery",
+      "One-click clip into personal memory"
+    ],
+    links: [
+      { kind: "document", label: "Explore Hub", href: "/#knowledge-hub", primary: true },
+      { kind: "document", label: "llms.txt", href: "/llms.txt" }
     ]
   },
   clipper: {
@@ -136,7 +173,11 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     icon: Chrome,
     badge: "Chrome Web Store",
     summary: "Browser extension that captures ChatGPT, Claude, and Gemini conversations plus active-tab snapshots as /Sources evidence and generates review-ready wiki pages.",
-    highlights: ["AI chat & web page evidence capture", "DeepSeek-assisted wiki page synthesis", "Direct save to authorized databases"],
+    highlights: [
+      "AI chat & web page evidence capture",
+      "DeepSeek-assisted wiki page synthesis",
+      "Direct save to authorized databases"
+    ],
     links: [
       { kind: "external", label: "Install Clipper", href: CLIPPER_STORE_URL, primary: true },
       { kind: "internal", label: "Guide", href: "/docs/clipper" }
@@ -147,7 +188,11 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     icon: Store,
     badge: "Live · Web",
     summary: "Publish curated databases for paid reader access on the Marketplace, and browse versioned SKILL.md agent packages with run evidence in the Skill Registry.",
-    highlights: ["KINIC-powered reader entitlements", "Versioned draft → promoted skill lifecycle", "Public /skills/<database-id> catalog"],
+    highlights: [
+      "KINIC-powered reader entitlements",
+      "Versioned draft → promoted skill lifecycle",
+      "Public /skills/<database-id> catalog"
+    ],
     links: [
       { kind: "internal", label: "Marketplace", href: "/marketplace", primary: true },
       { kind: "internal", label: "Skill Docs", href: "/docs/skills" }
@@ -158,7 +203,11 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     icon: Plug,
     badge: "Live · OAuth & Free",
     summary: "Official Kinic Wiki app in ChatGPT (shared with Codex), Private Remote MCP with Internet Identity OAuth for Claude & Claude Code, and the free Public Hub MCP.",
-    highlights: ["Official ChatGPT & Codex connector", "7 read + 8 atomic write MCP tools", "Free zero-auth Hub MCP endpoint"],
+    highlights: [
+      "Official ChatGPT & Codex connector",
+      "7 read + 8 atomic write MCP tools",
+      "Free zero-auth Hub MCP endpoint"
+    ],
     links: [
       { kind: "internal", label: "Connect Guide", href: "/docs/connect", primary: true },
       { kind: "internal", label: "Docs", href: "/docs" }
@@ -169,7 +218,12 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     icon: TerminalSquare,
     badge: "npm · macOS arm64 & Linux x64",
     summary: "Scriptable operator CLI for etag-guarded node edits, atomic batch writes, Skill Store workflows, OKF Context Pack exports, GitHub ingest, and continual learning.",
-    highlights: ["npm install -g kinic-vfs-cli", "SHA-256 verified release binaries", "JSON output for automation & CI"],
+    highlights: [
+      "SHA-256 verified release binaries",
+      "Vault encrypted .env pull, push & run",
+      "JSON output for automation & CI"
+    ],
+    codeSnippet: "npm install -g kinic-vfs-cli",
     links: [{ kind: "internal", label: "CLI Guide", href: "/docs/cli", primary: true }]
   },
   plugins: {
@@ -177,7 +231,11 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     icon: Blocks,
     badge: "Coding Agents",
     summary: "Adapters for Codex, Claude Code, and DeepSeek Harness (recall, run evidence, continual learning), skill-run capture for Hermes, plus reusable workflow skills.",
-    highlights: ["Continual learning & guarded lesson revision", "Query, ingest, edit, lint & MCP skills", "Portable project-level setup via CLI"],
+    highlights: [
+      "Continual learning & guarded lesson revision",
+      "Query, ingest, edit, lint & MCP skills",
+      "Portable project-level setup via CLI"
+    ],
     links: [
       { kind: "internal", label: "Skill Guides", href: "/docs/skills", primary: true },
       { kind: "internal", label: "CLI Setup", href: "/docs/cli" }
@@ -188,7 +246,11 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     icon: Cpu,
     badge: "On-chain · IC",
     summary: "Direct read-only Internet Computer canister queries (memory_manifest, query_context, source_evidence, export_snapshot) and OpenAI/Anthropic-compatible Rust tool schemas.",
-    highlights: ["Direct IC canister integration", "Embedded OpenAI & Anthropic schemas", "Verifiable on-chain storage"],
+    highlights: [
+      "Direct IC canister integration",
+      "Embedded OpenAI & Anthropic schemas",
+      "Verifiable on-chain storage"
+    ],
     links: [{ kind: "internal", label: "Canister API", href: "/docs/canister-api", primary: true }]
   }
 };
@@ -199,7 +261,9 @@ const allProducts: ProductItem[] = PRODUCT_CATALOG_ITEMS.map((item) => ({
   ...productDetailsById[item.id]
 }));
 
-const appSurfaces = allProducts.filter((item) => item.section === "surfaces");
+const flagshipProducts = allProducts.filter((item) => item.section === "flagship");
+const iosProduct = allProducts.find((item) => item.id === "ios")!;
+const otherSurfaces = allProducts.filter((item) => item.section === "surfaces" && item.id !== "ios");
 const developerTools = allProducts.filter((item) => item.section === "developers");
 const totalProductsCount = PRODUCT_CATALOG_ITEMS.length;
 
@@ -236,8 +300,8 @@ export default function ProductsPage() {
       </header>
 
       <main>
-        {/* 1. Hero */}
-        <section className="relative isolate bg-white px-4 pb-14 pt-12 sm:px-6 sm:pb-24 sm:pt-20">
+        {/* 1. Hero + Shipped Proof */}
+        <section className="relative isolate bg-white px-4 pb-12 pt-12 sm:px-6 sm:pb-20 sm:pt-20">
           <div
             className="pointer-events-none absolute right-[-12%] top-[-30%] -z-10 h-[620px] w-[760px] rounded-full bg-[radial-gradient(closest-side,rgb(var(--brand-accent)/0.11),transparent)]"
             aria-hidden="true"
@@ -245,16 +309,16 @@ export default function ProductsPage() {
           <div className="mx-auto max-w-[1180px]">
             <p className="inline-flex items-center gap-2 rounded-full bg-white/70 px-3 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-accentText ring-1 ring-line">
               <Database aria-hidden size={13} />
-              <span>Kinic Ecosystem · {totalProductsCount} shipped surfaces &amp; tools</span>
+              <span>Kinic Ecosystem · {totalProductsCount} shipped products &amp; interfaces</span>
             </p>
             <h1 className="mt-7 text-[2.25rem] font-semibold leading-[1.04] tracking-[-0.045em] text-ink sm:text-6xl lg:text-[5rem]">
               Everything we build
               <span className="block text-muted">for verified AI memory.</span>
             </h1>
             <p className="mt-6 max-w-2xl text-base leading-7 text-muted sm:text-lg sm:leading-8">
-              One canister-backed knowledge system, an isolated end-to-end encrypted Vault, native apps, and agent-ready interfaces — built so your memory stays inspectable, portable, and yours.
+              Not a single app or prototype — a full production stack spanning two Internet Computer canisters, native iOS, Chrome, ChatGPT, Claude MCP, and CLI tools.
             </p>
-            <div className="mt-9 flex flex-wrap items-center gap-3">
+            <div className="mt-8 flex flex-wrap items-center gap-3">
               <a className={primaryButton} href="#surfaces">
                 Apps &amp; Surfaces
               </a>
@@ -265,50 +329,153 @@ export default function ProductsPage() {
                 Open Dashboard <ArrowRight aria-hidden size={15} />
               </Link>
             </div>
-          </div>
-        </section>
 
-        {/* 2. How it fits together */}
-        <section className="bg-paper px-4 py-14 sm:px-6 sm:py-24">
-          <div className="mx-auto max-w-[1180px]">
-            <p className={eyebrow}>How it fits together</p>
-            <h2 className={`mt-3 ${sectionHeading}`}>
-              Capture once. Store on-chain. Reuse everywhere.
-            </h2>
-            <ol className="mt-12 grid gap-10 lg:grid-cols-3 lg:gap-8">
-              {architectureLayers.map((layer) => (
-                <li className="border-t border-midLine pt-6" key={layer.label}>
-                  <span className="font-mono text-xs font-semibold tracking-[0.12em] text-accentText">
-                    {layer.number} — {layer.label.toUpperCase()}
-                  </span>
-                  <h3 className="mt-3 text-xl font-semibold leading-7 tracking-[-0.02em] text-ink">{layer.title}</h3>
-                  <p className="mt-2 text-sm leading-6 text-muted">{layer.text}</p>
-                </li>
+            {/* Shipped Proof Strip */}
+            <dl className="mt-12 grid grid-cols-2 gap-x-6 gap-y-5 border-t border-line pt-7 sm:grid-cols-3 lg:grid-cols-6">
+              {shippedChannels.map((channel) => (
+                <div key={channel.label}>
+                  <dt className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+                    {channel.label}
+                  </dt>
+                  <dd className="mt-1 text-xs font-semibold leading-5 text-ink">
+                    {channel.value}
+                  </dd>
+                </div>
               ))}
-            </ol>
+            </dl>
           </div>
         </section>
 
-        {/* 3. Apps & Surfaces */}
-        <section className="bg-white scroll-mt-16 px-4 py-14 sm:px-6 sm:py-24" id="surfaces">
+        {/* 2. Flagship Core Products */}
+        <section className="bg-paper scroll-mt-16 px-4 py-14 sm:px-6 sm:py-24" id="flagship">
           <div className="mx-auto max-w-[1180px]">
-            <p className={eyebrow}>Apps &amp; Surfaces</p>
+            <p className={eyebrow}>Two core canisters</p>
             <h2 className={`mt-3 ${sectionHeading}`}>
-              Web, mobile, browser, and encrypted vault.
+              One layer for AI memory. One vault for human secrets.
             </h2>
             <p className="mt-3 max-w-2xl text-base leading-7 text-muted">
-              Direct surfaces for capturing sources, editing structured notes, browsing verified packs, and isolating private secrets.
+              Everything in the Kinic ecosystem builds on two strictly separated Internet Computer canisters with clear trust boundaries.
             </p>
-            <div className="mt-12 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {appSurfaces.map((item) => (
-                <ProductCard item={item} key={item.id} />
+            <div className="mt-12 grid gap-5 lg:grid-cols-2">
+              {flagshipProducts.map((item) => (
+                <FlagshipCard item={item} key={item.id} />
               ))}
             </div>
           </div>
         </section>
 
-        {/* 4. AI & Developer Infrastructure */}
-        <section className="bg-paper scroll-mt-16 px-4 py-14 sm:px-6 sm:py-24" id="developers">
+        {/* 3. Architecture Map */}
+        <section className="bg-white px-4 py-14 sm:px-6 sm:py-24">
+          <div className="mx-auto max-w-[1180px]">
+            <p className={eyebrow}>How it fits together</p>
+            <h2 className={`mt-3 ${sectionHeading}`}>
+              Capture once. Store on-chain. Reuse everywhere.
+            </h2>
+            <div className="mt-12 grid gap-8 lg:grid-cols-[1fr_auto_1fr_auto_1fr] lg:items-start lg:gap-4">
+              {architectureColumns.map((column, index) => (
+                <div className="contents" key={column.step}>
+                  <div className="border-t border-midLine pt-5">
+                    <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-accentText">
+                      {column.step} — {column.label}
+                    </span>
+                    <h3 className="mt-2.5 text-lg font-semibold tracking-[-0.02em] text-ink">{column.title}</h3>
+                    <ul className="mt-4 divide-y divide-line">
+                      {column.nodes.map((node) => (
+                        <li className="py-3 first:pt-0 last:pb-0" key={node.name}>
+                          <p className="text-sm font-semibold text-ink">{node.name}</p>
+                          <p className="mt-0.5 text-xs leading-5 text-muted">{node.detail}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  {index < architectureColumns.length - 1 ? (
+                    <div className="hidden items-center justify-center pt-5 text-muted lg:flex lg:px-1" aria-hidden="true">
+                      <ArrowRight size={18} />
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 4. Apps & Surfaces */}
+        <section className="bg-paper scroll-mt-16 px-4 py-14 sm:px-6 sm:py-24" id="surfaces">
+          <div className="mx-auto max-w-[1180px]">
+            <p className={eyebrow}>Apps &amp; Surfaces</p>
+            <h2 className={`mt-3 ${sectionHeading}`}>
+              Mobile, browser, public hub, and marketplace.
+            </h2>
+            <p className="mt-3 max-w-2xl text-base leading-7 text-muted">
+              Direct surfaces for capturing sources on the go, browsing 19 verified packs, and publishing databases or skills.
+            </p>
+
+            {/* Featured iOS Showcase with real app screenshots */}
+            <article className="mt-12 grid gap-8 overflow-hidden rounded-3xl bg-white p-6 ring-1 ring-line sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(300px,420px)] lg:items-center">
+              <div className="flex flex-col">
+                <div className="flex items-center gap-3">
+                  <img
+                    className="h-11 w-11 rounded-xl ring-1 ring-line"
+                    src="/ios/app-icon.webp"
+                    alt="KinicWiki iOS app icon"
+                    width={44}
+                    height={44}
+                  />
+                  <div>
+                    <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-accentText">
+                      {iosProduct.badge}
+                    </span>
+                    <h3 className="text-2xl font-semibold tracking-[-0.03em] text-ink">{iosProduct.title}</h3>
+                  </div>
+                </div>
+                <p className="mt-4 text-sm leading-6 text-muted sm:text-base sm:leading-7">{iosProduct.summary}</p>
+                <ul className="mt-5 space-y-2 border-t border-line pt-4 text-xs leading-5 text-muted sm:text-sm">
+                  {iosProduct.highlights.map((highlight) => (
+                    <li className="flex items-start gap-2.5" key={highlight}>
+                      <span className="mt-2 size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+                      <span>{highlight}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-6 flex flex-wrap items-center gap-2">
+                  <ProductLinks links={iosProduct.links} />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3" aria-label="KinicWiki iOS app screenshots">
+                <figure className="overflow-hidden rounded-2xl bg-paper p-2 ring-1 ring-line">
+                  <img
+                    className="h-auto w-full rounded-xl"
+                    src="/ios/browse-knowledge.webp"
+                    alt="KinicWiki iOS Browse screen showing Sources, Knowledge, Memory, Sessions, and Skills"
+                    loading="lazy"
+                    width={390}
+                    height={844}
+                  />
+                </figure>
+                <figure className="overflow-hidden rounded-2xl bg-paper p-2 ring-1 ring-line">
+                  <img
+                    className="h-auto w-full rounded-xl"
+                    src="/ios/ask-with-sources.webp"
+                    alt="KinicWiki iOS Ask AI screen showing a cited answer and its source document"
+                    loading="lazy"
+                    width={390}
+                    height={844}
+                  />
+                </figure>
+              </div>
+            </article>
+
+            <div className="mt-4 grid gap-4 md:grid-cols-3">
+              {otherSurfaces.map((item) => (
+                <ProductCard item={item} key={item.id} surface="white" />
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 5. AI & Developer Infrastructure */}
+        <section className="bg-white scroll-mt-16 px-4 py-14 sm:px-6 sm:py-24" id="developers">
           <div className="mx-auto max-w-[1180px]">
             <p className={eyebrow}>AI &amp; Developer Infrastructure</p>
             <h2 className={`mt-3 ${sectionHeading}`}>
@@ -319,14 +486,14 @@ export default function ProductsPage() {
             </p>
             <div className="mt-12 grid gap-4 md:grid-cols-2">
               {developerTools.map((item) => (
-                <ProductCard item={item} key={item.id} surface="white" />
+                <ProductCard item={item} key={item.id} surface="paper" />
               ))}
             </div>
           </div>
         </section>
 
-        {/* 5. Final CTA */}
-        <section className="bg-white px-4 py-14 sm:px-6 sm:py-24">
+        {/* 6. Final CTA */}
+        <section className="bg-paper px-4 py-14 sm:px-6 sm:py-24">
           <div className="mx-auto max-w-[1180px]">
             <div className="relative isolate flex flex-col gap-8 overflow-hidden rounded-3xl bg-action px-7 py-12 text-onAction sm:flex-row sm:items-end sm:justify-between sm:px-12 sm:py-16">
               <div
@@ -380,11 +547,63 @@ export default function ProductsPage() {
   );
 }
 
+function FlagshipCard({ item }: { item: ProductItem }) {
+  const Icon = item.icon;
+  const isVault = item.id === "vault";
+  return (
+    <article className={`flex flex-col rounded-3xl bg-white p-7 shadow-card ring-1 sm:p-8 ${isVault ? "ring-line" : "ring-accentLine"}`}>
+      <div className="flex items-center justify-between gap-3">
+        <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-accentText">
+          {item.badge}
+        </span>
+        <Icon aria-hidden className="shrink-0 text-muted" size={18} />
+      </div>
+      <h3 className="mt-5 text-2xl font-semibold tracking-[-0.03em] text-ink sm:text-[1.75rem]">{item.title}</h3>
+      {item.tagline ? <p className="mt-1.5 text-sm font-medium text-ink">{item.tagline}</p> : null}
+      <p className="mt-2.5 text-sm leading-6 text-muted">{item.summary}</p>
+
+      {/* Compact visual boundary preview */}
+      <div className="mt-5 rounded-2xl bg-paper p-4 ring-1 ring-line">
+        {isVault ? (
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-ink">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 ring-1 ring-line">
+              <ShieldCheck aria-hidden className="text-accentText" size={12} />
+              vault.kinic.xyz
+            </span>
+            <span className="rounded-full bg-white px-2.5 py-1 text-muted ring-1 ring-line">vetKD + AES-GCM</span>
+            <span className="rounded-full bg-white px-2.5 py-1 text-muted ring-1 ring-line">AI access: Never</span>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-ink">
+            {["/Memory", "/Knowledge", "/Skills", "/Sessions", "/Sources"].map((root) => (
+              <span className="rounded-full bg-white px-2.5 py-1 ring-1 ring-line" key={root}>
+                {root}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <ul className="mt-5 space-y-2 text-xs leading-5 text-muted sm:text-sm">
+        {item.highlights.map((highlight) => (
+          <li className="flex items-start gap-2.5" key={highlight}>
+            <span className="mt-2 size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+            <span>{highlight}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-auto flex flex-wrap items-center gap-2.5 pt-7">
+        <ProductLinks links={item.links} />
+      </div>
+    </article>
+  );
+}
+
 function ProductCard({ item, surface = "paper" }: { item: ProductItem; surface?: "paper" | "white" }) {
   const Icon = item.icon;
   const cardBg = surface === "white" ? "bg-white ring-line hover:shadow-card" : "bg-paper ring-transparent hover:bg-white hover:shadow-card hover:ring-line";
   return (
-    <article className={`flex flex-col rounded-3xl p-6 ring-1 transition-shadow sm:p-7 ${cardBg}`}>
+    <article className={`flex min-w-0 flex-col rounded-3xl p-6 ring-1 transition-shadow sm:p-7 ${cardBg}`}>
       <div className="flex items-center justify-between gap-3">
         <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-accentText">
           {item.badge}
@@ -393,6 +612,11 @@ function ProductCard({ item, surface = "paper" }: { item: ProductItem; surface?:
       </div>
       <h3 className="mt-5 text-xl font-semibold tracking-[-0.025em] text-ink">{item.title}</h3>
       <p className="mt-2 text-sm leading-6 text-muted">{item.summary}</p>
+      {item.codeSnippet ? (
+        <pre className="mt-4 overflow-x-auto rounded-xl bg-white px-3.5 py-2.5 font-mono text-[11px] leading-5 text-ink ring-1 ring-line">
+          <code>{item.codeSnippet}</code>
+        </pre>
+      ) : null}
       <ul className="mt-5 space-y-1.5 border-t border-line/80 pt-4 text-xs leading-5 text-muted">
         {item.highlights.map((highlight) => (
           <li className="flex items-start gap-2" key={highlight}>
@@ -402,37 +626,45 @@ function ProductCard({ item, surface = "paper" }: { item: ProductItem; surface?:
         ))}
       </ul>
       <div className="mt-auto flex flex-wrap items-center gap-2 pt-6">
-        {item.links.map((link) => {
-          const className = link.primary ? cardPrimaryAction : cardAction;
-          if (link.kind === "external") {
-            return (
-              <a
-                className={className}
-                href={link.href}
-                key={link.label}
-                rel="noopener noreferrer"
-                target="_blank"
-              >
-                <span>{link.label}</span>
-                <ArrowUpRight aria-hidden size={13} />
-                <span className="sr-only"> (opens in new tab)</span>
-              </a>
-            );
-          }
-          if (link.kind === "document") {
-            return (
-              <a className={className} href={link.href} key={link.label}>
-                {link.label}
-              </a>
-            );
-          }
-          return (
-            <Link className={className} href={link.href} key={link.label}>
-              {link.label}
-            </Link>
-          );
-        })}
+        <ProductLinks links={item.links} />
       </div>
     </article>
+  );
+}
+
+function ProductLinks({ links }: { links: ProductLink[] }) {
+  return (
+    <>
+      {links.map((link) => {
+        const className = link.primary ? cardPrimaryAction : cardAction;
+        if (link.kind === "external") {
+          return (
+            <a
+              className={className}
+              href={link.href}
+              key={link.label}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              <span>{link.label}</span>
+              <ArrowUpRight aria-hidden size={13} />
+              <span className="sr-only"> (opens in new tab)</span>
+            </a>
+          );
+        }
+        if (link.kind === "document") {
+          return (
+            <a className={className} href={link.href} key={link.label}>
+              {link.label}
+            </a>
+          );
+        }
+        return (
+          <Link className={className} href={link.href} key={link.label}>
+            {link.label}
+          </Link>
+        );
+      })}
+    </>
   );
 }

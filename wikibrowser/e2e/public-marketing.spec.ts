@@ -203,8 +203,10 @@ test("renders the products ecosystem catalog with metadata and verified links", 
   expect(jsonLd.mainEntity.itemListElement).toHaveLength(10);
 
   await expect(page.getByRole("heading", { level: 1, name: "Everything we build for verified AI memory." })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "Web, mobile, browser, and encrypted vault." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "One layer for AI memory. One vault for human secrets." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Mobile, browser, public hub, and marketplace." })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Built for coding agents and automation." })).toBeVisible();
+  await expect(page.getByRole("img", { name: /KinicWiki iOS Browse screen/ })).toBeVisible();
 
   await expectExternalLink(page.getByRole("link", { name: /^Open Vault/ }), "https://vault.kinic.xyz");
   await expectExternalLink(page.getByRole("link", { name: /^App Store/ }), APP_STORE_URL);
