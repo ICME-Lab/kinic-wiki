@@ -7,6 +7,7 @@ import {
   FileKey2,
   FileText,
   History,
+  KeyRound,
   LoaderCircle,
   Paperclip,
   Pencil,
@@ -16,6 +17,7 @@ import {
   Star,
   Terminal,
   Upload,
+  X,
 } from "lucide-react";
 import { bytes, type Item, type VaultClient } from "@kinic/vault-client";
 import { utf8 } from "@kinic/vault-crypto";
@@ -44,6 +46,14 @@ import {
   parseEnvTextStrict,
   serializeEnvEntries,
 } from "./env-secrets";
+import {
+  PASSPHRASE_MIME,
+  isPassphraseMetadata,
+  parsePassphrase,
+  passphraseProblem,
+  serializePassphrase,
+} from "./passphrase";
+import { PassphraseEditor } from "./passphrase-editor";
 import { VaultPortabilityPanel } from "./portability";
 import { VaultPreview } from "./preview";
 import { VaultReadOnly } from "./read-only";
@@ -52,8 +62,8 @@ import { DraftGuardProvider, useDirtyDraft, useDraftGuard } from "../draft-guard
 import { VaultButton, VaultField, VaultPanel } from "./ui";
 import type { VaultWork } from "./workspace";
 
-type CategoryFilter = "all" | "favorites" | "credential" | "env" | "note" | "attachment";
-type EditorKind = Metadata["kind"] | "env";
+type CategoryFilter = "all" | "favorites" | "credential" | "passphrase" | "env" | "note" | "attachment";
+type EditorKind = Metadata["kind"] | "env" | "passphrase";
 function Documents({
   client,
   items,
@@ -111,6 +121,7 @@ function Documents({
   const closePortability = useCallback(() => setPortabilityOpen(false), []);
   const [saving, setSaving] = useState(false);
   const [noteView, setNoteView] = useState<"edit" | "preview">("edit");
+  const [credentialEditing, setCredentialEditing] = useState(false);
   const titleInput = useRef<HTMLInputElement>(null);
   const [saveStatus, setSaveStatus] = useState<"saved" | "renamed">();
   const pendingRename = useRef<Item | undefined>(undefined);
@@ -124,9 +135,11 @@ function Documents({
       setImportPending(false);
       setSaving(false);
       setNoteView("edit");
+      setCredentialEditing(false);
       setSaveStatus(undefined);
       setEnvEntries([{ ...emptyEnvEntry, id: 0 }]);
       setEnvParseError(undefined);
+      setPassphraseText("");
       draftGeneration.current += 1;
       pendingRename.current = undefined;
       pendingMetadata.current = undefined;
@@ -148,6 +161,7 @@ function Documents({
   const nextEnvId = useRef(1);
   const [envEntries, setEnvEntries] = useState<EditableEnvEntry[]>([{ ...emptyEnvEntry, id: 0 }]);
   const [envParseError, setEnvParseError] = useState<string>();
+  const [passphraseText, setPassphraseText] = useState("");
   const draftGeneration = useRef(0);
   const pendingDraftGeneration = useRef<number | undefined>(undefined);
   const [extraUrls, setExtraUrls] = useState("");
@@ -196,6 +210,7 @@ function Documents({
     setLogins([{ ...emptyLogin, id: 0 }]);
     setEnvEntries([{ ...emptyEnvEntry, id: 0 }]);
     setEnvParseError(undefined);
+    setPassphraseText("");
     draftGeneration.current += 1;
     setExtraUrls("");
     setTotp("");
@@ -208,6 +223,7 @@ function Documents({
     setProgress(0);
     setDirty(false);
     setNoteView("edit");
+    setCredentialEditing(false);
     setEditorKey((k) => k + 1);
   };
   const startNewDocument = () => {
@@ -227,7 +243,7 @@ function Documents({
       reset();
       setCurrent(item);
       setTitle(item.metadata.title);
-      setKind(isEnvMetadata(item.metadata) ? "env" : item.metadata.kind);
+      setKind(isPassphraseMetadata(item.metadata) ? "passphrase" : isEnvMetadata(item.metadata) ? "env" : item.metadata.kind);
       return;
     }
     const doc = await client.read(revision);
@@ -237,13 +253,14 @@ function Documents({
       const text = new TextDecoder().decode(doc.plaintext);
       const record = doc.metadata.kind === "credential" ? parseCredential(text) : undefined;
       const isEnv = isEnvMetadata(doc.metadata);
+      const isPassphrase = isPassphraseMetadata(doc.metadata);
       reset();
       setCurrent(item);
       setViewedRevision(revision);
       setViewedMetadata(doc.metadata);
       setHistory(retainedHistory);
       setTitle(doc.metadata.title);
-      setKind(isEnv ? "env" : doc.metadata.kind);
+      setKind(isPassphrase ? "passphrase" : isEnv ? "env" : doc.metadata.kind);
       if (record) {
         const parsedLogins: CredentialLogin[] = [
           { username: record.username, password: record.password, url: record.URL },
@@ -261,6 +278,13 @@ function Documents({
         setBody(record.notes);
         setFavorite(record.favorite || doc.metadata.favorite === true);
         setTagsText((record.tags.length ? record.tags : doc.metadata.tags ?? []).join(", "));
+      } else if (isPassphrase) {
+        const parsed = parsePassphrase(text);
+        setPassphraseText(parsed.phrase);
+        setBody(parsed.notes);
+        setSavedBody(parsed.notes);
+        setFavorite(doc.metadata.favorite === true);
+        setTagsText((doc.metadata.tags ?? []).join(", "));
       } else if (isEnv) {
         const parsed = parseEnvTextStrict(text, { rejectInvalidLines: true });
         if (parsed.error) {
@@ -292,12 +316,14 @@ function Documents({
   const editorMetadata = (): Metadata => {
     const base: Metadata = {
       ...current?.metadata,
-      kind: kind === "env" ? "note" : kind,
+      kind: kind === "env" || kind === "passphrase" ? "note" : kind,
       title,
     };
     if (kind === "env") {
       base.mime = ENV_MIME;
-    } else if (kind === "note" && base.mime === ENV_MIME) {
+    } else if (kind === "passphrase") {
+      base.mime = PASSPHRASE_MIME;
+    } else if (kind === "note" && (base.mime === ENV_MIME || base.mime === PASSPHRASE_MIME)) {
       delete base.mime;
     }
     if (file) {
@@ -323,6 +349,7 @@ function Documents({
     if (stillMatches) {
       setSavedBody(body);
       setDirty(false);
+      setCredentialEditing(false);
     }
     setProgress(0);
     setHistory(undefined);
@@ -382,7 +409,7 @@ function Documents({
       setSaving(true);
       try {
         const documentTitle = truncateMetadataText(title, 512);
-        let metadata: Metadata = { kind: kind === "env" ? "note" : kind, title: documentTitle };
+        let metadata: Metadata = { kind: kind === "env" || kind === "passphrase" ? "note" : kind, title: documentTitle };
         const parsedTags = parseTagsInput(tagsText);
         let savedEnvText: string | undefined;
         if (kind === "attachment") {
@@ -414,6 +441,15 @@ function Documents({
           };
           metadata = buildCredentialMetadata(documentTitle, credentialPayload);
           plain = utf8.encode(serializeCredential(credentialPayload));
+        } else if (kind === "passphrase") {
+          metadata = {
+            kind: "note",
+            title: documentTitle,
+            mime: PASSPHRASE_MIME,
+            ...(favorite ? { favorite: true } : {}),
+            ...(parsedTags.length > 0 ? { tags: parsedTags } : {}),
+          };
+          plain = utf8.encode(serializePassphrase({ phrase: passphraseText, notes: body }));
         } else if (kind === "env") {
           metadata = {
             kind: "note",
@@ -467,18 +503,20 @@ function Documents({
     });
   };
   const download = async (revision: Revision) => {
-    if (!canEdit && (kind === "credential" || kind === "env")) return;
+    if (!canEdit && (kind === "credential" || kind === "env" || kind === "passphrase")) return;
     const g = client.session.capture();
     const doc = await client.read(revision);
     try {
       client.session.check(g);
-      if (!canEdit && (doc.metadata.kind === "credential" || isEnvMetadata(doc.metadata))) return;
+      if (!canEdit && (doc.metadata.kind === "credential" || isEnvMetadata(doc.metadata) || isPassphraseMetadata(doc.metadata))) return;
       const ext =
         doc.metadata.mime === "application/pdf"
           ? ".pdf"
           : doc.metadata.mime === ENV_MIME
             ? ".env"
-            : ".bin";
+            : doc.metadata.mime === PASSPHRASE_MIME
+              ? ".json"
+              : ".bin";
       client.session.download(
         doc.plaintext,
         `document-${b64(bytes(revision.object))}-revision-${revision.revision}${ext}`,
@@ -498,6 +536,8 @@ function Documents({
   const displayedObject = displayedRevision && b64(bytes(displayedRevision.object));
   const readOnly =
     !canEdit || disabled || writesDisabled || pendingSave || !!displayedRevision?.deleted || historical;
+  const usesEditToggle = kind === "credential" || kind === "passphrase";
+  const credentialReadOnly = readOnly || (usesEditToggle && !!current && !credentialEditing);
   const byteCount =
     kind === "env"
       ? utf8.encode(serializeEnvEntries(envEntries)).length
@@ -505,21 +545,33 @@ function Documents({
   const saveProblem =
     kind === "credential"
       ? credentialProblem(logins)
-      : kind === "env"
-        ? envParseError ?? envEntriesProblem(envEntries)
-        : undefined;
+      : kind === "passphrase"
+        ? passphraseProblem(passphraseText)
+        : kind === "env"
+          ? envParseError ?? envEntriesProblem(envEntries)
+          : undefined;
   const showNotes = notesOpen || body !== "";
   const kindLabel = (k: EditorKind) =>
-    k === "credential" ? "Login" : k === "env" ? "Env / Secrets" : k === "attachment" ? "Attachment" : "Note";
+    k === "credential"
+      ? "Login"
+      : k === "passphrase"
+        ? "Passphrase"
+        : k === "env"
+          ? "Env / Secrets"
+          : k === "attachment"
+            ? "Attachment"
+            : "Note";
   const visibleItems = items.filter(({ metadata }) =>
     (category === "all" ||
       (category === "favorites"
         ? metadata.favorite === true
-        : category === "env"
-          ? isEnvMetadata(metadata)
-          : category === "note"
-            ? metadata.kind === "note" && !isEnvMetadata(metadata)
-            : metadata.kind === category)) &&
+        : category === "passphrase"
+          ? isPassphraseMetadata(metadata)
+          : category === "env"
+            ? isEnvMetadata(metadata)
+            : category === "note"
+              ? metadata.kind === "note" && !isEnvMetadata(metadata) && !isPassphraseMetadata(metadata)
+              : metadata.kind === category)) &&
     matchesMetadataQuery(metadata, query)
   );
   const extractedDomains = extractDomains([
@@ -696,6 +748,7 @@ function Documents({
                     ["all", "All"],
                     ["favorites", "Favorites"],
                     ["credential", "Logins"],
+                    ["passphrase", "Passphrases"],
                     ["env", "Secrets"],
                     ["note", "Notes"],
                     ["attachment", "Files"],
@@ -735,6 +788,8 @@ function Documents({
                 <span className="vault-document-icon" aria-hidden>
                   {item.metadata.kind === "credential" ? (
                     <FileKey2 size={16} />
+                  ) : isPassphraseMetadata(item.metadata) ? (
+                    <KeyRound size={16} />
                   ) : isEnvMetadata(item.metadata) ? (
                     <Terminal size={16} />
                   ) : item.metadata.kind === "attachment" ? (
@@ -806,6 +861,7 @@ function Documents({
                   value={title}
                   maxLength={512}
                   disabled={readOnly}
+                  readOnly={credentialReadOnly && !readOnly}
                   onChange={(e) => {
                     setTitle(e.target.value);
                     changed();
@@ -847,6 +903,7 @@ function Documents({
                     <option value="note">Note</option>
                     <option value="env">Env / Secrets</option>
                     <option value="credential">Credential</option>
+                    <option value="passphrase">Passphrase</option>
                     <option value="attachment">Attachment</option>
                   </select>
                 </label>
@@ -884,7 +941,7 @@ function Documents({
                   >
                     <History size={14} aria-hidden />
                   </VaultButton>
-                  {!displayedRevision?.deleted && (canEdit || (kind !== "credential" && kind !== "env")) ? (
+                  {!displayedRevision?.deleted && (canEdit || (kind !== "credential" && kind !== "env" && kind !== "passphrase")) ? (
                     <VaultButton
                       size="icon"
                       aria-label="Download document"
@@ -904,22 +961,84 @@ function Documents({
                 </output>
               ) : null}
               {canEdit && !displayedRevision?.deleted ? (
-                <VaultButton
-                  tone="primary"
-                  size="icon"
-                  className="vault-editor-save"
-                  aria-label="Save document"
-                  aria-busy={saving}
-                  title={saving ? "Saving document…" : saved ? "Document saved" : dirty && saveProblem ? saveProblem : "Save document"}
-                  disabled={
-                    readOnly || !dirty || (kind === "attachment" && !file) || !!saveProblem
-                  }
-                  onClick={save}
-                >
-                  {saving ? <LoaderCircle className="vault-save-spinner" aria-hidden /> :
-                    saved ? <Check className="vault-save-check" aria-hidden /> :
-                    <Save aria-hidden />}
-                </VaultButton>
+                usesEditToggle ? (
+                  current && !credentialEditing ? (
+                    <VaultButton
+                      tone="ghost"
+                      size="icon"
+                      className="vault-icon-button"
+                      aria-label={kind === "passphrase" ? "Edit passphrase" : "Edit credential"}
+                      title={kind === "passphrase" ? "Edit passphrase" : "Edit credential"}
+                      disabled={readOnly}
+                      onClick={() => setCredentialEditing(true)}
+                    >
+                      <Pencil aria-hidden />
+                    </VaultButton>
+                  ) : (
+                    <>
+                      {current ? (
+                        <VaultButton
+                          tone="ghost"
+                          size="icon"
+                          className="vault-icon-button"
+                          aria-label="Cancel editing"
+                          title="Cancel editing"
+                          disabled={disabled || saving}
+                          onClick={() => {
+                            if (dirty) {
+                              run(() => open(current));
+                            } else {
+                              setCredentialEditing(false);
+                            }
+                          }}
+                        >
+                          <X aria-hidden />
+                        </VaultButton>
+                      ) : null}
+                      <VaultButton
+                        tone="primary"
+                        size="icon"
+                        className="vault-editor-save"
+                        aria-label={dirty || !current ? "Save document" : "Done editing"}
+                        aria-busy={saving}
+                        title={
+                          saving
+                            ? "Saving document…"
+                            : dirty && saveProblem
+                              ? saveProblem
+                              : dirty || !current
+                                ? "Save document"
+                                : "Done editing"
+                        }
+                        disabled={readOnly || (dirty ? !!saveProblem : !current)}
+                        onClick={dirty ? save : () => setCredentialEditing(false)}
+                      >
+                        {saving ? (
+                          <LoaderCircle className="vault-save-spinner" aria-hidden />
+                        ) : (
+                          <Check className="vault-save-check" aria-hidden />
+                        )}
+                      </VaultButton>
+                    </>
+                  )
+                ) : (
+                  <VaultButton
+                    tone="primary"
+                    size="icon"
+                    className="vault-editor-save"
+                    aria-label="Save document"
+                    aria-busy={saving}
+                    title={saving ? "Saving document…" : saved ? "Document saved" : dirty && saveProblem ? saveProblem : "Save document"}
+                    disabled={
+                      readOnly || !dirty || (kind === "attachment" && !file) || !!saveProblem
+                    }
+                    onClick={save}
+                  >
+                    {saving ? <LoaderCircle className="vault-save-spinner" aria-hidden /> :
+                      saved ? <Check className="vault-save-check" aria-hidden /> :
+                      <Save aria-hidden />}
+                  </VaultButton>
+                )
               ) : null}
             </div>
           </div>
@@ -982,6 +1101,7 @@ function Documents({
                     key={editorKey}
                     content={kind === "note" ? { kind, body }
                       : kind === "env" ? { kind: "env", entries: envEntries.filter((entry) => !isBlankEnvEntry(entry)), error: envParseError }
+                      : kind === "passphrase" ? { kind: "passphrase", phrase: passphraseText, notes: body }
                       : kind === "credential" ? { kind, logins, notes: body }
                       : { kind }}
                   />
@@ -1075,6 +1195,30 @@ function Documents({
                     </div>
                   ) : null}
                 </>
+              ) : kind === "passphrase" ? (
+                <PassphraseEditor
+                  key={editorKey}
+                  phrase={passphraseText}
+                  notes={body}
+                  editing={!credentialReadOnly}
+                  readOnly={readOnly}
+                  disabled={disabled}
+                  favorite={favorite}
+                  dirty={dirty}
+                  saveProblem={saveProblem}
+                  onPhraseChange={(value) => {
+                    setPassphraseText(value);
+                    changed();
+                  }}
+                  onNotesChange={(value) => {
+                    setBody(value);
+                    changed();
+                  }}
+                  onToggleFavorite={() => {
+                    setFavorite((prev) => !prev);
+                    changed();
+                  }}
+                />
               ) : kind === "credential" ? (
                 <div className="vault-credential">
                   <div className="vault-credential-logins">
@@ -1083,6 +1227,7 @@ function Documents({
                         key={`${editorKey}:${id}`}
                         login={login}
                         number={index + 1}
+                        editing={!credentialReadOnly}
                         focusUsername={focusUsername}
                         readOnly={readOnly}
                         disabled={disabled}
@@ -1109,13 +1254,13 @@ function Documents({
                     ))}
                   </div>
                   <div className="vault-inline-actions vault-credential-wide">
-                    {!historical ? (
+                    {!historical && !credentialReadOnly ? (
                       <VaultButton
                         ref={addLoginButton}
                         size="sm"
                         tone="ghost"
                         className="vault-credential-add"
-                        disabled={readOnly}
+                        disabled={credentialReadOnly}
                         onClick={() => {
                           const id = nextLoginId.current++;
                           setLogins((current) => [
@@ -1129,7 +1274,7 @@ function Documents({
                         Add login
                       </VaultButton>
                     ) : null}
-                    {!showNotes && !readOnly ? (
+                    {!showNotes && !credentialReadOnly ? (
                       <VaultButton
                         size="sm"
                         tone="ghost"
@@ -1149,7 +1294,7 @@ function Documents({
                       aria-label={favorite ? "Favorited" : "Favorite"}
                       title={favorite ? "Favorited" : "Favorite"}
                       aria-pressed={favorite}
-                      disabled={readOnly}
+                      disabled={credentialReadOnly}
                       onClick={() => {
                         setFavorite((prev) => !prev);
                         changed();
@@ -1168,7 +1313,7 @@ function Documents({
                       className="vault-textarea vault-textarea--compact"
                       placeholder="https://app.example.com"
                       value={extraUrls}
-                      disabled={readOnly}
+                      disabled={credentialReadOnly}
                       onChange={(e) => {
                         setExtraUrls(e.target.value);
                         changed();
@@ -1194,7 +1339,7 @@ function Documents({
                         ref={notesInput}
                         className="vault-textarea"
                         value={body}
-                        disabled={readOnly}
+                        disabled={credentialReadOnly}
                         onChange={(e) => {
                           setBody(e.target.value);
                           changed();
