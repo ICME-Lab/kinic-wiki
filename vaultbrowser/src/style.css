@@ -985,12 +985,6 @@ body {
   align-items: center;
   gap: 2px;
 }
-.vault-credential-edit-done {
-  color: rgb(var(--surface));
-}
-.vault-credential-edit-done:hover:not(:disabled) {
-  color: rgb(var(--surface));
-}
 .vault-credential-login-fields {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -1048,6 +1042,88 @@ body {
 }
 .vault-credential-add {
   justify-self: start;
+}
+.vault-passphrase {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.vault-passphrase-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.vault-passphrase-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid rgb(var(--line));
+  border-radius: 999px;
+  background: rgb(var(--paper));
+  color: hsl(var(--muted));
+  font-size: 12px;
+  font-weight: 550;
+}
+.vault-passphrase-count--valid {
+  border-color: rgb(var(--ok-line));
+  background: rgb(var(--ok-soft));
+  color: rgb(var(--ok-text));
+}
+.vault-passphrase-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.vault-passphrase-input {
+  min-height: 96px;
+  font-family: ui-monospace, SF Mono, Menlo, monospace;
+}
+.vault-passphrase-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media (max-width: 640px) {
+  .vault-passphrase-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.vault-passphrase-word {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid rgb(var(--line));
+  border-radius: var(--vault-radius-sm);
+  background: rgb(var(--paper));
+  font-family: ui-monospace, SF Mono, Menlo, monospace;
+  font-size: 13px;
+}
+.vault-passphrase-index {
+  flex-shrink: 0;
+  color: hsl(var(--muted));
+  font-size: 11.5px;
+  user-select: none;
+}
+.vault-passphrase-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vault-passphrase-single {
+  padding: 10px 12px;
+  border: 1px solid rgb(var(--line));
+  border-radius: var(--vault-radius-sm);
+  background: rgb(var(--paper));
+  font-family: ui-monospace, SF Mono, Menlo, monospace;
+  font-size: 13px;
+  word-break: break-all;
 }
 
 /* Env / secrets: KEY=VALUE rows share the credential form's density and tokens. */

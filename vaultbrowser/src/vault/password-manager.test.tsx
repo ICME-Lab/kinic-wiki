@@ -72,6 +72,7 @@ describe("VaultDocuments password manager features", () => {
     render(<VaultDocuments onCommitted={vi.fn()} client={client} items={[item]} disabled={false} writesDisabled={false} refresh={async () => {}} run={f => { void f(); }} />);
     fireEvent.click(screen.getByRole("button", { name: "Imported" }));
     await waitFor(() => expect((screen.getByLabelText("Username") as HTMLInputElement).value).toBe("alice"));
+    fireEvent.click(screen.getByRole("button", { name: "Edit credential" }));
     fireEvent.change(screen.getByLabelText("Document title"), { target: { value: "Renamed" } });
     fireEvent.click(screen.getByRole("button", { name: "Save document" }));
     await waitFor(() => expect(saved).toHaveLength(1));
@@ -360,6 +361,7 @@ describe("VaultDocuments password manager features", () => {
 
     fireEvent.click(screen.getByText("Legacy Account"));
     const titleInput = await screen.findByDisplayValue("Legacy Account");
+    fireEvent.click(screen.getByRole("button", { name: "Edit credential" }));
     fireEvent.change(titleInput, { target: { value: "Legacy Account Renamed" } });
     fireEvent.click(screen.getByRole("button", { name: "Save document" }));
 
