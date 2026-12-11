@@ -1,19 +1,19 @@
 import { AppLink as Link } from "@/components/app-link";
-import { Bot, CheckCircle2, Database, Layers3, Search, ShieldCheck, TerminalSquare, Wrench } from "lucide-react";
+import { Blocks, Bot, CheckCircle2, Database, Layers3, LockKeyhole, Search, ShieldCheck, TerminalSquare, Wrench } from "lucide-react";
 import { CliGuideBlock } from "./cli-guide-block";
 import { AdminContent } from "@/components/admin-shell";
 import { AdminPanel } from "@/components/admin-ui";
 
 export const metadata: Record<string, unknown> = {
   title: "Kinic Wiki CLI",
-  description: "Install and use kinic-vfs-cli from npm for Kinic Wiki database and Skill Registry workflows.",
+  description: "Install and use kinic-vfs-cli for Kinic Wiki databases, encrypted Vault .env secrets, local agent hooks, and Skill Registry workflows.",
   openGraph: {
     title: "Kinic Wiki CLI",
-    description: "Install and use kinic-vfs-cli from npm for Kinic Wiki database and Skill Registry workflows."
+    description: "Install and use kinic-vfs-cli for Kinic Wiki databases, encrypted Vault .env secrets, local agent hooks, and Skill Registry workflows."
   },
   twitter: {
     title: "Kinic Wiki CLI",
-    description: "Install and use kinic-vfs-cli from npm for Kinic Wiki database and Skill Registry workflows."
+    description: "Install and use kinic-vfs-cli for Kinic Wiki databases, encrypted Vault .env secrets, local agent hooks, and Skill Registry workflows."
   }
 };
 
@@ -21,43 +21,55 @@ const installCommands = ["npm install -g kinic-vfs-cli"];
 const checkCommands = ["kinic-vfs-cli --version", "kinic-vfs-cli --help"];
 
 const connectionCommands = [
-  "kinic-vfs-cli --database-id <database-id> status --json",
-  "kinic-vfs-cli database link <database-id>",
-  "VFS_DATABASE_ID=<database-id> kinic-vfs-cli status --json"
+  "kinic-vfs-cli --database-id <db-id> status --json",
+  "kinic-vfs-cli database link <db-id>",
+  "VFS_DATABASE_ID=<db-id> kinic-vfs-cli status --json"
 ];
 
 const readCommands = [
-  'kinic-vfs-cli search-remote "query text" --prefix /Knowledge --top-k 10 --json',
+  'kinic-vfs-cli search-remote "query text" \\\n  --prefix /Knowledge --top-k 10 --json',
   "kinic-vfs-cli read-node --path /Knowledge/page.md --json",
-  "kinic-vfs-cli read-node-context --path /Knowledge/page.md --json"
+  "kinic-vfs-cli read-node-context \\\n  --path /Knowledge/page.md --json"
 ];
 
 const storeApiCommands = [
   "kinic-vfs-cli memory-manifest --json",
-  'kinic-vfs-cli query-context --task "answer auth question" --namespace /Knowledge --entity auth --budget-tokens 8000 --depth 1 --json',
-  "kinic-vfs-cli source-evidence --node-path /Knowledge/page.md --json",
-  "kinic-vfs-cli export-snapshot --prefix /Knowledge --limit 100 --json",
-  "kinic-vfs-cli fetch-updates --known-snapshot-revision <revision> --prefix /Knowledge --limit 100 --json"
+  'kinic-vfs-cli query-context --task "auth question" \\\n  --namespace /Knowledge --budget-tokens 8000 --json',
+  "kinic-vfs-cli source-evidence \\\n  --node-path /Knowledge/page.md --json",
+  "kinic-vfs-cli export-snapshot --prefix /Knowledge --json",
+  "kinic-vfs-cli fetch-updates --prefix /Knowledge \\\n  --known-snapshot-revision <rev> --json"
 ];
 
 const writeCommands = [
   "kinic-vfs-cli read-node --path /Knowledge/page.md --json",
-  "kinic-vfs-cli edit-node --path /Knowledge/page.md --old-text before --new-text after --expected-etag <etag> --json",
-  "kinic-vfs-cli read-node --path /Knowledge/page.md --json"
+  "kinic-vfs-cli edit-node --path /Knowledge/page.md \\\n  --old-text before --new-text after \\\n  --expected-etag <etag> --json"
 ];
 
 const skillCommands = [
   'kinic-vfs-cli skill find "contract review" --json',
   "kinic-vfs-cli skill inspect legal-review --json",
-  'kinic-vfs-cli skill record-run legal-review --task "review contract" --outcome success --notes-file ./notes.md --json'
+  'kinic-vfs-cli skill record-run legal-review \\\n  --task "review contract" --outcome success \\\n  --notes-file ./notes.md --json'
+];
+
+const vaultEnvCommands = [
+  "kinic-vfs-cli env list --json",
+  'kinic-vfs-cli env push "my-app/.env" -i .env --create',
+  'kinic-vfs-cli env pull "my-app/.env" -o .env --force',
+  'kinic-vfs-cli env run "my-app/.env" -- npm run dev'
+];
+
+const agentHookCommands = [
+  "kinic-vfs-cli claude setup",
+  "kinic-vfs-cli codex setup --apply",
+  "kinic-vfs-cli hermes setup",
+  "kinic-vfs-cli agent doctor --engine codex"
 ];
 
 const safetyNotes = [
-  "Public reads can run with --identity-mode anonymous when the database grants anonymous reader access.",
-  "Writes, database grants, archive operations, and private Skill Registry writes require identity mode.",
-  "Non-Internet Identity credentials require the explicit --allow-non-ii-identity opt-in.",
-  "Agents should request JSON output and use etag guards before mutating existing nodes.",
-  "The CLI intentionally omits delete_database, canister_health, wiki_metrics, and wiki_metrics_series."
+  "Public databases can be read without signing in by passing --identity-mode anonymous.",
+  "Creating or editing notes, managing database access, and updating skills require an authenticated identity.",
+  "Pass --json in scripts and CI, and read a note's current etag before editing it.",
+  "Vault env commands use your Vault identity (pass --vault-identity <name> or KINIC_VAULT_IDENTITY if separate from Wiki); env run injects variables in memory without writing plaintext to disk."
 ];
 
 const workflowSteps = [
@@ -80,8 +92,8 @@ export default function CliPage() {
               </div>
               <h1 className="mt-3 text-2xl font-semibold text-ink">Run Kinic Wiki from the CLI</h1>
               <p className="mt-3 max-w-3xl text-sm leading-6 text-muted">
-                <code>kinic-vfs-cli</code> is the command-line interface for Kinic Wiki databases. It lets automation search, read, edit,
-                connect databases, and record Skill Registry evidence without opening the browser.
+                <code>kinic-vfs-cli</code> is the command-line interface for Kinic Wiki and Kinic Vault. Use it to search, read, and edit Wiki databases,
+                inject encrypted Vault <code>.env</code> secrets without writing plaintext to disk, install local agent hook plugins, and manage Skill Registry packages.
               </p>
               <div className="mt-5">
                 <CliGuideBlock compact icon={<TerminalSquare aria-hidden size={18} />} title="Install" commands={installCommands}>
@@ -123,24 +135,35 @@ export default function CliPage() {
             Use Store API commands for task-scoped recall, source evidence references, full-scope snapshots, and trusted snapshot deltas.
           </CliGuideBlock>
           <CliGuideBlock icon={<Wrench aria-hidden size={18} />} title="Safe Write Workflow" commands={writeCommands}>
-            Read the node first, keep its <code>etag</code>, edit with <code>--expected-etag</code>, then read again to verify the stored content.
+            Read the node first, keep its <code>etag</code>, and edit with <code>--expected-etag</code> so concurrent changes are never overwritten.
           </CliGuideBlock>
           <CliGuideBlock icon={<CheckCircle2 aria-hidden size={18} />} title="Skill Registry" commands={skillCommands}>
             Find a skill, inspect the package before use, then record run evidence after the agent completes the task.
           </CliGuideBlock>
-          <AdminPanel className="min-w-0" padding="lg">
-            <div className="flex items-center gap-2">
-              <TerminalSquare aria-hidden className="text-accent" size={18} />
-              <h2 className="text-lg font-semibold text-ink">Raw canister calls</h2>
+          <CliGuideBlock icon={<LockKeyhole aria-hidden size={18} />} title="Vault .env Secrets" commands={vaultEnvCommands}>
+            List, push, pull (mode <code>0600</code>), or inject encrypted Kinic Vault <code>.env</code> secrets straight into a local command in memory without writing plaintext to disk.
+          </CliGuideBlock>
+          <CliGuideBlock icon={<Blocks aria-hidden size={18} />} title="Local Agent Plugins" commands={agentHookCommands}>
+            Set up local lifecycle hooks for Claude Code, Codex, or Hermes so your agent connects to Kinic Wiki automatically.
+          </CliGuideBlock>
+        </div>
+
+        <AdminPanel className="min-w-0" padding="lg">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <TerminalSquare aria-hidden className="text-accent" size={18} />
+                <h2 className="text-lg font-semibold text-ink">Raw canister calls</h2>
+              </div>
+              <p className="mt-1.5 max-w-2xl text-sm leading-6 text-muted">
+                Need direct Candid debugging or read-only database SQL via <code>icp canister call</code> without installing <code>kinic-vfs-cli</code>? Open the Canister API reference.
+              </p>
             </div>
-            <p className="mt-2 text-sm leading-6 text-muted">
-              Use raw calls for endpoint debugging and database SQL without installing <code>kinic-vfs-cli</code>. Use <code>kinic-vfs-cli</code> for scripted reads and safe writes.
-            </p>
-            <Link className="mt-4 inline-flex min-h-10 items-center justify-center rounded-lg border border-line bg-white px-3 text-sm font-semibold text-ink no-underline hover:border-accent hover:bg-accentSoft hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2" href="/docs/canister-api">
+            <Link className="inline-flex min-h-10 shrink-0 items-center justify-center self-start rounded-lg border border-line bg-white px-4 text-sm font-semibold text-ink no-underline hover:border-accent hover:bg-accentSoft hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 sm:self-center" href="/docs/canister-api">
               Open Canister API
             </Link>
-          </AdminPanel>
-        </div>
+          </div>
+        </AdminPanel>
 
         <div>
           <AdminPanel className="min-w-0" padding="md">

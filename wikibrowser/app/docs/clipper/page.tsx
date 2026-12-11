@@ -1,7 +1,7 @@
 import { AppLink as Link } from "@/components/app-link";
 import { AdminContent } from "@/components/admin-shell";
 import { AdminNotice, AdminPanel } from "@/components/admin-ui";
-import { Database, ExternalLink, Globe2, KeyRound, LayoutDashboard, MessageSquareText, Puzzle, ShieldCheck } from "lucide-react";
+import { Database, ExternalLink, Globe2, KeyRound, LayoutDashboard, LockKeyhole, MessageSquareText, Puzzle, ShieldCheck, Sparkles } from "lucide-react";
 
 const CLIPPER_STORE_URL = "https://chromewebstore.google.com/detail/kinic-wiki-clipper/moebdnadaffhlddnhifmmdoecifhcbdi";
 
@@ -80,7 +80,7 @@ export default function ClipperPage() {
               </div>
               <h1 className="mt-3 text-3xl font-semibold leading-tight text-ink">Save browser context with Wiki Clipper</h1>
               <p className="mt-3 max-w-3xl text-sm leading-6 text-muted">
-                Kinic Wiki Clipper is a Chrome extension that saves selected ChatGPT, Claude, and Gemini conversations or the active web page into a writable Kinic Wiki database. Raw captures stay under <code>/Sources</code>. Conversation exports and the toolbar action also request Wiki page generation in your configured folder. Use “Save source only” in the toolbar menu for Web evidence without generation.
+                Kinic Wiki Clipper (toolbar title <strong>Kinic Wiki &amp; Vault</strong>) saves selected ChatGPT, Claude, and Gemini conversations or the active web page into a writable Kinic Wiki database, recalls related Wiki notes inside ChatGPT, and includes a built-in Kinic Vault popup. Raw captures stay under <code>/Sources</code>. Conversation exports and the toolbar action also request Wiki page generation in your configured folder. Use “Save source only” in the toolbar menu for Web evidence without generation.
               </p>
               <a
                 className="mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-action bg-action px-4 text-sm font-bold text-onAction no-underline hover:border-actionHover hover:bg-actionHover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
@@ -113,11 +113,19 @@ export default function ClipperPage() {
         </AdminPanel>
 
         <AdminPanel ariaLabel="Clipper capture sources" className="min-w-0 overflow-hidden" padding="none">
-          <div className="grid md:grid-cols-3">
+          <div className="grid md:grid-cols-2 xl:grid-cols-4">
             {captureSources.map((source, index) => {
               const Icon = source.icon;
+              const borderClass =
+                index === 0
+                  ? ""
+                  : index === 1
+                    ? "border-t border-line md:border-l md:border-t-0"
+                    : index === 2
+                      ? "border-t border-line xl:border-l xl:border-t-0"
+                      : "border-t border-line md:border-l xl:border-t-0";
               return (
-                <article className={`${index > 0 ? "border-t border-line md:border-l md:border-t-0" : ""} p-5`} key={source.title}>
+                <article className={`${borderClass} p-5`} key={source.title}>
                   <div className="flex items-center justify-between gap-3">
                     <Icon aria-hidden className="text-accent" size={20} />
                     <code className="min-w-0 break-all rounded bg-accentSoft px-2 py-1 text-right text-xs text-ink">{source.path}</code>
@@ -130,17 +138,40 @@ export default function ClipperPage() {
           </div>
         </AdminPanel>
 
+        <section className="grid gap-4 md:grid-cols-2" aria-label="ChatGPT Recall and Vault popup">
+          <AdminPanel className="min-w-0" padding="lg">
+            <div className="flex items-center gap-2">
+              <Sparkles aria-hidden className="text-accent" size={19} />
+              <h2 className="text-lg font-semibold text-ink">Recall inside ChatGPT</h2>
+            </div>
+            <p className="mt-2.5 text-sm leading-6 text-muted">
+              Once a database is selected, Clipper finds up to three relevant notes from <code>/Knowledge</code> and <code>/Sources</code> for your current ChatGPT question. Click <strong>Add context</strong> to insert the cited excerpt into the prompt box — you review and send it yourself.
+            </p>
+          </AdminPanel>
+
+          <AdminPanel className="min-w-0" padding="lg">
+            <div className="flex items-center gap-2">
+              <LockKeyhole aria-hidden className="text-accent" size={19} />
+              <h2 className="text-lg font-semibold text-ink">Built-in Kinic Vault popup</h2>
+            </div>
+            <p className="mt-2.5 text-sm leading-6 text-muted">
+              Switch the toolbar popup from <strong>Wiki</strong> to <strong>Vault</strong> to unlock your encrypted{" "}
+              <Link className="font-semibold text-accentText underline decoration-accentLine underline-offset-4 hover:text-ink" href="/vault">
+                Private Vault
+              </Link>
+              — autofill logins matched to the current site, generate strong passwords, and check secure notes in a separate Vault session.
+            </p>
+          </AdminPanel>
+        </section>
+
         <AdminPanel className="min-w-0" padding="lg">
           <div className="flex items-center gap-2">
             <Database aria-hidden className="text-accent" size={19} />
             <h2 className="text-xl font-semibold text-ink">From capture to Dashboard</h2>
           </div>
-          <ol className="mt-5 grid overflow-hidden rounded-lg border border-line bg-white md:grid-cols-2 xl:grid-cols-4">
+          <ol className="mt-5 grid gap-px overflow-hidden rounded-lg border border-line bg-line md:grid-cols-2 xl:grid-cols-3">
             {workflow.map((step, index) => (
-              <li
-                className={`${index === 1 ? "border-t border-line md:border-l md:border-t-0" : index === 2 ? "border-t border-line xl:border-l xl:border-t-0" : index === 3 ? "border-t border-line md:border-l xl:border-t-0" : ""} p-4`}
-                key={step.title}
-              >
+              <li className="bg-white p-4" key={step.title}>
                 <span className="inline-flex size-7 items-center justify-center rounded-full bg-accentSoft font-mono text-xs font-semibold text-accentText">{index + 1}</span>
                 <h3 className="mt-2 text-base font-semibold text-ink">{step.title}</h3>
                 <p className="mt-2 text-sm leading-6 text-muted">{step.text}</p>
@@ -157,7 +188,7 @@ export default function ClipperPage() {
                 <h2 className="text-xl font-semibold text-ink">Why does the Dashboard ask me to sign in again?</h2>
               </div>
               <p className="mt-3 text-sm leading-6 text-muted">
-                These are three separate sessions with different jobs. A remembered Clipper session is not an authentication bypass, and it does not automatically sign the Dashboard in.
+                These are three separate sessions with different jobs, so staying signed in to Clipper does not automatically sign the Dashboard in.
               </p>
               <p className="mt-3 text-sm leading-6 text-muted">
                 Use the same Internet Identity in Clipper and on wiki.kinic.xyz. Both derive the same Kinic Wiki principal, so the Dashboard can show the database that Clipper wrote to.

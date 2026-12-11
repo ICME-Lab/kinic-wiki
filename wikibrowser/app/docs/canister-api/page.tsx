@@ -101,7 +101,7 @@ const queryEndpoints = [
   { name: "read_node_context(request)", detail: "Read a node with nearby link context." },
   { name: "query_context(request)", detail: "Recall task-scoped memory from role pages, search, and linked nodes." },
   { name: "source_evidence(request)", detail: "Resolve source evidence for a knowledge node." },
-  { name: "memory_manifest(request)", detail: "Inspect the workspace four-store layout and recall limits." }
+  { name: "memory_manifest(request)", detail: "Inspect the workspace store layout and recall limits." }
 ];
 
 const writeEndpoints = [
@@ -119,8 +119,7 @@ const sqlRules = [
   "LIMIT 1..100 is required in SQL; pass the same upper bound as the nat32 argument.",
   "Return exactly one non-null JSON object TEXT column, usually with json_object(...).",
   "Each row is capped at 64 KiB; the total row payload is capped at 256 KiB.",
-  "Joins, subqueries, grouping, window functions, aggregate functions, comments, semicolons, OFFSET, and mutating/admin tokens are rejected.",
-  "Index DB tables, metrics, sessions, marketplace orders, and billing tables are not exposed."
+  "Joins, subqueries, grouping, window functions, aggregate functions, comments, semicolons, OFFSET, and mutating/admin tokens are rejected."
 ];
 
 const writeRules = [
@@ -139,7 +138,7 @@ const accessRules = [
   "Anonymous read means calls use --identity anonymous and caller principal 2vxsx-fae.",
   "Only DBs that granted Reader to 2vxsx-fae are readable anonymously.",
   "Private DB calls use the current ICP CLI identity and require that identity to be a DB member.",
-  "This page documents raw Candid calls, not kinic-vfs CLI commands."
+  "This page documents raw Candid calls, not kinic-vfs-cli commands."
 ];
 
 export default function CanisterApiPage() {
@@ -177,7 +176,7 @@ export default function CanisterApiPage() {
             Call a readable DB with the current ICP CLI identity. Private DBs require a member identity.
           </CliGuideBlock>
           <CliGuideBlock icon={<KeyRound aria-hidden size={18} />} title="4. Anonymous SQL Read" commands={anonymousSqlCommands}>
-            Read the example DB anonymously. This is not an auth bypass; the DB grants Reader to <code>2vxsx-fae</code>.
+            Read the example DB anonymously. This example database grants public Reader access to <code>2vxsx-fae</code>.
           </CliGuideBlock>
           <CliGuideBlock icon={<Database aria-hidden size={18} />} title="5. Anonymous Node Read" commands={anonymousReadNodeCommands}>
             Use a path returned by SQL or search, then call <code>read_node</code> against the same anonymous-readable DB.

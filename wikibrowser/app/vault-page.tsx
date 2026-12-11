@@ -19,19 +19,19 @@ const vaultCapabilities = [
     icon: KeyRound,
     eyebrow: "Credentials",
     title: "Passwords & Logins",
-    text: "Store site credentials encrypted in your browser, with native iOS AutoFill and Chrome extension support."
+    text: "Store site credentials encrypted on your device, with native iOS AutoFill and the built-in Chrome Vault popup."
   },
   {
     icon: FileLock2,
     eyebrow: "Developer Secrets",
-    title: "Encrypted .env Editor",
-    text: "Manage API keys and environment variables with a structured .env editor, Secrets filter, and Cmd+K search."
+    title: "Encrypted .env & CLI Run",
+    text: "Edit API keys in the structured Web & iOS .env editor, and inject them in memory with kinic-vfs-cli env run — zero plaintext on disk."
   },
   {
     icon: LockKeyhole,
     eyebrow: "Documents",
     title: "Private Notes & Files",
-    text: "Keep sensitive notes up to 256 KiB and encrypted file attachments up to 10 MiB per file, up to 100 MiB per Vault."
+    text: "Keep sensitive notes and encrypted file attachments in one private workspace that only you and invited members can unlock."
   },
   {
     icon: Users,
@@ -49,29 +49,29 @@ const comparisonRows = [
   },
   {
     aspect: "AI / MCP access",
-    wiki: "Yes — Claude, ChatGPT, Cursor, Codex, CLI, and iOS",
-    vault: "Never — human-only decryption inside your browser"
+    wiki: "Yes — ChatGPT, Codex, Claude Code, Cursor, CLI, and iOS",
+    vault: "Never — human-only decryption across Web, iOS, Chrome, and CLI"
   },
   {
     aspect: "Encryption",
-    wiki: "On-chain VFS with owner / reader / writer access control",
-    vault: "End-to-end AES-GCM encrypted in browser with vetKD roots"
+    wiki: "Role-based access control (Owner, Writer, Reader)",
+    vault: "End-to-end client-side encryption — unlocked only on your devices"
   },
   {
-    aspect: "Origin & canister",
-    wiki: "wiki.kinic.xyz (Wiki canister)",
-    vault: "vault.kinic.xyz (isolated Vault canister, noindex)"
+    aspect: "Workspace",
+    wiki: "wiki.kinic.xyz",
+    vault: "vault.kinic.xyz (separate sign-in, isolated from Wiki)"
   }
 ];
 
 const securityBoundaries = [
   {
-    label: "Isolated canister & origin",
-    text: "Vault runs on its own Internet Computer canister, SQLite store, and Internet Identity derivation origin. Updating Kinic Wiki never touches Vault."
+    label: "Isolated domain & sign-in",
+    text: "Vault runs on its own domain, storage, and sign-in session. Connecting AI tools to Kinic Wiki never grants access to Vault."
   },
   {
-    label: "Client-side vetKD encryption",
-    text: "Plaintext, raw keys, and document encryption keys stay in your browser. Sessions automatically lock after 30 minutes of inactivity."
+    label: "Client-side encryption",
+    text: "Plaintext, raw keys, and document encryption keys stay on your device. Web sessions automatically lock after 30 minutes of inactivity, and iOS supports Face ID unlock."
   },
   {
     label: "No backdoor recovery",
@@ -128,7 +128,7 @@ export default function VaultPage() {
             <span className="block text-muted">from every AI.</span>
           </h1>
           <p className="mt-6 max-w-xl text-base leading-7 text-muted sm:text-lg sm:leading-8">
-            Browser-encrypted passwords, <code className="rounded bg-paper px-1.5 py-0.5 font-mono text-sm text-ink">.env</code> secrets, notes, and files — isolated from Kinic Wiki on its own canister and origin.
+            Client-encrypted passwords, <code className="rounded bg-paper px-1.5 py-0.5 font-mono text-sm text-ink">.env</code> secrets, notes, and files across Web, iOS, Chrome, and CLI — isolated from Kinic Wiki in its own private workspace.
           </p>
           <div className="mt-9 flex flex-wrap items-center gap-3">
             <a className={primaryButton} href={VAULT_ORIGIN} rel="noopener noreferrer" target="_blank">
@@ -152,7 +152,7 @@ export default function VaultPage() {
             What belongs in Private Vault.
           </h2>
           <p className="mt-3 max-w-xl text-base leading-7 text-muted">
-            Everything encrypted in your browser before it ever reaches the canister.
+            Everything encrypted client-side before it ever reaches the canister.
           </p>
           <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {vaultCapabilities.map((item) => {

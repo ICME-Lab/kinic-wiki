@@ -63,11 +63,11 @@ type ProductItem = ProductDetail & {
 
 const shippedChannels = [
   { label: "Web Apps", value: "wiki.kinic.xyz & Vault" },
-  { label: "iOS App Store", value: "KinicWiki · iOS 18+" },
+  { label: "iOS App", value: "iPhone & iPad" },
   { label: "Chrome Web Store", value: "Wiki & Vault Clipper" },
   { label: "ChatGPT & Codex", value: "Official Connector App" },
-  { label: "MCP & CLI", value: "OAuth MCP & npm CLI" },
-  { label: "On-Chain", value: "2 Isolated Canisters" }
+  { label: "Developers", value: "Remote MCP & CLI" },
+  { label: "Architecture", value: "Separate Wiki & Vault" }
 ];
 
 // Record<ProductCatalogId, ProductDetail> enforces an exact 1:1 mapping with PRODUCT_CATALOG_ITEMS at compile time.
@@ -77,11 +77,11 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     icon: BookOpen,
     badge: "Flagship · AI-Readable Memory",
     tagline: "Structured, cited notes your AI can search and update.",
-    summary: "On-chain Markdown workspace that keeps your sources, knowledge, and agent skills organized in one portable database you own.",
+    summary: "Portable Markdown workspace that keeps your sources, notes, and agent skills organized in one database you own.",
     highlights: [
-      "Conflict-safe AI edits with etag guards & atomic batch writes",
-      "Owner, Writer, and Reader access plus anonymous public reads",
-      "Publish single notes at /p/<id> or monetize full databases"
+      "Conflict-safe AI edits and atomic batch updates",
+      "Owner, Writer, and Reader roles plus optional public access",
+      "Share single notes via public link or sell database access"
     ],
     links: [
       { kind: "internal", label: "Open Dashboard", href: "/dashboard", primary: true },
@@ -93,7 +93,7 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     icon: LockKeyhole,
     badge: "Flagship · Human-Only Secrets",
     tagline: "Client-encrypted secrets off-limits to every AI.",
-    summary: "Isolated vault for credentials and developer secrets — encrypted in your browser before anything touches the network.",
+    summary: "Isolated vault for credentials and developer secrets — encrypted on your device before anything touches the network.",
     highlights: [
       "Passwords, .env secrets, private notes, and encrypted files",
       "Structured Web & iOS .env editor plus diskless CLI run",
@@ -111,7 +111,7 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     summary: "Carry your knowledge base and encrypted vault on iPhone and iPad.",
     highlights: [
       "Safari & X Share Sheet capture, Work Items & Home Screen widget",
-      "Browse all 5 roots, edit Markdown, and ask AI with cited sources",
+      "Browse & edit notes, and ask AI with cited sources",
       "Isolated Vault tab with .env editor, Face ID & iOS AutoFill"
     ],
     links: [
@@ -156,9 +156,9 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     badge: "Live · Web",
     summary: "Turn curated expertise and tested agent workflows into shareable or paid packages.",
     highlights: [
-      "Sell reader access to databases, settled in KINIC",
-      "Versioned SKILL.md lifecycle: draft → reviewed → promoted",
-      "Public skill catalog browsable at /skills/<database-id>"
+      "Sell reader access to curated databases, settled in KINIC",
+      "Publish reviewed, versioned SKILL.md workflows for agents",
+      "Shareable public skill catalog for published databases"
     ],
     links: [
       { kind: "internal", label: "Marketplace", href: "/marketplace", primary: true },
@@ -172,7 +172,7 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     summary: "Let AI assistants search and update your Wiki on demand during any conversation.",
     highlights: [
       "Official ChatGPT app (shared automatically with Codex)",
-      "Private OAuth MCP (7 read + 8 mutation tools) for Claude Code",
+      "Private OAuth MCP to search, read & update notes in Claude Code",
       "Free zero-auth Public Hub MCP for Claude, Codex & Cursor"
     ],
     links: [
@@ -187,8 +187,8 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     summary: "Automate Wiki updates in scripts and CI — and run local apps with Vault secrets.",
     highlights: [
       "Inject Vault .env secrets in memory — zero plaintext on disk",
-      "Guarded node writes, GitHub ingest & JSON output for CI",
-      "SHA-256 verified macOS arm64 & Linux x64 binaries"
+      "Conflict-safe Wiki edits, snapshots & JSON output for CI",
+      "One-command npm install on macOS & Linux"
     ],
     codeSnippet: "kinic-vfs-cli env run \"my-app/.env\" -- npm run dev",
     links: [{ kind: "internal", label: "CLI Guide", href: "/docs/cli", primary: true }]
@@ -200,8 +200,8 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     summary: "Automatic lifecycle hooks and reusable SKILL.md guides that help local coding agents improve over time.",
     highlights: [
       "Auto-inject relevant memory on prompt & log run evidence",
-      "Guarded continual learning for Codex, Claude Code & DeepSeek",
-      "Hermes skill-run capture plus query, ingest, edit & lint skills"
+      "Local hooks for Claude Code, Codex & Hermes",
+      "Six workflow skills: query, edit, mcp, ingest, lint & maintain"
     ],
     links: [
       { kind: "internal", label: "CLI & Agent Setup", href: "/docs/cli", primary: true },
@@ -211,12 +211,12 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
   "store-api": {
     section: "developers",
     icon: Cpu,
-    badge: "On-Chain · IC",
-    summary: "Embed verifiable on-chain memory directly into your own custom agent runtime.",
+    badge: "Direct API",
+    summary: "Call Kinic Wiki databases directly from ICP CLI or custom runtimes with raw Candid queries and writes.",
     highlights: [
-      "Direct memory_manifest, query_context & snapshot queries",
-      "Drop-in Rust tool schemas for OpenAI & Anthropic APIs",
-      "Reads straight from Internet Computer VFS storage"
+      "Direct context recall, search & restricted SQL queries",
+      "Safe single and batch write endpoints with conflict checks",
+      "Connects straight to your database without middleware"
     ],
     links: [{ kind: "internal", label: "Canister API", href: "/docs/canister-api", primary: true }]
   }
@@ -232,7 +232,6 @@ const flagshipProducts = allProducts.filter((item) => item.section === "flagship
 const iosProduct = allProducts.find((item) => item.id === "ios")!;
 const otherSurfaces = allProducts.filter((item) => item.section === "surfaces" && item.id !== "ios");
 const developerTools = allProducts.filter((item) => item.section === "developers");
-const totalProductsCount = PRODUCT_CATALOG_ITEMS.length;
 
 export default function ProductsPage() {
   return (
@@ -276,7 +275,7 @@ export default function ProductsPage() {
           <div className="mx-auto my-auto w-full max-w-[1180px] py-2 sm:py-6">
             <p className="inline-flex items-center gap-2 rounded-full bg-white/80 px-3 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-accentText ring-1 ring-line">
               <Database aria-hidden size={13} />
-              <span>Kinic Ecosystem · {totalProductsCount} shipped products &amp; interfaces</span>
+              <span>Kinic Ecosystem · Apps, AI Connectors &amp; Vault</span>
             </p>
             <h1 className="mt-6 text-[2.25rem] font-semibold leading-[1.04] tracking-[-0.045em] text-ink sm:text-6xl lg:text-[5rem]">
               Everything we build
@@ -324,7 +323,7 @@ export default function ProductsPage() {
           <div className="mx-auto w-full max-w-[1180px]">
             <SectionHeader
               index="01"
-              eyebrowText="Two core canisters"
+              eyebrowText="Two isolated workspaces"
               title="One layer for AI memory. One vault for human secrets."
               description="Two separate canisters with a strict boundary between what AI can read and what stays human-only."
             />
@@ -541,7 +540,7 @@ function FlagshipCard({ item }: { item: ProductItem }) {
               <ShieldCheck aria-hidden className="text-accentText" size={12} />
               vault.kinic.xyz
             </span>
-            <span className="rounded-full bg-white px-2.5 py-1 text-muted ring-1 ring-line">vetKD + AES-256-GCM</span>
+            <span className="rounded-full bg-white px-2.5 py-1 text-muted ring-1 ring-line">End-to-end encrypted</span>
             <span className="rounded-full bg-white px-2.5 py-1 text-muted ring-1 ring-line">No AI / MCP access</span>
           </div>
         ) : (

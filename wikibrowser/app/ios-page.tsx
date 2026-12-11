@@ -42,6 +42,24 @@ const followUpExperiences = [
   }
 ];
 
+const moreCapabilities = [
+  {
+    eyebrow: "Home & Widget",
+    title: "Work Items on your Home Screen.",
+    text: "Save a URL with a quick note as a work item, add comments as you go, and pin the Home Screen widget to keep open items in view."
+  },
+  {
+    eyebrow: "Edit & Fund",
+    title: "Markdown edits & database credits.",
+    text: "Owners and Writers can edit existing notes outside /Sources safely, and activate or top up databases with App Store in-app purchases."
+  },
+  {
+    eyebrow: "Encrypted Secrets",
+    title: "Kinic Vault & iOS AutoFill.",
+    text: "A separate Vault tab for logins, generated passwords, private notes, and .env secrets — unlocked with Face ID and ready for iOS AutoFill."
+  }
+];
+
 const trustPoints = [
   {
     label: "Your identity",
@@ -54,6 +72,10 @@ const trustPoints = [
   {
     label: "Your conversations",
     text: "Ask AI history stays on your device, and request data is discarded after processing."
+  },
+  {
+    label: "Your encrypted Vault",
+    text: "Passwords, .env secrets, and private notes stay isolated from Wiki and AI tools, unlocked locally with Face ID or passcode."
   }
 ];
 
@@ -69,8 +91,14 @@ export default function IOSPage() {
             <span>Kinic Wiki</span>
           </Link>
           <div className="flex flex-wrap items-center gap-2">
-            <Link className={`rounded-lg border border-line bg-white px-3 py-2 text-sm font-semibold text-ink no-underline hover:border-accent hover:text-accent ${linkFocus}`} href="/docs/cli">
-              CLI
+            <Link className={`hidden rounded-lg px-3 py-2 text-sm font-medium text-muted no-underline hover:bg-white hover:text-ink sm:inline-flex ${linkFocus}`} href="/products">
+              Products
+            </Link>
+            <Link className={`hidden rounded-lg px-3 py-2 text-sm font-medium text-muted no-underline hover:bg-white hover:text-ink sm:inline-flex ${linkFocus}`} href="/vault">
+              Vault
+            </Link>
+            <Link className={`rounded-lg border border-line bg-white px-3 py-2 text-sm font-semibold text-ink no-underline hover:border-accent hover:text-accent ${linkFocus}`} href="/docs/ios">
+              Setup Guide
             </Link>
             <Link className={`rounded-lg border border-action bg-action px-3 py-2 text-sm font-semibold text-onAction no-underline hover:border-actionHover hover:bg-actionHover ${linkFocus}`} href="/dashboard">
               Dashboard
@@ -179,6 +207,26 @@ export default function IOSPage() {
         </div>
       </section>
 
+      <section className="border-b border-line bg-paper px-4 py-16 sm:px-6 sm:py-20">
+        <div className="mx-auto max-w-[1080px]">
+          <div className="max-w-[680px]">
+            <p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-accentText">More in the app</p>
+            <h2 className="mt-3 text-3xl font-semibold leading-tight tracking-[-0.035em] text-ink sm:text-4xl">
+              Work Items, Markdown edits, and Private Vault.
+            </h2>
+          </div>
+          <div className="mt-10 grid gap-5 lg:grid-cols-3">
+            {moreCapabilities.map((item) => (
+              <article className="flex flex-col rounded-2xl border border-line bg-white p-6 shadow-[0_10px_28px_rgba(0,0,0,0.04)]" key={item.title}>
+                <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-accentText">{item.eyebrow}</p>
+                <h3 className="mt-3 text-xl font-semibold leading-tight tracking-[-0.025em] text-ink">{item.title}</h3>
+                <p className="mt-3 text-sm leading-6 text-muted">{item.text}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
       <section className="bg-white px-4 py-16 sm:px-6 sm:py-20">
         <div className="mx-auto grid max-w-[1080px] gap-10 lg:grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)] lg:items-start">
           <div>
@@ -221,6 +269,11 @@ export default function IOSPage() {
         <nav className="mx-auto flex max-w-[1080px] flex-wrap items-center justify-between gap-3" aria-label="Footer navigation">
           <span>Kinic Wiki</span>
           <div className="flex flex-wrap gap-x-5 gap-y-2">
+            <Link className={`text-muted underline-offset-4 hover:text-accent hover:underline ${linkFocus}`} href="/">Home</Link>
+            <Link className={`text-muted underline-offset-4 hover:text-accent hover:underline ${linkFocus}`} href="/products">Products</Link>
+            <Link className={`text-muted underline-offset-4 hover:text-accent hover:underline ${linkFocus}`} href="/vault">Private Vault</Link>
+            <Link className={`text-muted underline-offset-4 hover:text-accent hover:underline ${linkFocus}`} href="/docs/ios">Setup Guide</Link>
+            <Link className={`text-muted underline-offset-4 hover:text-accent hover:underline ${linkFocus}`} href="/docs">Docs</Link>
             <Link className={`text-muted underline-offset-4 hover:text-accent hover:underline ${linkFocus}`} href="/support">Support</Link>
             <Link className={`text-muted underline-offset-4 hover:text-accent hover:underline ${linkFocus}`} href="/privacy-policy">Privacy Policy</Link>
           </div>

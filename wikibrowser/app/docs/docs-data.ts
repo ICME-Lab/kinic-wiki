@@ -16,6 +16,11 @@ export type SkillDoc = DocsLink & {
 
 export const primaryDocs: DocsLink[] = [
   {
+    href: "/products",
+    title: "Products & Ecosystem",
+    description: "Explore all Kinic apps, AI connectors, browser tools, and developer interfaces in one overview."
+  },
+  {
     href: "/docs/connect",
     title: "Connect AI",
     description: "Connect ChatGPT & Codex (official app), Claude Code (Private Remote MCP), or the free no-login Public Knowledge Hub."
@@ -23,22 +28,22 @@ export const primaryDocs: DocsLink[] = [
   {
     href: "/vault",
     title: "Private Vault",
-    description: "End-to-end browser-encrypted passwords, .env secrets, private notes, and files isolated from Kinic Wiki."
+    description: "End-to-end client-encrypted passwords, .env secrets, private notes, and files across Web, iOS, Chrome, and CLI."
   },
   {
     href: "/docs/ios",
     title: "iOS App",
-    description: "Install KinicWiki, sign in, save Safari pages, browse your database, and ask questions with cited source notes."
+    description: "Save Safari & X links, manage Work Items, ask cited questions, and unlock Kinic Vault with Face ID & iOS AutoFill."
   },
   {
     href: "/docs/clipper",
     title: "Wiki Clipper",
-    description: "Save ChatGPT and Claude conversations or active web pages under /Sources, then open the same database from the Dashboard."
+    description: "Save ChatGPT, Claude & Gemini chats or web pages, recall Wiki notes inside ChatGPT, and open the built-in Kinic Vault popup."
   },
   {
     href: "/docs/cli",
     title: "CLI Guide",
-    description: "Install kinic-vfs-cli, connect databases, run search, reads, writes, Store API calls, and Skill Registry commands."
+    description: "Install kinic-vfs-cli for safe Wiki edits, Vault encrypted .env secrets (env run), local agent hooks, and Skill Registry commands."
   },
   {
     href: "/docs/canister-api",
@@ -66,16 +71,16 @@ export const skillDocs: SkillDoc[] = [
     href: "/docs/skills/edit",
     title: "Edit",
     eyebrow: "Safe mutation",
-    description: "Apply explicit, etag-aware wiki edits without adding compatibility branches.",
+    description: "Update existing wiki pages safely without overwriting concurrent edits.",
     summary: "Use edit workflows for remote wiki page corrections, redactions, leakage cleanup, and multi-node repair after reading the current node revision."
   },
   {
     slug: "mcp",
     href: "/docs/skills/mcp",
     title: "MCP",
-    eyebrow: "Remote read workflow",
-    description: "Use the anonymous read-only Kinic Wiki MCP to discover public databases and retrieve evidence.",
-    summary: "Use the MCP workflow for public Kinic Wiki recall when MCP tools are available or the local CLI is not the requested interface."
+    eyebrow: "Remote OAuth workflow",
+    description: "Use the OAuth-protected Kinic Wiki Private MCP to read private databases and apply explicit atomic writes.",
+    summary: "Use the MCP workflow for authenticated Private Kinic Wiki recall and user-requested atomic batch writes when local CLI access is not used."
   },
   {
     slug: "ingest",
