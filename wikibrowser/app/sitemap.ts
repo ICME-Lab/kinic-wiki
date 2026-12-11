@@ -24,6 +24,7 @@ const STATIC_PATHS = [
   "/docs/skills/mcp",
   "/docs/skills/ingest",
   "/docs/skills/lint",
+  "/docs/skills/maintain",
   "/marketplace",
   "/privacy-policy",
   "/support"

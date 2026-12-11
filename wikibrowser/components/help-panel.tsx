@@ -35,8 +35,8 @@ export function HelpPanel() {
           />
           <HelpItem
             icon={<MessageSquareText aria-hidden size={17} />}
-            title="Query"
-            body="The Query tab searches by default. Use ask: for an LLM answer, lint for note checks, or paste a URL to queue source capture."
+            title="Ask & Query"
+            body="The Ask & Query tab searches by default. Use ask: for an AI answer, lint for note checks, or paste a URL in Memory Inbox to queue source capture."
           />
           <HelpItem
             icon={<FileText aria-hidden size={17} />}

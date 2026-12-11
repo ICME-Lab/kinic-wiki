@@ -70,7 +70,7 @@ const securityBoundaries = [
     text: "Vault runs on its own domain, storage, and sign-in session. Connecting AI tools to Kinic Wiki never grants access to Vault."
   },
   {
-    label: "Client-side vetKD encryption",
+    label: "Client-side encryption",
     text: "Plaintext, raw keys, and document encryption keys stay on your device. Web sessions automatically lock after 30 minutes of inactivity, and iOS supports Face ID unlock."
   },
   {
@@ -128,7 +128,7 @@ export default function VaultPage() {
             <span className="block text-muted">from every AI.</span>
           </h1>
           <p className="mt-6 max-w-xl text-base leading-7 text-muted sm:text-lg sm:leading-8">
-            Client-encrypted passwords, <code className="rounded bg-paper px-1.5 py-0.5 font-mono text-sm text-ink">.env</code> secrets, notes, and files across Web, iOS, Chrome, and CLI — isolated from Kinic Wiki on its own canister and origin.
+            Client-encrypted passwords, <code className="rounded bg-paper px-1.5 py-0.5 font-mono text-sm text-ink">.env</code> secrets, notes, and files across Web, iOS, Chrome, and CLI — isolated from Kinic Wiki in its own private workspace.
           </p>
           <div className="mt-9 flex flex-wrap items-center gap-3">
             <a className={primaryButton} href={VAULT_ORIGIN} rel="noopener noreferrer" target="_blank">

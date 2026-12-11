@@ -9,7 +9,7 @@ export function GET(): Response {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Open KinicWikiApp</title>
+    <title>Open KinicWiki</title>
     <style>
       body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; margin: 0; padding: 32px; color: #000; background: #fff; }
       main { max-width: 420px; margin: 20vh auto 0; }
@@ -19,8 +19,8 @@ export function GET(): Response {
   </head>
   <body>
     <main>
-      <h1>Open KinicWikiApp</h1>
-      <p>If KinicWikiApp did not open automatically, open the app manually to send the shared URL.</p>
+      <h1>Open KinicWiki</h1>
+      <p>If KinicWiki did not open automatically, open the app manually to send the shared URL.</p>
     </main>
   </body>
 </html>`,

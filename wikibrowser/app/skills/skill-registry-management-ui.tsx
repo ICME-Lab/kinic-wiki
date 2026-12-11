@@ -101,14 +101,14 @@ export function PackageManager({
                 />
               </Field>
             </div>
-            <p className="text-xs leading-5 text-muted">Public GitHub repositories only. Browser API cannot prune deleted files.</p>
+            <p className="text-xs leading-5 text-muted">Public GitHub repositories only. Removed files are not automatically deleted during import.</p>
             <button className={primaryButtonClass} disabled={!writable || busy || !draft.source.trim() || !draft.id.trim()} type="button" onClick={handlers.importGitHub}>
               Import From GitHub
             </button>
           </div>
         </section>
         <section className="border-t border-line pt-5">
-          <PanelHeading icon={<Upload aria-hidden size={16} />} title="Paste Upsert" />
+          <PanelHeading icon={<Upload aria-hidden size={16} />} title="Paste Package" />
           <div className="mt-3 grid gap-3">
             <Field label="SKILL.md" name="paste-skill">
               <textarea

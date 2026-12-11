@@ -411,7 +411,7 @@ function ContentsPanel({ excerpts, paths }: { excerpts: MarketPreviewExcerpt[]; 
     <div className="grid min-w-0 grid-cols-1 gap-3">
       <div>
         <h2 className="text-lg font-semibold text-ink">Contents</h2>
-        <p className="mt-1 text-sm leading-6 text-muted">Preview excerpts and top-level paths exposed by the canister listing preview.</p>
+        <p className="mt-1 text-sm leading-6 text-muted">Preview excerpts and top-level paths included in this listing.</p>
       </div>
       {excerpts.length ? (
         <div className="overflow-x-auto rounded-lg border border-line bg-paper">
@@ -457,7 +457,7 @@ function NodeSizeDetails({ excerpts }: { excerpts: MarketPreviewExcerpt[] }) {
     <div className="grid min-w-0 grid-cols-1 gap-3">
       <div>
         <h2 className="text-lg font-semibold text-ink">Details</h2>
-        <p className="mt-1 text-sm leading-6 text-muted">Wiki node character counts from the canister listing preview.</p>
+        <p className="mt-1 text-sm leading-6 text-muted">Sample note sizes included in this listing preview.</p>
       </div>
       {excerpts.length ? (
         <div className="overflow-x-auto rounded-lg border border-line bg-paper">

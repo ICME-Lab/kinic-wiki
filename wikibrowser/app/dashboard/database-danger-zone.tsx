@@ -41,7 +41,7 @@ export function DatabaseDangerZone(props: {
           <div className="min-w-0">
             <h3 className="text-lg font-semibold text-red-950">Delete database</h3>
             <p className="mt-1 text-sm leading-6 text-red-900">
-              This action is irreversible. Archive first if recovery is required.
+              This action is irreversible. Export any notes you need before deleting.
             </p>
             <p className="mt-2 break-all font-mono text-xs text-red-900">
               {props.databaseTitle} / {props.databaseId}
@@ -95,7 +95,7 @@ function ConfirmDeleteDatabaseDialog(props: {
       <div className="relative z-10 w-full max-w-md rounded-lg border border-line bg-paper p-5 shadow-lg">
         <h3 className="text-lg font-semibold text-ink">Delete database</h3>
         <p className="mt-3 text-sm leading-6 text-muted">
-          Delete {props.databaseTitle}. This action is irreversible. Archive first if recovery is required.
+          Delete {props.databaseTitle}. This action is irreversible. Export any notes you need before deleting.
         </p>
         <DeleteEntitlementNotice count={props.activeEntitlementCount} />
         <p className="mt-3 break-all rounded-lg border border-line bg-white px-3 py-2 font-mono text-xs text-ink">{props.databaseId}</p>

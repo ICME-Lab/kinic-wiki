@@ -188,7 +188,7 @@ export default function ClipperPage() {
                 <h2 className="text-xl font-semibold text-ink">Why does the Dashboard ask me to sign in again?</h2>
               </div>
               <p className="mt-3 text-sm leading-6 text-muted">
-                These are three separate sessions with different jobs. A remembered Clipper session is not an authentication bypass, and it does not automatically sign the Dashboard in.
+                These are three separate sessions with different jobs, so staying signed in to Clipper does not automatically sign the Dashboard in.
               </p>
               <p className="mt-3 text-sm leading-6 text-muted">
                 Use the same Internet Identity in Clipper and on wiki.kinic.xyz. Both derive the same Kinic Wiki principal, so the Dashboard can show the database that Clipper wrote to.

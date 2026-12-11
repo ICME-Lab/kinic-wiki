@@ -88,14 +88,14 @@ assert.doesNotMatch(homePage, /native-auth/);
 {
   const response = iosAuthCallbackRouteModule.GET(new Request("https://wiki.kinic.xyz/ios-auth-callback?state=s1&result=r1"));
   assert.equal(response.status, 200);
-  assert.match(await response.text(), /Return to KinicWikiApp/);
+  assert.match(await response.text(), /Return to KinicWiki/);
 }
 
 {
   const response = iosShareRouteModule.GET();
   assert.equal(response.status, 200);
   const body = await response.text();
-  assert.match(body, /Open KinicWikiApp/);
+  assert.match(body, /Open KinicWiki/);
   assert.doesNotMatch(body, /kinicwiki:\/\//);
 }
 

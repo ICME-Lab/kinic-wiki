@@ -561,7 +561,7 @@ export function SourceCapturePanel({
           </button>
 
           <p className="text-[11px] leading-4 text-muted">
-            When queueing a web URL, an excerpt of the captured source and candidate Wiki paths and previews are processed by TypeSafe in the United States to rank relevant context.
+            When queueing a web URL, captured excerpts and related Wiki previews are processed by TypeSafe (US) for ranking and DeepSeek for draft page generation.
           </p>
         </form>
       ) : null}
@@ -763,7 +763,7 @@ export function SourceCapturePanel({
         </div>
       ) : null}
 
-      <div className="rounded-lg border border-line bg-white px-3 py-2 font-mono text-[11px] text-muted">{databaseId}</div>
+      <div className="rounded-lg border border-line bg-white px-3 py-2 font-mono text-[11px] text-muted">Database ID: {databaseId}</div>
       {databaseCyclesError ? <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900">{databaseCyclesError}</div> : null}
     </div>
   );

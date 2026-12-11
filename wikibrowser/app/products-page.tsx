@@ -211,11 +211,11 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
   "store-api": {
     section: "developers",
     icon: Cpu,
-    badge: "On-Chain · IC",
-    summary: "Embed verifiable on-chain memory directly into your own custom agent runtime.",
+    badge: "Direct API",
+    summary: "Call Kinic Wiki databases directly from ICP CLI or custom runtimes with raw Candid queries and writes.",
     highlights: [
-      "Direct context recall, search & snapshot queries",
-      "Drop-in Rust tool schemas for OpenAI & Anthropic APIs",
+      "Direct context recall, search & restricted SQL queries",
+      "Safe single and batch write endpoints with conflict checks",
       "Connects straight to your database without middleware"
     ],
     links: [{ kind: "internal", label: "Canister API", href: "/docs/canister-api", primary: true }]
@@ -323,7 +323,7 @@ export default function ProductsPage() {
           <div className="mx-auto w-full max-w-[1180px]">
             <SectionHeader
               index="01"
-              eyebrowText="Two core canisters"
+              eyebrowText="Two isolated workspaces"
               title="One layer for AI memory. One vault for human secrets."
               description="Two separate canisters with a strict boundary between what AI can read and what stays human-only."
             />
