@@ -1,6 +1,6 @@
 // Where: wikibrowser/app/products-page.tsx
-// What: Public overview page showcasing the entire Kinic Wiki & Vault ecosystem — shipped channels, flagship canisters, architecture flow, apps, and developer tools.
-// Why: Give visitors, teammates, and partners one shareable, visual catalog that proves what is live today and how every surface connects.
+// What: Public overview page showcasing the Kinic Wiki & Vault ecosystem — shipped channels, flagship canisters, apps, and developer tools.
+// Why: Give visitors, teammates, and partners one scannable, accurate catalog showing what is live today and how each piece fits.
 
 import { AppLink as Link } from "@/components/app-link";
 import { PRODUCT_CATALOG_ITEMS } from "@/lib/public-hub";
@@ -63,44 +63,12 @@ type ProductItem = ProductDetail & {
 };
 
 const shippedChannels = [
-  { label: "Web Apps", value: "wiki.kinic.xyz & vault.kinic.xyz" },
+  { label: "Web Apps", value: "wiki.kinic.xyz & Vault" },
   { label: "iOS App Store", value: "KinicWiki · iOS 18+" },
-  { label: "Chrome Web Store", value: "Clipper (Wiki & Vault)" },
-  { label: "ChatGPT & Codex", value: "Official App + Remote MCP" },
-  { label: "npm Package", value: "kinic-vfs-cli (Wiki & .env)" },
-  { label: "On-Chain", value: "2 Isolated IC Canisters" }
-];
-
-const architectureColumns = [
-  {
-    step: "01",
-    label: "Capture",
-    title: "Bring context from anywhere",
-    nodes: [
-      { name: "Chrome Clipper (Wiki & Vault)", detail: "AI chats, web tabs, ChatGPT Recall & Vault popup" },
-      { name: "iOS Share Sheet & Work Items", detail: "Safari & X URLs, offline queue & Home Screen widget" },
-      { name: "Web & CLI Ingest", detail: "Markdown edits, GitHub repos & encrypted .env push" }
-    ]
-  },
-  {
-    step: "02",
-    label: "Store On-Chain",
-    title: "Two strictly isolated canisters",
-    nodes: [
-      { name: "Kinic Wiki Canister", detail: "/Memory · /Knowledge · /Skills · /Sessions · /Sources" },
-      { name: "Kinic Vault Canister", detail: "vetKD + AES-256-GCM v3 · Separate origin & II (never AI)" }
-    ]
-  },
-  {
-    step: "03",
-    label: "Reuse & Share",
-    title: "Every AI, device & local runtime",
-    nodes: [
-      { name: "On-Demand AI Connectors", detail: "ChatGPT/Codex official app + Claude Code OAuth MCP" },
-      { name: "Local Hooks & Diskless .env", detail: "Lifecycle agent plugins & in-memory CLI env run" },
-      { name: "Public Hub, iOS & Marketplace", detail: "19 free packs, cited Ask AI & paid reader access" }
-    ]
-  }
+  { label: "Chrome Web Store", value: "Wiki & Vault Clipper" },
+  { label: "ChatGPT & Codex", value: "Official Connector App" },
+  { label: "MCP & CLI", value: "OAuth MCP & npm CLI" },
+  { label: "On-Chain", value: "2 Isolated Canisters" }
 ];
 
 // Record<ProductCatalogId, ProductDetail> enforces an exact 1:1 mapping with PRODUCT_CATALOG_ITEMS at compile time.
@@ -109,12 +77,12 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     section: "flagship",
     icon: BookOpen,
     badge: "Flagship · AI-Readable Memory",
-    tagline: "Structured, cited knowledge your AI can search and update.",
-    summary: "Canister-backed four-store workspace for browsing, searching, and editing Markdown knowledge graphs with member roles, cycles billing, and public node publishing.",
+    tagline: "Structured, cited notes your AI can search and update.",
+    summary: "Four-store Markdown workspace on the Internet Computer with link graphs, member roles, cycles billing, and public publishing.",
     highlights: [
-      "etag-guarded edits & atomic batch writes for safe agent workflows",
-      "Owner, Writer, and Reader roles with anonymous public reads",
-      "Publish individual notes at /p/<public-id> or sell access"
+      "Safe agent edits with etag guards & atomic batch writes",
+      "Owner, Writer, and Reader roles plus anonymous public reads",
+      "Publish single notes at /p/<id> or sell database access"
     ],
     links: [
       { kind: "internal", label: "Open Dashboard", href: "/dashboard", primary: true },
@@ -125,12 +93,12 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     section: "flagship",
     icon: LockKeyhole,
     badge: "Flagship · Human-Only Secrets",
-    tagline: "Client-encrypted passwords, .env secrets, notes, and files — off-limits to every AI.",
-    summary: "Standalone canister and workspace (vault.kinic.xyz) with its own Internet Identity derivation origin. Derives root keys via IC vetKD and encrypts client-side with AES-256-GCM v3, with revision history and irreversible purge.",
+    tagline: "Client-encrypted secrets off-limits to every AI.",
+    summary: "Standalone vault on its own origin and canister — encrypted client-side with IC vetKD and AES-256-GCM before upload.",
     highlights: [
-      "Structured .env secret editor on Web & iOS, plus diskless CLI injection (env run)",
-      "Logins with iOS AutoFill & Clipper Vault popup, 256 KiB notes, and 10 MiB files (100 MiB/Vault)",
-      "Owner, Editor & Viewer sharing, KINIC funding (10B cycle starter grant), and /embed Wiki frames"
+      "Passwords, .env secrets, private notes, and encrypted files",
+      "Web & iOS .env editor plus diskless CLI injection (env run)",
+      "Team sharing (Owner / Editor / Viewer) & isolated Wiki embeds"
     ],
     links: [
       { kind: "internal", label: "Vault Overview", href: "/vault", primary: true },
@@ -141,11 +109,11 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     section: "surfaces",
     icon: Smartphone,
     badge: "App Store · iOS 18+",
-    summary: "Native iPhone and iPad app combining Wiki capture, Work Items, citation-checked Ask AI, and an isolated Kinic Vault tab (separate II session & Keychain) with Face ID unlock and iOS AutoFill.",
+    summary: "Native iPhone and iPad app combining Wiki capture, citation-checked Ask AI, and an isolated Kinic Vault tab with Face ID and AutoFill.",
     highlights: [
-      "Share Sheet URL capture (with offline queue) plus Work Items & Home Screen widget",
-      "Browse all 5 roots, edit Markdown with etag guards, and run citation-checked Ask AI",
-      "Dedicated Vault tab: logins, password generator, auto-remasking .env editor, Face ID & AutoFill"
+      "Safari & X Share Sheet capture, Work Items & Home Screen widget",
+      "Browse all 5 roots, edit Markdown, and ask with cited sources",
+      "Dedicated Vault tab: logins, .env secrets, Face ID & iOS AutoFill"
     ],
     links: [
       { kind: "internal", label: "Overview", href: "/ios", primary: true },
@@ -157,11 +125,11 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     section: "surfaces",
     icon: Globe2,
     badge: "Live · Free",
-    summary: "19 curated, primary-source packs across Law & Tax, Payments & Stores, Security & Cloud, and AI & Web3 — inspectable in the browser or queried free via zero-auth MCP.",
+    summary: "19 primary-source packs across Law & Tax, Payments & Stores, Security & Cloud, and AI & Web3.",
     highlights: [
-      "Cited primary-source articles",
-      "Zero-login MCP & llms.txt discovery",
-      "One-click clip into personal memory"
+      "Cited official rules browsable on the web",
+      "Free zero-login MCP & llms.txt discovery",
+      "One-click clip into your own memory"
     ],
     links: [
       { kind: "document", label: "Explore Hub", href: "/#knowledge-hub", primary: true },
@@ -171,12 +139,12 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
   clipper: {
     section: "surfaces",
     icon: Chrome,
-    badge: "Chrome Web Store · Wiki & Vault",
-    summary: "Single Chrome extension (Kinic Wiki & Vault) for capturing AI chats and web tabs into Wiki, injecting Recall context into ChatGPT, and accessing Kinic Vault from its toolbar popup.",
+    badge: "Chrome Web Store",
+    summary: "One Chrome extension for saving AI chats and web tabs to Wiki, recalling notes in ChatGPT, and opening Vault.",
     highlights: [
-      "Export ChatGPT, Claude & Gemini chats or active tabs to /Sources + generate Wiki pages",
-      "In-chat Recall: Jev-reranked /Knowledge & /Sources citations inserted via Add context",
-      "Integrated Kinic Vault popup & independent Vault auth flow"
+      "Save ChatGPT, Claude & Gemini chats or web pages",
+      "Insert related Wiki citations directly into ChatGPT",
+      "Built-in Kinic Vault toolbar popup"
     ],
     links: [
       { kind: "external", label: "Install Clipper", href: CLIPPER_STORE_URL, primary: true },
@@ -187,11 +155,11 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     section: "surfaces",
     icon: Store,
     badge: "Live · Web",
-    summary: "Publish curated databases for paid reader access on the Marketplace, and browse versioned SKILL.md agent packages with run evidence in the Skill Registry.",
+    summary: "Monetize read access to curated databases and publish versioned SKILL.md packages for coding agents.",
     highlights: [
-      "KINIC-powered reader entitlements",
-      "Versioned draft → reviewed → promoted skill lifecycle",
-      "Public /skills/<database-id> catalog"
+      "Paid reader access settled in KINIC",
+      "Draft → reviewed → promoted skill lifecycle",
+      "Public skill catalog at /skills/<database-id>"
     ],
     links: [
       { kind: "internal", label: "Marketplace", href: "/marketplace", primary: true },
@@ -201,12 +169,12 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
   mcp: {
     section: "developers",
     icon: Plug,
-    badge: "On-Demand AI Tools · OAuth & Free",
-    summary: "Remote tool interfaces models call on demand during chat: the official Kinic Wiki app in ChatGPT (shared with Codex), Private Remote MCP for Claude Code & local OAuth clients, and the free Public Hub MCP.",
+    badge: "On-Demand AI Tools",
+    summary: "Official ChatGPT app (shared with Codex), Private OAuth MCP for Claude Code, and the free Public Hub MCP.",
     highlights: [
-      "ChatGPT & Codex: official Apps & Connectors app (no custom MCP URL needed)",
-      "Private OAuth MCP (7 read + 8 mutation tools) for Claude Code & loopback-OAuth clients",
-      "Zero-auth Public Hub MCP (ask_hub) for Claude Web/Desktop, Claude Code, Codex & Cursor"
+      "ChatGPT & Codex via official Apps & Connectors",
+      "Private OAuth MCP (7 read + 8 mutation tools) for Claude Code",
+      "Free zero-auth Hub MCP for Claude, Codex & Cursor"
     ],
     links: [
       { kind: "internal", label: "Connect Guide", href: "/docs/connect", primary: true },
@@ -216,25 +184,25 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
   cli: {
     section: "developers",
     icon: TerminalSquare,
-    badge: "npm · macOS arm64 & Linux x64",
-    summary: "Operator CLI for etag-guarded Wiki VFS edits, Skill Store workflows, OKF Context Packs, GitHub ingest, agent learning setup, and client-decrypted Kinic Vault .env secrets.",
+    badge: "npm · macOS & Linux",
+    summary: "Scriptable CLI for guarded Wiki edits, Skill Store workflows, GitHub ingest, and encrypted Vault .env secrets.",
     highlights: [
-      "Diskless Vault .env injection in memory (env run) plus atomic 0600 pull, push & list",
-      "Execution-variable blocklist & shared-Vault trust guards keep secrets out of AI reach",
-      "SHA-256 verified release binaries with JSON output for automation & CI"
+      "Inject Vault .env secrets in memory — no plaintext on disk",
+      "Guarded node writes, Context Packs & JSON output for CI",
+      "SHA-256 verified macOS arm64 & Linux x64 binaries"
     ],
-    codeSnippet: "npm install -g kinic-vfs-cli\nkinic-vfs-cli env run \"my-app/.env\" -- npm run dev",
+    codeSnippet: "kinic-vfs-cli env run \"my-app/.env\" -- npm run dev",
     links: [{ kind: "internal", label: "CLI Guide", href: "/docs/cli", primary: true }]
   },
   plugins: {
     section: "developers",
     icon: Blocks,
     badge: "Lifecycle Hooks & Skills",
-    summary: "Unlike on-demand MCP tools, local agent plugins hook directly into coding-harness lifecycles via kinic-vfs-cli — paired with reusable SKILL.md workflow guides.",
+    summary: "Local harness hooks that run automatically around prompts and turns — paired with reusable SKILL.md guides.",
     highlights: [
-      "Lifecycle hooks (Prompt / Tool / Stop): automatic recall injection & run-evidence capture",
-      "Guarded continual learning on Codex, Claude Code & DeepSeek Harness; skill-run capture on Hermes",
-      "Workflow skills (query, ingest, edit, lint, MCP) + agent setup / doctor diagnostics"
+      "Auto-recall on prompt & run-evidence capture on completion",
+      "Guarded continual learning (Codex, Claude Code, DSH) & Hermes capture",
+      "Workflow skills for query, ingest, edit, lint & MCP"
     ],
     links: [
       { kind: "internal", label: "CLI & Agent Setup", href: "/docs/cli", primary: true },
@@ -244,11 +212,11 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
   "store-api": {
     section: "developers",
     icon: Cpu,
-    badge: "On-chain · IC",
-    summary: "Direct read-only Internet Computer canister queries (memory_manifest, query_context, source_evidence, export_snapshot, fetch_updates) and OpenAI/Anthropic-compatible Rust tool schemas.",
+    badge: "On-Chain · IC",
+    summary: "Read-only Internet Computer canister queries and embedded tool schemas for custom agent runtimes.",
     highlights: [
-      "Direct IC canister query integration",
-      "Embedded OpenAI & Anthropic tool schemas",
+      "Direct memory_manifest, query_context & snapshot queries",
+      "OpenAI- and Anthropic-compatible Rust tool schemas",
       "Verifiable on-chain VFS storage"
     ],
     links: [{ kind: "internal", label: "Canister API", href: "/docs/canister-api", primary: true }]
@@ -316,7 +284,7 @@ export default function ProductsPage() {
               <span className="block text-muted">for verified AI memory.</span>
             </h1>
             <p className="mt-6 max-w-2xl text-base leading-7 text-muted sm:text-lg sm:leading-8">
-              Not a single app or prototype — a full production stack spanning two Internet Computer canisters, native iOS, Chrome, ChatGPT &amp; Codex, Remote MCP, local agent hooks, and CLI tools.
+              Two Internet Computer canisters, native iOS, Chrome, ChatGPT &amp; Codex, Remote MCP, local agent hooks, and CLI tools — all live in production.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <a className={primaryButton} href="#surfaces">
@@ -346,7 +314,7 @@ export default function ProductsPage() {
           </div>
         </section>
 
-        {/* 2. Flagship Core Products */}
+        {/* 2. Flagship Core Canisters */}
         <section className="bg-paper scroll-mt-16 px-4 py-14 sm:px-6 sm:py-24" id="flagship">
           <div className="mx-auto max-w-[1180px]">
             <p className={eyebrow}>Two core canisters</p>
@@ -354,7 +322,7 @@ export default function ProductsPage() {
               One layer for AI memory. One vault for human secrets.
             </h2>
             <p className="mt-3 max-w-2xl text-base leading-7 text-muted">
-              Everything in the Kinic ecosystem builds on two strictly separated Internet Computer canisters with clear trust boundaries.
+              Two separate canisters with a strict boundary between what AI can read and what stays human-only.
             </p>
             <div className="mt-12 grid gap-5 lg:grid-cols-2">
               {flagshipProducts.map((item) => (
@@ -364,54 +332,19 @@ export default function ProductsPage() {
           </div>
         </section>
 
-        {/* 3. Architecture Map */}
-        <section className="bg-white px-4 py-14 sm:px-6 sm:py-24">
-          <div className="mx-auto max-w-[1180px]">
-            <p className={eyebrow}>How it fits together</p>
-            <h2 className={`mt-3 ${sectionHeading}`}>
-              Capture once. Store on-chain. Reuse everywhere.
-            </h2>
-            <div className="mt-12 grid gap-8 lg:grid-cols-[1fr_auto_1fr_auto_1fr] lg:items-start lg:gap-4">
-              {architectureColumns.map((column, index) => (
-                <div className="contents" key={column.step}>
-                  <div className="border-t border-midLine pt-5">
-                    <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-accentText">
-                      {column.step} — {column.label}
-                    </span>
-                    <h3 className="mt-2.5 text-lg font-semibold tracking-[-0.02em] text-ink">{column.title}</h3>
-                    <ul className="mt-4 divide-y divide-line">
-                      {column.nodes.map((node) => (
-                        <li className="py-3 first:pt-0 last:pb-0" key={node.name}>
-                          <p className="text-sm font-semibold text-ink">{node.name}</p>
-                          <p className="mt-0.5 text-xs leading-5 text-muted">{node.detail}</p>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                  {index < architectureColumns.length - 1 ? (
-                    <div className="hidden items-center justify-center pt-5 text-muted lg:flex lg:px-1" aria-hidden="true">
-                      <ArrowRight size={18} />
-                    </div>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* 4. Apps & Surfaces */}
-        <section className="bg-paper scroll-mt-16 px-4 py-14 sm:px-6 sm:py-24" id="surfaces">
+        {/* 3. Apps & Surfaces */}
+        <section className="bg-white scroll-mt-16 px-4 py-14 sm:px-6 sm:py-24" id="surfaces">
           <div className="mx-auto max-w-[1180px]">
             <p className={eyebrow}>Apps &amp; Surfaces</p>
             <h2 className={`mt-3 ${sectionHeading}`}>
               Mobile, browser, public hub, and marketplace.
             </h2>
             <p className="mt-3 max-w-2xl text-base leading-7 text-muted">
-              Direct surfaces for capturing sources on the go, browsing 19 verified packs, and publishing databases or skills.
+              Everyday surfaces for capturing sources, checking official rules, and sharing curated knowledge.
             </p>
 
             {/* Featured iOS Showcase with real app screenshots */}
-            <article className="mt-12 grid gap-8 overflow-hidden rounded-3xl bg-white p-6 ring-1 ring-line sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(300px,420px)] lg:items-center">
+            <article className="mt-12 grid gap-8 overflow-hidden rounded-3xl bg-paper p-6 ring-1 ring-line sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(300px,420px)] lg:items-center">
               <div className="flex flex-col">
                 <div className="flex items-center gap-3">
                   <img
@@ -438,12 +371,12 @@ export default function ProductsPage() {
                   ))}
                 </ul>
                 <div className="mt-6 flex flex-wrap items-center gap-2">
-                  <ProductLinks links={iosProduct.links} />
+                  <ProductLinks links={iosProduct.links} surface="white" />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3" aria-label="KinicWiki iOS app screenshots">
-                <figure className="overflow-hidden rounded-2xl bg-paper p-2 ring-1 ring-line">
+                <figure className="overflow-hidden rounded-2xl bg-white p-2 ring-1 ring-line">
                   <img
                     className="h-auto w-full rounded-xl"
                     src="/ios/browse-knowledge.webp"
@@ -453,7 +386,7 @@ export default function ProductsPage() {
                     height={844}
                   />
                 </figure>
-                <figure className="overflow-hidden rounded-2xl bg-paper p-2 ring-1 ring-line">
+                <figure className="overflow-hidden rounded-2xl bg-white p-2 ring-1 ring-line">
                   <img
                     className="h-auto w-full rounded-xl"
                     src="/ios/ask-with-sources.webp"
@@ -468,32 +401,32 @@ export default function ProductsPage() {
 
             <div className="mt-4 grid gap-4 md:grid-cols-3">
               {otherSurfaces.map((item) => (
-                <ProductCard item={item} key={item.id} surface="white" />
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* 5. AI & Developer Infrastructure */}
-        <section className="bg-white scroll-mt-16 px-4 py-14 sm:px-6 sm:py-24" id="developers">
-          <div className="mx-auto max-w-[1180px]">
-            <p className={eyebrow}>AI &amp; Developer Infrastructure</p>
-            <h2 className={`mt-3 ${sectionHeading}`}>
-              Built for coding agents and automation.
-            </h2>
-              <p className="mt-3 max-w-2xl text-base leading-7 text-muted">
-                Connect AI assistants on demand over official apps and Remote MCP, hook into local coding-agent lifecycles, inject encrypted Vault <code className="rounded bg-paper px-1.5 py-0.5 font-mono text-sm text-ink">.env</code> secrets in memory, or query the canister directly.
-              </p>
-            <div className="mt-12 grid gap-4 md:grid-cols-2">
-              {developerTools.map((item) => (
                 <ProductCard item={item} key={item.id} surface="paper" />
               ))}
             </div>
           </div>
         </section>
 
-        {/* 6. Final CTA */}
-        <section className="bg-paper px-4 py-14 sm:px-6 sm:py-24">
+        {/* 4. AI & Developer Infrastructure */}
+        <section className="bg-paper scroll-mt-16 px-4 py-14 sm:px-6 sm:py-24" id="developers">
+          <div className="mx-auto max-w-[1180px]">
+            <p className={eyebrow}>AI &amp; Developer Infrastructure</p>
+            <h2 className={`mt-3 ${sectionHeading}`}>
+              Built for coding agents and automation.
+            </h2>
+            <p className="mt-3 max-w-2xl text-base leading-7 text-muted">
+              On-demand AI connectors, automatic lifecycle hooks, diskless <code className="rounded bg-white px-1.5 py-0.5 font-mono text-sm text-ink">.env</code> workflows, and direct canister APIs.
+            </p>
+            <div className="mt-12 grid gap-4 md:grid-cols-2">
+              {developerTools.map((item) => (
+                <ProductCard item={item} key={item.id} surface="white" />
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 5. Final CTA */}
+        <section className="bg-white px-4 py-14 sm:px-6 sm:py-24">
           <div className="mx-auto max-w-[1180px]">
             <div className="relative isolate flex flex-col gap-8 overflow-hidden rounded-3xl bg-action px-7 py-12 text-onAction sm:flex-row sm:items-end sm:justify-between sm:px-12 sm:py-16">
               <div
@@ -562,7 +495,6 @@ function FlagshipCard({ item }: { item: ProductItem }) {
       {item.tagline ? <p className="mt-1.5 text-sm font-medium text-ink">{item.tagline}</p> : null}
       <p className="mt-2.5 text-sm leading-6 text-muted">{item.summary}</p>
 
-      {/* Compact visual boundary preview */}
       <div className="mt-5 rounded-2xl bg-paper p-4 ring-1 ring-line">
         {isVault ? (
           <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-ink">
@@ -570,8 +502,8 @@ function FlagshipCard({ item }: { item: ProductItem }) {
               <ShieldCheck aria-hidden className="text-accentText" size={12} />
               vault.kinic.xyz
             </span>
-            <span className="rounded-full bg-white px-2.5 py-1 text-muted ring-1 ring-line">vetKD + AES-256-GCM v3</span>
-            <span className="rounded-full bg-white px-2.5 py-1 text-muted ring-1 ring-line">No MCP / AI access</span>
+            <span className="rounded-full bg-white px-2.5 py-1 text-muted ring-1 ring-line">vetKD + AES-256-GCM</span>
+            <span className="rounded-full bg-white px-2.5 py-1 text-muted ring-1 ring-line">No AI / MCP access</span>
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-ink">
@@ -613,7 +545,11 @@ function ProductCard({ item, surface = "paper" }: { item: ProductItem; surface?:
       <h3 className="mt-5 text-xl font-semibold tracking-[-0.025em] text-ink">{item.title}</h3>
       <p className="mt-2 text-sm leading-6 text-muted">{item.summary}</p>
       {item.codeSnippet ? (
-        <pre className="mt-4 overflow-x-auto rounded-xl bg-white px-3.5 py-2.5 font-mono text-[11px] leading-5 text-ink ring-1 ring-line">
+        <pre
+          className={`mt-4 overflow-x-auto rounded-xl px-3.5 py-2.5 font-mono text-[11px] leading-5 text-ink ring-1 ring-line ${
+            surface === "white" ? "bg-paper" : "bg-white"
+          }`}
+        >
           <code>{item.codeSnippet}</code>
         </pre>
       ) : null}
@@ -626,17 +562,21 @@ function ProductCard({ item, surface = "paper" }: { item: ProductItem; surface?:
         ))}
       </ul>
       <div className="mt-auto flex flex-wrap items-center gap-2 pt-6">
-        <ProductLinks links={item.links} />
+        <ProductLinks links={item.links} surface={surface === "paper" ? "white" : "paper"} />
       </div>
     </article>
   );
 }
 
-function ProductLinks({ links }: { links: ProductLink[] }) {
+function ProductLinks({ links, surface = "paper" }: { links: ProductLink[]; surface?: "paper" | "white" }) {
+  const secondaryClass =
+    surface === "white"
+      ? `inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full bg-white px-3.5 text-xs font-semibold text-ink no-underline ring-1 ring-line transition-colors hover:bg-paper hover:ring-midLine ${focusRing}`
+      : cardAction;
   return (
     <>
       {links.map((link) => {
-        const className = link.primary ? cardPrimaryAction : cardAction;
+        const className = link.primary ? cardPrimaryAction : secondaryClass;
         if (link.kind === "external") {
           return (
             <a
