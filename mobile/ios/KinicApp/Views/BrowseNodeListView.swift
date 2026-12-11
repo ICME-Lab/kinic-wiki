@@ -99,7 +99,7 @@ struct BrowseNodeListView: View {
             HStack(spacing: 12) {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Search nodes", text: $model.searchQuery)
+                    TextField("Search notes", text: $model.searchQuery)
                         .accessibilityIdentifier("browse.searchField")
                         .focused($searchFocused)
                         .submitLabel(.search)

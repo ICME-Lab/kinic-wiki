@@ -694,7 +694,7 @@ struct VaultTabView: View {
                 VStack(spacing: 8) {
                     Text("Create Your First Vault")
                         .font(.title2.bold())
-                    Text("Your passwords and secure notes are encrypted end-to-end on your device before leaving your iPhone.")
+                    Text("Your passwords and secure notes are encrypted end-to-end before leaving your device.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)

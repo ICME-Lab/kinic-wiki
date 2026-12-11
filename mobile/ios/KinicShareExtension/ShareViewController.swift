@@ -22,7 +22,7 @@ final class ShareViewController: UIViewController {
     private let messageLabel = UILabel()
     private let privacyLabel = UILabel()
     private let activityIndicator = UIActivityIndicatorView(style: .medium)
-    private let modeControl = UISegmentedControl(items: ["Ingest", "Create item"])
+    private let modeControl = UISegmentedControl(items: ["Save to Wiki", "Create item"])
     private let noteField = UITextField()
     private let databaseTableView = UITableView(frame: .zero, style: .plain)
     private let refreshButton = UIButton(type: .system)
