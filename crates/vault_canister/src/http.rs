@@ -204,7 +204,11 @@ fn native_callback_entries(callback: &str) -> std::result::Result<Vec<Entry>, ()
     native_callback_entries_for_host(callback, "vault.localhost")
 }
 
-const PRODUCTION_EXTENSION_ORIGIN: &str = "chrome-extension://jcfniiflikojmbfnaoamlbbddlikchaj";
+const PRODUCTION_EXTENSION_ORIGINS: &[&str] = &[
+    "chrome-extension://jcfniiflikojmbfnaoamlbbddlikchaj",
+    "chrome-extension://hbnicbmdodpmihmcnfgejcdgbfmemoci",
+    "chrome-extension://moebdnadaffhlddnhifmmdoecifhcbdi",
+];
 
 fn is_valid_chrome_extension_origin(origin: &str) -> bool {
     let Some(id) = origin.strip_prefix("chrome-extension://") else {
@@ -215,16 +219,19 @@ fn is_valid_chrome_extension_origin(origin: &str) -> bool {
 
 fn alternative_origins_entry(
     web_origin: &str,
-    extension_origin: Option<&str>,
+    extension_origins: &[&str],
 ) -> std::result::Result<Entry, ()> {
     let mut origins = vec![web_origin.to_string()];
-    if let Some(ext) = extension_origin {
+    for &ext in extension_origins {
         if !is_valid_chrome_extension_origin(ext) {
             return Err(());
         }
         if !origins.iter().any(|item| item == ext) {
             origins.push(ext.to_string());
         }
+    }
+    if origins.len() > 10 {
+        return Err(());
     }
     Ok(entry(
         HttpCertificationPath::exact(II_ALTERNATIVE_ORIGINS_PATH),
@@ -236,10 +243,10 @@ fn alternative_origins_entry(
 
 fn ii_well_known_entries(
     origin: &str,
-    extension_origin: Option<&str>,
+    extension_origins: &[&str],
 ) -> std::result::Result<Vec<Entry>, ()> {
     Ok(vec![
-        alternative_origins_entry(origin, extension_origin)?,
+        alternative_origins_entry(origin, extension_origins)?,
         entry(
             HttpCertificationPath::exact(II_APP_METADATA_PATH),
             II_APP_METADATA_BODY.as_bytes().to_vec(),
@@ -342,13 +349,14 @@ pub fn initialize() {
         "application/json",
         HtmlPolicy::Default,
     ));
-    let extension_origin = if local.is_some() {
-        option_env!("VAULT_LOCAL_EXTENSION_ORIGIN").unwrap_or(PRODUCTION_EXTENSION_ORIGIN)
-    } else {
-        PRODUCTION_EXTENSION_ORIGIN
-    };
+    let mut extension_origins: Vec<&str> = PRODUCTION_EXTENSION_ORIGINS.to_vec();
+    if local.is_some()
+        && let Some(local_ext) = option_env!("VAULT_LOCAL_EXTENSION_ORIGIN")
+    {
+        extension_origins = vec![local_ext];
+    }
     entries.extend(
-        ii_well_known_entries(origin, Some(extension_origin)).expect("valid II well-known entries"),
+        ii_well_known_entries(origin, &extension_origins).expect("valid II well-known entries"),
     );
     entries.push(entry(
         HttpCertificationPath::exact("/.well-known/ic-domains".to_string()),
@@ -444,7 +452,7 @@ mod route_tests {
     #[test]
     fn ii_well_known_routes_are_certified_and_cross_origin_readable() {
         let entries =
-            ii_well_known_entries("https://vault.kinic.xyz", Some(PRODUCTION_EXTENSION_ORIGIN))
+            ii_well_known_entries("https://vault.kinic.xyz", PRODUCTION_EXTENSION_ORIGINS)
                 .unwrap();
         let mut tree = HttpCertificationTree::default();
         for (_, entry, _) in &entries {
@@ -454,7 +462,12 @@ mod route_tests {
         assert_eq!(metadata["name"], "Kinic Vault");
         assert_eq!(metadata["logo"], II_APP_LOGO_PATH);
         let expected_origins = serde_json::to_vec(&serde_json::json!({
-            "alternativeOrigins": ["https://vault.kinic.xyz", PRODUCTION_EXTENSION_ORIGIN]
+            "alternativeOrigins": [
+                "https://vault.kinic.xyz",
+                "chrome-extension://jcfniiflikojmbfnaoamlbbddlikchaj",
+                "chrome-extension://hbnicbmdodpmihmcnfgejcdgbfmemoci",
+                "chrome-extension://moebdnadaffhlddnhifmmdoecifhcbdi",
+            ]
         }))
         .unwrap();
         for (path, mime, body) in [
@@ -587,7 +600,7 @@ mod route_tests {
     #[test]
     fn alternative_origins_include_vault_web_and_extension_with_cors() {
         let (_, entry, response) =
-            alternative_origins_entry("https://vault.kinic.xyz", Some(PRODUCTION_EXTENSION_ORIGIN))
+            alternative_origins_entry("https://vault.kinic.xyz", PRODUCTION_EXTENSION_ORIGINS)
                 .unwrap();
         let mut tree = HttpCertificationTree::default();
         tree.insert(&entry);
@@ -606,7 +619,9 @@ mod route_tests {
             origins,
             &vec![
                 serde_json::json!("https://vault.kinic.xyz"),
-                serde_json::json!(PRODUCTION_EXTENSION_ORIGIN),
+                serde_json::json!("chrome-extension://jcfniiflikojmbfnaoamlbbddlikchaj"),
+                serde_json::json!("chrome-extension://hbnicbmdodpmihmcnfgejcdgbfmemoci"),
+                serde_json::json!("chrome-extension://moebdnadaffhlddnhifmmdoecifhcbdi"),
             ]
         );
         assert!(origins.len() <= 10);
@@ -617,7 +632,7 @@ mod route_tests {
             "chrome-extension://DLBFFGLCOCNLLLLHJAAPACKOCGKAEGAK",
             "chrome-extension://dlbffglcocnllllhjaapackocgkaegak/",
         ] {
-            assert!(alternative_origins_entry("https://vault.kinic.xyz", Some(bad)).is_err());
+            assert!(alternative_origins_entry("https://vault.kinic.xyz", &[bad]).is_err());
         }
     }
 }
