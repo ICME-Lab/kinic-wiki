@@ -28,17 +28,17 @@ export const primaryDocs: DocsLink[] = [
   {
     href: "/docs/ios",
     title: "iOS App",
-    description: "Install KinicWiki, sign in, save Safari pages, browse your database, and ask questions with cited source notes."
+    description: "Save Safari & X links, manage Work Items, ask cited questions, and unlock Kinic Vault with Face ID & iOS AutoFill."
   },
   {
     href: "/docs/clipper",
     title: "Wiki Clipper",
-    description: "Save ChatGPT and Claude conversations or active web pages under /Sources, then open the same database from the Dashboard."
+    description: "Save ChatGPT, Claude & Gemini chats or web pages, recall Wiki notes inside ChatGPT, and open the built-in Kinic Vault popup."
   },
   {
     href: "/docs/cli",
     title: "CLI Guide",
-    description: "Install kinic-vfs-cli, connect databases, run search, reads, writes, Store API calls, and Skill Registry commands."
+    description: "Install kinic-vfs-cli for Wiki reads & etag writes, Vault encrypted .env secrets (env run), local agent hooks, and Skill Registry commands."
   },
   {
     href: "/docs/canister-api",

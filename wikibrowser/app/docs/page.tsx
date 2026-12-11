@@ -31,7 +31,11 @@ export default function DocsPage() {
           </div>
           <h1 className="mt-3 text-2xl font-semibold text-ink">Kinic Wiki documentation</h1>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-muted">
-            Guides for iOS and browser capture, CLI automation, direct canister calls, and agent workflow skills. Use these pages to move evidence into Kinic Wiki and maintain it safely.
+            Guides for AI connectors, iOS and browser capture, Private Vault secrets, CLI automation, local agent hooks, direct canister calls, and workflow skills. For a high-level catalog of everything we ship, see{" "}
+            <Link className="font-semibold text-accentText underline decoration-accentLine underline-offset-4 hover:text-ink" href="/products">
+              Products &amp; Ecosystem
+            </Link>
+            .
           </p>
         </AdminPanel>
 

@@ -173,12 +173,11 @@ export default function ConnectAiDocsPage() {
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <TerminalSquare aria-hidden className="text-accent" size={18} />
-                <h2 className="text-lg font-semibold text-ink">CLI &amp; Local Agent Plugins</h2>
+                <h2 className="text-lg font-semibold text-ink">CLI, Local Agent Hooks &amp; Vault .env</h2>
               </div>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
-                For scripted automation, Skill Registry workflows, or local hook plugins for Claude Code and Codex (
-                <code className={inlineCodeClass}>kinic-vfs-cli claude setup</code> /{" "}
-                <code className={inlineCodeClass}>codex setup</code>), use the CLI guide.
+                For scripted Wiki edits, diskless Vault <code className={inlineCodeClass}>.env</code> injection (
+                <code className={inlineCodeClass}>kinic-vfs-cli env run</code>), or automatic lifecycle hook plugins for Codex, Claude Code, DeepSeek, and Hermes, open the CLI guide.
               </p>
             </div>
             <div className="flex shrink-0 flex-wrap gap-2">

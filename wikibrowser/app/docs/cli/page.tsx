@@ -1,19 +1,19 @@
 import { AppLink as Link } from "@/components/app-link";
-import { Bot, CheckCircle2, Database, Layers3, Search, ShieldCheck, TerminalSquare, Wrench } from "lucide-react";
+import { Blocks, Bot, CheckCircle2, Database, GitBranch, Layers3, LockKeyhole, Search, ShieldCheck, TerminalSquare, Wrench } from "lucide-react";
 import { CliGuideBlock } from "./cli-guide-block";
 import { AdminContent } from "@/components/admin-shell";
 import { AdminPanel } from "@/components/admin-ui";
 
 export const metadata: Record<string, unknown> = {
   title: "Kinic Wiki CLI",
-  description: "Install and use kinic-vfs-cli from npm for Kinic Wiki database and Skill Registry workflows.",
+  description: "Install and use kinic-vfs-cli for Kinic Wiki databases, encrypted Vault .env secrets, local agent hooks, and Skill Registry workflows.",
   openGraph: {
     title: "Kinic Wiki CLI",
-    description: "Install and use kinic-vfs-cli from npm for Kinic Wiki database and Skill Registry workflows."
+    description: "Install and use kinic-vfs-cli for Kinic Wiki databases, encrypted Vault .env secrets, local agent hooks, and Skill Registry workflows."
   },
   twitter: {
     title: "Kinic Wiki CLI",
-    description: "Install and use kinic-vfs-cli from npm for Kinic Wiki database and Skill Registry workflows."
+    description: "Install and use kinic-vfs-cli for Kinic Wiki databases, encrypted Vault .env secrets, local agent hooks, and Skill Registry workflows."
   }
 };
 
@@ -52,11 +52,35 @@ const skillCommands = [
   'kinic-vfs-cli skill record-run legal-review --task "review contract" --outcome success --notes-file ./notes.md --json'
 ];
 
+const vaultEnvCommands = [
+  "icp identity link ii vault-ii --host https://mcx4q-2qaaa-aaaao-qqn3a-cai.icp0.io",
+  "KINIC_VAULT_IDENTITY=vault-ii kinic-vfs-cli env list --json",
+  'KINIC_VAULT_IDENTITY=vault-ii kinic-vfs-cli env push "my-app/.env" -i .env --create',
+  'KINIC_VAULT_IDENTITY=vault-ii kinic-vfs-cli env pull "my-app/.env" -o .env --force',
+  'KINIC_VAULT_IDENTITY=vault-ii kinic-vfs-cli env run "my-app/.env" -- npm run dev'
+];
+
+const agentHookCommands = [
+  "kinic-vfs-cli codex setup",
+  "kinic-vfs-cli claude setup",
+  "kinic-vfs-cli dsh setup",
+  "kinic-vfs-cli hermes setup",
+  "kinic-vfs-cli agent doctor --engine codex",
+  "kinic-vfs-cli learn setup --project-root . --runner-file /absolute/path/runner.json"
+];
+
+const ingestAndShareCommands = [
+  "kinic-vfs-cli github ingest pr <owner>/<repo>#<number> --json",
+  "kinic-vfs-cli publish-node --path /Knowledge/share.md",
+  "kinic-vfs-cli read-public-node --public-id <public-id> --json"
+];
+
 const safetyNotes = [
   "Public reads can run with --identity-mode anonymous when the database grants anonymous reader access.",
   "Writes, database grants, archive operations, and private Skill Registry writes require identity mode.",
   "Non-Internet Identity credentials require the explicit --allow-non-ii-identity opt-in.",
   "Agents should request JSON output and use etag guards before mutating existing nodes.",
+  "Vault env run decrypts in memory without writing plaintext to disk, blocks unsafe loader variables, and requires --trust-shared-env on shared-editable Vaults.",
   "The CLI intentionally omits delete_database, canister_health, wiki_metrics, and wiki_metrics_series."
 ];
 
@@ -80,8 +104,8 @@ export default function CliPage() {
               </div>
               <h1 className="mt-3 text-2xl font-semibold text-ink">Run Kinic Wiki from the CLI</h1>
               <p className="mt-3 max-w-3xl text-sm leading-6 text-muted">
-                <code>kinic-vfs-cli</code> is the command-line interface for Kinic Wiki databases. It lets automation search, read, edit,
-                connect databases, and record Skill Registry evidence without opening the browser.
+                <code>kinic-vfs-cli</code> is the command-line interface for Kinic Wiki and Kinic Vault. Use it to search, read, and edit Wiki databases,
+                inject encrypted Vault <code>.env</code> secrets without writing plaintext to disk, install local agent hook plugins, and manage Skill Registry packages.
               </p>
               <div className="mt-5">
                 <CliGuideBlock compact icon={<TerminalSquare aria-hidden size={18} />} title="Install" commands={installCommands}>
@@ -127,6 +151,15 @@ export default function CliPage() {
           </CliGuideBlock>
           <CliGuideBlock icon={<CheckCircle2 aria-hidden size={18} />} title="Skill Registry" commands={skillCommands}>
             Find a skill, inspect the package before use, then record run evidence after the agent completes the task.
+          </CliGuideBlock>
+          <CliGuideBlock icon={<LockKeyhole aria-hidden size={18} />} title="Vault .env Secrets" commands={vaultEnvCommands}>
+            Link an Internet Identity to the standalone Vault canister once, then list, push, pull (atomic <code>0600</code>), or inject <code>.env</code> secrets straight into a child process in memory — completely off-limits to AI tools.
+          </CliGuideBlock>
+          <CliGuideBlock icon={<Blocks aria-hidden size={18} />} title="Agent Hooks & Continual Learning" commands={agentHookCommands}>
+            Unlike on-demand MCP tools, local harness plugins hook prompt and completion events automatically for recall and run-evidence capture (Hermes records skill runs; Codex, Claude Code, and DeepSeek also support guarded continual learning).
+          </CliGuideBlock>
+          <CliGuideBlock icon={<GitBranch aria-hidden size={18} />} title="GitHub Ingest & Public Sharing" commands={ingestAndShareCommands}>
+            Ingest a GitHub issue or pull request as structured source evidence, or publish a single Markdown note at <code>/p/&lt;public-id&gt;</code> without exposing the rest of your database.
           </CliGuideBlock>
           <AdminPanel className="min-w-0" padding="lg">
             <div className="flex items-center gap-2">

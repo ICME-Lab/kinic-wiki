@@ -68,6 +68,8 @@ test("renders the iOS overview and guide contracts", async ({ page }) => {
     "Capture history",
     "Browse what you saved",
     "Ask with the source attached",
+    "Work Items on your Home Screen.",
+    "Kinic Vault & iOS AutoFill.",
     "Internet Identity",
     "Ask AI history stays on your device"
   ]) {
@@ -97,7 +99,9 @@ test("renders the iOS overview and guide contracts", async ({ page }) => {
     "under /Sources",
     "Use Capture history to inspect requests",
     "Ask AI history stays on this device",
-    "Generation request data is discarded after processing"
+    "Generation request data is discarded after processing",
+    "Work Items & Home Screen widget.",
+    "Set up Kinic Vault & iOS AutoFill."
   ]) {
     await expect(page.getByText(requirement, { exact: false }).first()).toBeVisible();
   }
@@ -121,10 +125,19 @@ test("renders the Clipper guide, requirements, and docs navigation", async ({ pa
     "same Internet Identity",
     "no destination database is selected",
     "does not have writer access",
-    "does not have enough write cycles"
+    "does not have enough write cycles",
+    "Recall inside ChatGPT",
+    "Built-in Kinic Vault popup"
   ]) {
     await expect(page.getByText(requirement, { exact: false }).first()).toBeVisible();
   }
+
+  await page.goto("/docs/cli");
+  await expect(page.getByRole("heading", { level: 1, name: "Run Kinic Wiki from the CLI" })).toBeVisible();
+  for (const cliRequirement of ["Vault .env Secrets", "Agent Hooks & Continual Learning", "GitHub Ingest & Public Sharing", "env run"]) {
+    await expect(page.getByText(cliRequirement, { exact: false }).first()).toBeVisible();
+  }
+  await expectNoHorizontalOverflow(page);
 
   await page.goto("/docs");
   await followInternalLink(
