@@ -33,8 +33,8 @@ const navLink = `${navLinkBase} text-muted hover:bg-paper hover:text-ink`;
 const activeNavLink = `${navLinkBase} bg-paper text-ink`;
 const primaryButton = `inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-action px-6 text-sm font-semibold text-onAction no-underline transition-colors hover:bg-actionHover ${focusRing}`;
 const quietButton = `inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-midLine bg-white px-6 text-sm font-medium text-ink no-underline transition-colors hover:border-ink hover:bg-paper ${focusRing}`;
-const cardAction = `inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full bg-paper px-3.5 text-xs font-semibold text-ink no-underline ring-1 ring-line transition-colors hover:bg-white hover:ring-midLine ${focusRing}`;
-const cardPrimaryAction = `inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full bg-action px-3.5 text-xs font-semibold text-onAction no-underline transition-colors hover:bg-actionHover ${focusRing}`;
+const cardAction = `inline-flex min-h-8 items-center justify-center gap-1 rounded-full bg-paper px-3 text-xs font-semibold text-ink no-underline ring-1 ring-line transition-colors hover:bg-white hover:ring-midLine ${focusRing}`;
+const cardPrimaryAction = `inline-flex min-h-8 items-center justify-center gap-1 rounded-full bg-action px-3 text-xs font-semibold text-onAction no-underline transition-colors hover:bg-actionHover ${focusRing}`;
 const textLink = `inline-flex items-center gap-1 rounded-md text-sm font-medium text-muted no-underline transition-colors hover:text-ink ${focusRing}`;
 
 type ProductLink =
@@ -267,25 +267,25 @@ export default function ProductsPage() {
       </header>
 
       <main>
-        {/* 1. Hero + Shipped Proof — framed to fill the initial viewport cleanly */}
-        <section className="relative isolate flex min-h-[calc(100svh-4.25rem)] flex-col justify-between bg-white px-4 pb-10 pt-8 sm:px-6 sm:pb-12 sm:pt-20 lg:pb-14 lg:pt-24">
+        {/* 1. Hero + Shipped Proof — fits cleanly in the opening viewport */}
+        <section className="relative isolate flex min-h-[calc(100svh-73px)] flex-col justify-between bg-white px-4 pb-8 pt-8 sm:px-6 sm:pb-10 sm:pt-12 lg:pb-10 lg:pt-12">
           <div
             className="pointer-events-none absolute right-[-12%] top-[-20%] -z-10 h-[680px] w-[820px] rounded-full bg-[radial-gradient(closest-side,rgb(var(--brand-accent)/0.10),transparent)]"
             aria-hidden="true"
           />
-          <div className="mx-auto my-auto w-full max-w-[1180px] py-2 sm:py-10">
+          <div className="mx-auto my-auto w-full max-w-[1180px] py-2 sm:py-6">
             <p className="inline-flex items-center gap-2 rounded-full bg-white/80 px-3 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-accentText ring-1 ring-line">
               <Database aria-hidden size={13} />
               <span>Kinic Ecosystem · {totalProductsCount} shipped products &amp; interfaces</span>
             </p>
-            <h1 className="mt-7 text-[2.25rem] font-semibold leading-[1.04] tracking-[-0.045em] text-ink sm:text-6xl lg:text-[5.25rem]">
+            <h1 className="mt-6 text-[2.25rem] font-semibold leading-[1.04] tracking-[-0.045em] text-ink sm:text-6xl lg:text-[5rem]">
               Everything we build
               <span className="block text-muted">for verified AI memory.</span>
             </h1>
-            <p className="mt-6 max-w-2xl text-base leading-7 text-muted sm:text-lg sm:leading-8">
+            <p className="mt-5 max-w-2xl text-base leading-7 text-muted sm:text-lg sm:leading-8">
               Two Internet Computer canisters, native iOS, Chrome, ChatGPT &amp; Codex, Remote MCP, local agent hooks, and CLI tools — all live in production.
             </p>
-            <div className="mt-9 flex flex-wrap items-center gap-3">
+            <div className="mt-8 flex flex-wrap items-center gap-3">
               <a className={primaryButton} href="#flagship">
                 Explore the ecosystem
               </a>
@@ -299,8 +299,8 @@ export default function ProductsPage() {
           </div>
 
           {/* Shipped Proof Strip anchored to the bottom of the opening viewport */}
-          <div className="mx-auto w-full max-w-[1180px] pt-8">
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-2xl bg-paper/90 px-5 py-4 ring-1 ring-line/80 sm:grid-cols-3 sm:px-6 sm:py-5 lg:grid-cols-6">
+          <div className="mx-auto w-full max-w-[1180px] pt-6">
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-2xl bg-paper/90 px-5 py-4 ring-1 ring-line/80 sm:grid-cols-3 sm:px-6 sm:py-4 lg:grid-cols-6">
               {shippedChannels.map((channel) => (
                 <div key={channel.label}>
                   <dt className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
@@ -315,9 +315,9 @@ export default function ProductsPage() {
           </div>
         </section>
 
-        {/* 2. Flagship Core Canisters — paper surface, generous viewport breathing room */}
+        {/* 2. Flagship Core Canisters — paper surface, single-row 2-up layout that fits one viewport */}
         <section
-          className="flex min-h-[calc(100svh-4.25rem)] scroll-mt-16 items-center border-t border-line/70 bg-paper px-4 py-24 sm:px-6 sm:py-32"
+          className="scroll-mt-[73px] border-t border-line/70 bg-paper px-4 py-14 sm:px-6 sm:py-16 lg:flex lg:min-h-[calc(100svh-73px)] lg:items-center lg:py-10"
           id="flagship"
         >
           <div className="mx-auto w-full max-w-[1180px]">
@@ -327,7 +327,7 @@ export default function ProductsPage() {
               title="One layer for AI memory. One vault for human secrets."
               description="Two separate canisters with a strict boundary between what AI can read and what stays human-only."
             />
-            <div className="mt-12 grid gap-6 sm:mt-14 lg:grid-cols-2">
+            <div className="mt-8 grid gap-5 lg:mt-9 lg:grid-cols-2">
               {flagshipProducts.map((item) => (
                 <FlagshipCard item={item} key={item.id} />
               ))}
@@ -335,8 +335,11 @@ export default function ProductsPage() {
           </div>
         </section>
 
-        {/* 3. Apps & Surfaces — crisp white surface */}
-        <section className="scroll-mt-16 border-t border-line/70 bg-white px-4 py-24 sm:px-6 sm:py-32" id="surfaces">
+        {/* 3. Apps & Surfaces — white surface, single-row 4-up layout on desktop so nothing clips */}
+        <section
+          className="scroll-mt-[73px] border-t border-line/70 bg-white px-4 py-14 sm:px-6 sm:py-16 lg:flex lg:min-h-[calc(100svh-73px)] lg:items-center lg:py-10"
+          id="surfaces"
+        >
           <div className="mx-auto w-full max-w-[1180px]">
             <SectionHeader
               index="02"
@@ -345,63 +348,62 @@ export default function ProductsPage() {
               description="Everyday surfaces for capturing sources, checking official rules, and sharing curated knowledge."
             />
 
-            {/* Featured iOS Showcase with real app screenshots */}
-            <article className="mt-12 grid gap-8 overflow-hidden rounded-3xl bg-paper p-6 ring-1 ring-line/80 sm:mt-14 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(300px,420px)] lg:items-center">
-              <div className="flex flex-col">
+            <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:mt-9 lg:grid-cols-[1.28fr_1fr_1fr_1fr]">
+              {/* iOS card with real app preview thumbnails */}
+              <article className="flex min-w-0 flex-col rounded-3xl bg-paper p-5 ring-1 ring-line/80">
                 <div className="flex items-center gap-3">
                   <img
-                    className="h-11 w-11 rounded-xl ring-1 ring-line"
+                    className="h-10 w-10 shrink-0 rounded-xl ring-1 ring-line"
                     src="/ios/app-icon.webp"
                     alt="KinicWiki iOS app icon"
-                    width={44}
-                    height={44}
+                    width={40}
+                    height={40}
                   />
-                  <div>
-                    <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-accentText">
+                  <div className="min-w-0">
+                    <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-accentText">
                       {iosProduct.badge}
                     </span>
-                    <h3 className="text-2xl font-semibold tracking-[-0.03em] text-ink">{iosProduct.title}</h3>
+                    <h3 className="truncate text-lg font-semibold tracking-[-0.025em] text-ink">{iosProduct.title}</h3>
                   </div>
                 </div>
-                <p className="mt-4 text-sm leading-6 text-muted sm:text-base sm:leading-7">{iosProduct.summary}</p>
-                <ul className="mt-5 space-y-2 border-t border-line pt-4 text-xs leading-5 text-muted sm:text-sm">
+                <p className="mt-2.5 text-xs leading-5 text-muted">{iosProduct.summary}</p>
+
+                <div className="mt-3.5 grid grid-cols-2 gap-2" aria-label="KinicWiki iOS app screenshots">
+                  <figure className="h-28 overflow-hidden rounded-xl bg-white p-1.5 ring-1 ring-line">
+                    <img
+                      className="h-full w-full rounded-lg object-cover object-top"
+                      src="/ios/browse-knowledge.webp"
+                      alt="KinicWiki iOS Browse screen showing Sources, Knowledge, Memory, Sessions, and Skills"
+                      loading="lazy"
+                      width={390}
+                      height={844}
+                    />
+                  </figure>
+                  <figure className="h-28 overflow-hidden rounded-xl bg-white p-1.5 ring-1 ring-line">
+                    <img
+                      className="h-full w-full rounded-lg object-cover object-top"
+                      src="/ios/ask-with-sources.webp"
+                      alt="KinicWiki iOS Ask AI screen showing a cited answer and its source document"
+                      loading="lazy"
+                      width={390}
+                      height={844}
+                    />
+                  </figure>
+                </div>
+
+                <ul className="mt-3.5 space-y-1.5 border-t border-line/80 pt-3 text-xs leading-[1.35rem] text-muted">
                   {iosProduct.highlights.map((highlight) => (
-                    <li className="flex items-start gap-2.5" key={highlight}>
-                      <span className="mt-2 size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+                    <li className="flex items-start gap-2" key={highlight}>
+                      <span className="mt-2 size-1 shrink-0 rounded-full bg-accent" aria-hidden="true" />
                       <span>{highlight}</span>
                     </li>
                   ))}
                 </ul>
-                <div className="mt-6 flex flex-wrap items-center gap-2">
+                <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-4">
                   <ProductLinks links={iosProduct.links} surface="white" />
                 </div>
-              </div>
+              </article>
 
-              <div className="grid grid-cols-2 gap-3" aria-label="KinicWiki iOS app screenshots">
-                <figure className="overflow-hidden rounded-2xl bg-white p-2 ring-1 ring-line">
-                  <img
-                    className="h-auto w-full rounded-xl"
-                    src="/ios/browse-knowledge.webp"
-                    alt="KinicWiki iOS Browse screen showing Sources, Knowledge, Memory, Sessions, and Skills"
-                    loading="lazy"
-                    width={390}
-                    height={844}
-                  />
-                </figure>
-                <figure className="overflow-hidden rounded-2xl bg-white p-2 ring-1 ring-line">
-                  <img
-                    className="h-auto w-full rounded-xl"
-                    src="/ios/ask-with-sources.webp"
-                    alt="KinicWiki iOS Ask AI screen showing a cited answer and its source document"
-                    loading="lazy"
-                    width={390}
-                    height={844}
-                  />
-                </figure>
-              </div>
-            </article>
-
-            <div className="mt-4 grid gap-4 md:grid-cols-3">
               {otherSurfaces.map((item) => (
                 <ProductCard item={item} key={item.id} surface="paper" />
               ))}
@@ -409,58 +411,59 @@ export default function ProductsPage() {
           </div>
         </section>
 
-        {/* 4. AI & Developer Infrastructure — high-contrast dark band for developer & agent tooling */}
+        {/* 4. AI & Developer Infrastructure — paper surface (consistent light theme), single-row 4-up on desktop */}
         <section
-          className="relative isolate scroll-mt-16 overflow-hidden bg-action px-4 py-24 text-onAction sm:px-6 sm:py-32"
+          className="scroll-mt-[73px] border-t border-line/70 bg-paper px-4 py-14 sm:px-6 sm:py-16 lg:flex lg:min-h-[calc(100svh-73px)] lg:items-center lg:py-10"
           id="developers"
         >
-          <div
-            className="pointer-events-none absolute -right-32 -top-40 -z-10 h-[560px] w-[680px] rounded-full bg-[radial-gradient(closest-side,rgb(var(--brand-accent)/0.22),transparent)]"
-            aria-hidden="true"
-          />
           <div className="mx-auto w-full max-w-[1180px]">
             <SectionHeader
               index="03"
               eyebrowText="AI & Developer Infrastructure"
               title="Built for coding agents and automation."
-              tone="dark"
               description={
                 <>
                   On-demand AI connectors, automatic lifecycle hooks, diskless{" "}
-                  <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-sm text-onAction ring-1 ring-white/15">.env</code>{" "}
+                  <code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs text-ink ring-1 ring-line">.env</code>{" "}
                   workflows, and direct canister APIs.
                 </>
               }
             />
-            <div className="mt-12 grid gap-5 sm:mt-14 md:grid-cols-2">
+            <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:mt-9 lg:grid-cols-4">
               {developerTools.map((item) => (
-                <ProductCard item={item} key={item.id} surface="dark" />
+                <ProductCard item={item} key={item.id} surface="white" />
               ))}
             </div>
           </div>
         </section>
 
-        {/* 5. Final CTA — returns to clean light surface after the dark developer band */}
-        <section className="bg-white px-4 py-20 sm:px-6 sm:py-28">
-          <div className="mx-auto max-w-[1180px]">
-            <div className="relative isolate flex flex-col gap-8 overflow-hidden rounded-3xl bg-paper px-7 py-12 text-ink ring-1 ring-line sm:flex-row sm:items-end sm:justify-between sm:px-12 sm:py-16">
+        {/* 5. Final CTA — matches Home & Vault signature dark CTA card on a clean white section */}
+        <section className="border-t border-line/70 bg-white px-4 py-14 sm:px-6 sm:py-20 lg:flex lg:min-h-[calc(100svh-158px)] lg:items-center">
+          <div className="mx-auto w-full max-w-[1180px]">
+            <div className="relative isolate flex flex-col gap-8 overflow-hidden rounded-3xl bg-action px-7 py-12 text-onAction sm:flex-row sm:items-end sm:justify-between sm:px-12 sm:py-16">
               <div
-                className="pointer-events-none absolute -right-24 -top-32 -z-10 h-[420px] w-[520px] rounded-full bg-[radial-gradient(closest-side,rgb(var(--brand-accent)/0.12),transparent)]"
+                className="pointer-events-none absolute -right-24 -top-32 -z-10 h-[420px] w-[520px] rounded-full bg-[radial-gradient(closest-side,rgb(var(--brand-accent)/0.35),transparent)]"
                 aria-hidden="true"
               />
               <div>
-                <h2 className="text-3xl font-semibold leading-[1.08] tracking-[-0.035em] text-ink sm:text-5xl">
+                <h2 className="text-3xl font-semibold leading-[1.08] tracking-[-0.035em] sm:text-5xl">
                   Start with one free memory.
                 </h2>
-                <p className="mt-3 max-w-xl text-sm leading-6 text-muted sm:text-base">
+                <p className="mt-3 max-w-xl text-sm leading-6 text-onAction/70 sm:text-base">
                   Create a database in your browser, then connect ChatGPT &amp; Codex, Claude Code, iOS, or Vault whenever you need them.
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-3">
-                <Link className={primaryButton} href="/dashboard">
+                <Link
+                  className={`inline-flex min-h-12 items-center justify-center rounded-full bg-onAction px-7 text-sm font-semibold text-action no-underline transition-opacity hover:opacity-90 ${focusRing}`}
+                  href="/dashboard"
+                >
                   Open Dashboard
                 </Link>
-                <Link className={quietButton} href="/docs/connect">
+                <Link
+                  className={`inline-flex min-h-12 items-center justify-center rounded-full border border-onAction/30 px-6 text-sm font-semibold text-onAction no-underline transition-colors hover:bg-onAction/10 ${focusRing}`}
+                  href="/docs/connect"
+                >
                   Connect your AI
                 </Link>
               </div>
@@ -493,30 +496,23 @@ function SectionHeader({
   index,
   eyebrowText,
   title,
-  description,
-  tone = "light"
+  description
 }: {
   index: string;
   eyebrowText: string;
   title: string;
   description: ReactNode;
-  tone?: "light" | "dark";
 }) {
-  const isDark = tone === "dark";
   return (
-    <div className="grid gap-3 lg:grid-cols-[180px_minmax(0,1fr)] lg:items-baseline lg:gap-8">
-      <p className={`font-mono text-[11px] font-semibold uppercase tracking-[0.18em] ${isDark ? "text-onAction/80" : "text-accentText"}`}>
-        <span className={isDark ? "text-onAction/45" : "text-muted"}>{index} /</span> {eyebrowText}
+    <div className="grid gap-2 lg:grid-cols-[175px_minmax(0,1fr)] lg:items-baseline lg:gap-8">
+      <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-accentText">
+        <span className="text-muted">{index} /</span> {eyebrowText}
       </p>
       <div>
-        <h2
-          className={`text-3xl font-semibold leading-[1.12] tracking-[-0.035em] sm:text-[2.5rem] ${
-            isDark ? "text-onAction" : "text-ink"
-          }`}
-        >
+        <h2 className="text-2xl font-semibold leading-[1.12] tracking-[-0.035em] text-ink sm:text-3xl lg:text-[2.2rem]">
           {title}
         </h2>
-        <p className={`mt-3 max-w-2xl text-base leading-7 ${isDark ? "text-onAction/70" : "text-muted"}`}>{description}</p>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted sm:text-base">{description}</p>
       </div>
     </div>
   );
@@ -526,20 +522,20 @@ function FlagshipCard({ item }: { item: ProductItem }) {
   const Icon = item.icon;
   const isVault = item.id === "vault";
   return (
-    <article className={`flex flex-col rounded-3xl bg-white p-7 shadow-card ring-1 sm:p-8 ${isVault ? "ring-line" : "ring-accentLine"}`}>
+    <article className={`flex flex-col rounded-3xl bg-white p-6 shadow-card ring-1 sm:p-7 ${isVault ? "ring-line" : "ring-accentLine"}`}>
       <div className="flex items-center justify-between gap-3">
         <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-accentText">
           {item.badge}
         </span>
         <Icon aria-hidden className="shrink-0 text-muted" size={18} />
       </div>
-      <h3 className="mt-5 text-2xl font-semibold tracking-[-0.03em] text-ink sm:text-[1.75rem]">{item.title}</h3>
-      {item.tagline ? <p className="mt-1.5 text-sm font-medium text-ink">{item.tagline}</p> : null}
-      <p className="mt-2.5 text-sm leading-6 text-muted">{item.summary}</p>
+      <h3 className="mt-4 text-2xl font-semibold tracking-[-0.03em] text-ink">{item.title}</h3>
+      {item.tagline ? <p className="mt-1 text-sm font-medium text-ink">{item.tagline}</p> : null}
+      <p className="mt-2 text-sm leading-6 text-muted">{item.summary}</p>
 
-      <div className="mt-5 rounded-2xl bg-paper p-4 ring-1 ring-line">
+      <div className="mt-4 rounded-2xl bg-paper p-3.5 ring-1 ring-line">
         {isVault ? (
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-ink">
+          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-ink">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 ring-1 ring-line">
               <ShieldCheck aria-hidden className="text-accentText" size={12} />
               vault.kinic.xyz
@@ -558,7 +554,7 @@ function FlagshipCard({ item }: { item: ProductItem }) {
         )}
       </div>
 
-      <ul className="mt-5 space-y-2 text-xs leading-5 text-muted sm:text-sm">
+      <ul className="mt-4 space-y-1.5 text-xs leading-5 text-muted sm:text-sm">
         {item.highlights.map((highlight) => (
           <li className="flex items-start gap-2.5" key={highlight}>
             <span className="mt-2 size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
@@ -566,85 +562,59 @@ function FlagshipCard({ item }: { item: ProductItem }) {
           </li>
         ))}
       </ul>
-      <div className="mt-auto flex flex-wrap items-center gap-2.5 pt-7">
+      <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
         <ProductLinks links={item.links} />
       </div>
     </article>
   );
 }
 
-function ProductCard({ item, surface = "paper" }: { item: ProductItem; surface?: "paper" | "white" | "dark" }) {
+function ProductCard({ item, surface = "paper" }: { item: ProductItem; surface?: "paper" | "white" }) {
   const Icon = item.icon;
-  const isDark = surface === "dark";
-  const cardBg = isDark
-    ? "bg-white/[0.05] ring-white/12 hover:bg-white/[0.08] hover:ring-white/25"
-    : surface === "white"
-      ? "bg-white ring-line hover:shadow-card"
-      : "bg-paper ring-transparent hover:bg-white hover:shadow-card hover:ring-line";
+  const cardBg = surface === "white" ? "bg-white ring-line hover:shadow-card" : "bg-paper ring-line/80 hover:bg-white hover:shadow-card hover:ring-line";
   return (
-    <article className={`flex min-w-0 flex-col rounded-3xl p-6 ring-1 transition-all sm:p-7 ${cardBg}`}>
-      <div className="flex items-center justify-between gap-3">
-        <span
-          className={`font-mono text-[11px] font-semibold uppercase tracking-[0.16em] ${
-            isDark ? "text-onAction/75" : "text-accentText"
-          }`}
-        >
+    <article className={`flex min-w-0 flex-col rounded-3xl p-5 ring-1 transition-all ${cardBg}`}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-accentText">
           {item.badge}
         </span>
-        <Icon aria-hidden className={`shrink-0 ${isDark ? "text-onAction/55" : "text-muted"}`} size={17} />
+        <Icon aria-hidden className="shrink-0 text-muted" size={16} />
       </div>
-      <h3 className={`mt-5 text-xl font-semibold tracking-[-0.025em] ${isDark ? "text-onAction" : "text-ink"}`}>{item.title}</h3>
-      <p className={`mt-2 text-sm leading-6 ${isDark ? "text-onAction/70" : "text-muted"}`}>{item.summary}</p>
+      <h3 className="mt-3.5 text-lg font-semibold leading-6 tracking-[-0.025em] text-ink">{item.title}</h3>
+      <p className="mt-1.5 text-xs leading-5 text-muted">{item.summary}</p>
       {item.codeSnippet ? (
         <pre
-          className={`mt-4 overflow-x-auto rounded-xl px-3.5 py-2.5 font-mono text-[11px] leading-5 ring-1 ${
-            isDark
-              ? "bg-black/40 text-onAction/90 ring-white/12"
-              : surface === "white"
-                ? "bg-paper text-ink ring-line"
-                : "bg-white text-ink ring-line"
+          className={`mt-3 whitespace-pre-wrap break-words rounded-xl px-3 py-2 font-mono text-[10.5px] leading-4 text-ink ring-1 ring-line ${
+            surface === "white" ? "bg-paper" : "bg-white"
           }`}
         >
           <code>{item.codeSnippet}</code>
         </pre>
       ) : null}
-      <ul
-        className={`mt-5 space-y-1.5 border-t pt-4 text-xs leading-5 ${
-          isDark ? "border-white/12 text-onAction/75" : "border-line/80 text-muted"
-        }`}
-      >
+      <ul className="mt-3.5 space-y-1.5 border-t border-line/80 pt-3 text-xs leading-[1.35rem] text-muted">
         {item.highlights.map((highlight) => (
           <li className="flex items-start gap-2" key={highlight}>
-            <span
-              className={`mt-2 size-1 shrink-0 rounded-full ${isDark ? "bg-onAction/60" : "bg-accent"}`}
-              aria-hidden="true"
-            />
+            <span className="mt-2 size-1 shrink-0 rounded-full bg-accent" aria-hidden="true" />
             <span>{highlight}</span>
           </li>
         ))}
       </ul>
-      <div className="mt-auto flex flex-wrap items-center gap-2 pt-6">
-        <ProductLinks links={item.links} surface={isDark ? "dark" : surface === "paper" ? "white" : "paper"} />
+      <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-4">
+        <ProductLinks links={item.links} surface={surface === "paper" ? "white" : "paper"} />
       </div>
     </article>
   );
 }
 
-function ProductLinks({ links, surface = "paper" }: { links: ProductLink[]; surface?: "paper" | "white" | "dark" }) {
-  const primaryClass =
-    surface === "dark"
-      ? `inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full bg-onAction px-3.5 text-xs font-semibold text-action no-underline transition-opacity hover:opacity-90 ${focusRing}`
-      : cardPrimaryAction;
+function ProductLinks({ links, surface = "paper" }: { links: ProductLink[]; surface?: "paper" | "white" }) {
   const secondaryClass =
-    surface === "dark"
-      ? `inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full bg-white/10 px-3.5 text-xs font-semibold text-onAction no-underline ring-1 ring-white/20 transition-colors hover:bg-white/15 ${focusRing}`
-      : surface === "white"
-        ? `inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full bg-white px-3.5 text-xs font-semibold text-ink no-underline ring-1 ring-line transition-colors hover:bg-paper hover:ring-midLine ${focusRing}`
-        : cardAction;
+    surface === "white"
+      ? `inline-flex min-h-8 items-center justify-center gap-1 rounded-full bg-white px-3 text-xs font-semibold text-ink no-underline ring-1 ring-line transition-colors hover:bg-paper hover:ring-midLine ${focusRing}`
+      : cardAction;
   return (
     <>
       {links.map((link) => {
-        const className = link.primary ? primaryClass : secondaryClass;
+        const className = link.primary ? cardPrimaryAction : secondaryClass;
         if (link.kind === "external") {
           return (
             <a
