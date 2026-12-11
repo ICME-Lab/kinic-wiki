@@ -452,8 +452,7 @@ mod route_tests {
     #[test]
     fn ii_well_known_routes_are_certified_and_cross_origin_readable() {
         let entries =
-            ii_well_known_entries("https://vault.kinic.xyz", PRODUCTION_EXTENSION_ORIGINS)
-                .unwrap();
+            ii_well_known_entries("https://vault.kinic.xyz", PRODUCTION_EXTENSION_ORIGINS).unwrap();
         let mut tree = HttpCertificationTree::default();
         for (_, entry, _) in &entries {
             tree.insert(entry);

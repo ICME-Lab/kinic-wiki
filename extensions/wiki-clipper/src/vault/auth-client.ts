@@ -1,8 +1,9 @@
 // Where: extensions/wiki-clipper/src/vault/auth-client.ts
-// What: Internet Identity AuthClient wrapper for the Kinic Vault extension.
-// Why: Share the exact same II auth implementation as Kinic Wiki while deriving the Vault canister principal.
+// What: Dedicated Internet Identity AuthClient wrapper for the Kinic Vault extension.
+// Why: Keep Vault strictly isolated from Wiki modules (enforced by check-vault-boundary)
+//      while matching Wiki's II login flow, isolating IndexedDB storage, and deriving the Vault principal.
+import { AuthClient, IdbStorage } from "@icp-sdk/auth/client";
 import type { Identity } from "@icp-sdk/core/agent";
-import { buildIiAuthOptions, createIiAuthClient } from "../ii-auth-client.js";
 import { RUNTIME_CONFIG, validateVaultRuntimeConfig } from "./runtime-config.ts";
 
 // 7-day delegation TTL (well below II's 30-day maximum). Unlocked vault keys still
@@ -13,18 +14,26 @@ const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
 
 export const VAULT_AUTH_SESSION_TTL_NS = VAULT_DELEGATION_DAYS * NANOSECONDS_PER_DAY;
 export const VAULT_AUTH_SESSION_TTL_MS = Number(VAULT_DELEGATION_DAYS) * MILLISECONDS_PER_DAY;
-
 export const VAULT_AUTH_STORAGE_DB_NAME = "kinic-vault-auth-db";
 
 export function buildVaultAuthOptions(config = RUNTIME_CONFIG) {
   const validated = validateVaultRuntimeConfig(config);
-  return buildIiAuthOptions({
-    identityProvider: validated.identityProvider,
-    derivationOrigin: validated.derivationOrigin,
-    maxTimeToLive: VAULT_AUTH_SESSION_TTL_NS,
-    idleTimeoutMs: VAULT_AUTH_SESSION_TTL_MS,
-    storageDbName: VAULT_AUTH_STORAGE_DB_NAME
-  });
+  return {
+    createOptions: {
+      idleOptions: {
+        idleTimeout: VAULT_AUTH_SESSION_TTL_MS,
+        disableDefaultIdleCallback: true
+      },
+      storage: new IdbStorage({ dbName: VAULT_AUTH_STORAGE_DB_NAME })
+    },
+    loginOptions: {
+      identityProvider: validated.identityProvider,
+      derivationOrigin: validated.derivationOrigin,
+      maxTimeToLive: VAULT_AUTH_SESSION_TTL_NS,
+      windowOpenerFeatures:
+        "toolbar=0,location=0,menubar=0,width=500,height=500,left=100,top=100"
+    }
+  };
 }
 
 export type AuthSnapshot = {
@@ -33,24 +42,104 @@ export type AuthSnapshot = {
   principal: string | null;
 };
 
-const vaultAuthClient = createIiAuthClient(() => buildVaultAuthOptions());
+let clientPromise: Promise<AuthClient> | null = null;
 
-export function getAuthClient() {
-  return vaultAuthClient.getAuthClient();
+export function getAuthClient(): Promise<AuthClient> {
+  if (!clientPromise) {
+    const { createOptions } = buildVaultAuthOptions();
+    clientPromise = AuthClient.create(createOptions);
+  }
+  return clientPromise;
 }
 
 export function resetAuthClient(): void {
-  vaultAuthClient.resetAuthClient();
+  clientPromise = null;
 }
 
-export function authSnapshot(): Promise<AuthSnapshot> {
-  return vaultAuthClient.authSnapshot();
+export async function authSnapshot(): Promise<AuthSnapshot> {
+  const client = await getAuthClient();
+  const authenticated = await client.isAuthenticated();
+  if (!authenticated) {
+    return { isAuthenticated: false, identity: null, principal: null };
+  }
+  const identity = client.getIdentity();
+  const principal = identity.getPrincipal();
+  if (principal.isAnonymous()) {
+    return { isAuthenticated: false, identity: null, principal: null };
+  }
+  return {
+    isAuthenticated: true,
+    identity,
+    principal: principal.toText()
+  };
 }
 
-export function loginWithInternetIdentity(): Promise<AuthSnapshot> {
-  return vaultAuthClient.loginWithInternetIdentity();
+export async function loginWithInternetIdentity(): Promise<AuthSnapshot> {
+  const client = await getAuthClient();
+  const { loginOptions } = buildVaultAuthOptions();
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const finish = (fn: (value?: unknown) => void, value?: unknown) => {
+      if (settled) return;
+      settled = true;
+      fn(value);
+    };
+
+    const hasWindowOpen =
+      typeof globalThis.window !== "undefined" &&
+      typeof globalThis.window.open === "function";
+    const originalOpen = hasWindowOpen ? globalThis.window.open : null;
+    let popupBlocked = false;
+
+    if (hasWindowOpen && originalOpen) {
+      globalThis.window.open = function (...args: Parameters<Window["open"]>) {
+        const opened = originalOpen.apply(this, args);
+        if (!opened) {
+          popupBlocked = true;
+        }
+        return opened;
+      };
+    }
+
+    try {
+      Promise.resolve(
+        client.login({
+          ...loginOptions,
+          onSuccess: () => finish(() => resolve()),
+          onError: (error) =>
+            finish(
+              reject,
+              new Error(error ? String(error) : "Internet Identity sign-in failed.")
+            )
+        })
+      ).catch((error) => finish(reject, error));
+    } catch (error) {
+      finish(reject, error);
+    } finally {
+      if (hasWindowOpen && originalOpen) {
+        globalThis.window.open = originalOpen;
+      }
+    }
+
+    if (popupBlocked) {
+      finish(
+        reject,
+        new Error(
+          "Could not open the Internet Identity window. Allow popups for this extension and try again."
+        )
+      );
+    }
+  });
+  const snapshot = await authSnapshot();
+  if (!snapshot.isAuthenticated || !snapshot.principal) {
+    throw new Error("Internet Identity returned an anonymous principal.");
+  }
+  return snapshot;
 }
 
-export function logoutInternetIdentity(): Promise<AuthSnapshot> {
-  return vaultAuthClient.logoutInternetIdentity();
+export async function logoutInternetIdentity(): Promise<AuthSnapshot> {
+  const client = await getAuthClient();
+  await client.logout();
+  resetAuthClient();
+  return { isAuthenticated: false, identity: null, principal: null };
 }
