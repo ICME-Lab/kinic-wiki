@@ -93,7 +93,7 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     icon: LockKeyhole,
     badge: "Flagship · Human-Only Secrets",
     tagline: "Client-encrypted secrets off-limits to every AI.",
-    summary: "Isolated vault for credentials and developer secrets — encrypted in your browser before anything touches the network.",
+    summary: "Isolated vault for credentials and developer secrets — encrypted on your device before anything touches the network.",
     highlights: [
       "Passwords, .env secrets, private notes, and encrypted files",
       "Structured Web & iOS .env editor plus diskless CLI run",
@@ -187,7 +187,7 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     summary: "Automate Wiki updates in scripts and CI — and run local apps with Vault secrets.",
     highlights: [
       "Inject Vault .env secrets in memory — zero plaintext on disk",
-      "Guarded node writes, GitHub ingest & JSON output for CI",
+      "Guarded etag writes, Store API snapshots & JSON output for CI",
       "SHA-256 verified macOS arm64 & Linux x64 binaries"
     ],
     codeSnippet: "kinic-vfs-cli env run \"my-app/.env\" -- npm run dev",
@@ -200,8 +200,8 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     summary: "Automatic lifecycle hooks and reusable SKILL.md guides that help local coding agents improve over time.",
     highlights: [
       "Auto-inject relevant memory on prompt & log run evidence",
-      "Guarded continual learning for Codex, Claude Code & DeepSeek",
-      "Hermes skill-run capture plus query, ingest, edit & lint skills"
+      "Local hooks for Claude Code, Codex & Hermes",
+      "Six workflow skills: query, edit, mcp, ingest, lint & maintain"
     ],
     links: [
       { kind: "internal", label: "CLI & Agent Setup", href: "/docs/cli", primary: true },

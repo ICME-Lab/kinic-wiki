@@ -139,7 +139,7 @@ const accessRules = [
   "Anonymous read means calls use --identity anonymous and caller principal 2vxsx-fae.",
   "Only DBs that granted Reader to 2vxsx-fae are readable anonymously.",
   "Private DB calls use the current ICP CLI identity and require that identity to be a DB member.",
-  "This page documents raw Candid calls, not kinic-vfs CLI commands."
+  "This page documents raw Candid calls, not kinic-vfs-cli commands."
 ];
 
 export default function CanisterApiPage() {

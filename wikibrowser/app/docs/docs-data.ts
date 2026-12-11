@@ -28,7 +28,7 @@ export const primaryDocs: DocsLink[] = [
   {
     href: "/vault",
     title: "Private Vault",
-    description: "End-to-end browser-encrypted passwords, .env secrets, private notes, and files isolated from Kinic Wiki."
+    description: "End-to-end client-encrypted passwords, .env secrets, private notes, and files across Web, iOS, Chrome, and CLI."
   },
   {
     href: "/docs/ios",
@@ -78,9 +78,9 @@ export const skillDocs: SkillDoc[] = [
     slug: "mcp",
     href: "/docs/skills/mcp",
     title: "MCP",
-    eyebrow: "Remote read workflow",
-    description: "Use the anonymous read-only Kinic Wiki MCP to discover public databases and retrieve evidence.",
-    summary: "Use the MCP workflow for public Kinic Wiki recall when MCP tools are available or the local CLI is not the requested interface."
+    eyebrow: "Remote OAuth workflow",
+    description: "Use the OAuth-protected Kinic Wiki Private MCP to read private databases and apply explicit atomic writes.",
+    summary: "Use the MCP workflow for authenticated Private Kinic Wiki recall and user-requested atomic batch writes when local CLI access is not used."
   },
   {
     slug: "ingest",
