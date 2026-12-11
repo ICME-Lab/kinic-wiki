@@ -139,7 +139,7 @@ struct AssistantHTTPError: LocalizedError {
         case "jev_unavailable": "Search ranking is temporarily unavailable. Try again."
         case "turn_in_progress": "Ask AI is already processing a question."
         case "connection_already_active": "Ask AI is restoring the connection. Wait a moment and retry."
-        case "wiki_read_denied": "Your database access could not be verified. Sign in again and retry."
+        case "wiki_read_denied": "This database could not be read. Check that you have access or try signing in again."
         case "turn_timeout": "The answer took too long. Try a narrower question."
         case "stale_state": "The conversation changed while loading. Retry."
         case "invalid_citation", "unsupported_answer": "The answer could not be verified against your notes. Retry."
