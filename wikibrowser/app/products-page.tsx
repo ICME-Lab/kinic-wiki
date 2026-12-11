@@ -77,11 +77,11 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     icon: BookOpen,
     badge: "Flagship · AI-Readable Memory",
     tagline: "Structured, cited notes your AI can search and update.",
-    summary: "Four-store Markdown workspace on the Internet Computer with link graphs, member roles, cycles billing, and public publishing.",
+    summary: "On-chain Markdown workspace that keeps your sources, knowledge, and agent skills organized in one portable database you own.",
     highlights: [
-      "Safe agent edits with etag guards & atomic batch writes",
-      "Owner, Writer, and Reader roles plus anonymous public reads",
-      "Publish single notes at /p/<id> or sell database access"
+      "Conflict-safe AI edits with etag guards & atomic batch writes",
+      "Owner, Writer, and Reader access plus anonymous public reads",
+      "Publish single notes at /p/<id> or monetize full databases"
     ],
     links: [
       { kind: "internal", label: "Open Dashboard", href: "/dashboard", primary: true },
@@ -93,10 +93,10 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     icon: LockKeyhole,
     badge: "Flagship · Human-Only Secrets",
     tagline: "Client-encrypted secrets off-limits to every AI.",
-    summary: "Standalone vault on its own origin and canister — encrypted client-side with IC vetKD and AES-256-GCM before upload.",
+    summary: "Isolated vault for credentials and developer secrets — encrypted in your browser before anything touches the network.",
     highlights: [
       "Passwords, .env secrets, private notes, and encrypted files",
-      "Web & iOS .env editor plus diskless CLI injection (env run)",
+      "Structured Web & iOS .env editor plus diskless CLI run",
       "Team sharing (Owner / Editor / Viewer) & isolated Wiki embeds"
     ],
     links: [
@@ -108,11 +108,11 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     section: "surfaces",
     icon: Smartphone,
     badge: "App Store · iOS 18+",
-    summary: "Native iPhone and iPad app combining Wiki capture, citation-checked Ask AI, and an isolated Kinic Vault tab with Face ID and AutoFill.",
+    summary: "Carry your knowledge base and encrypted vault on iPhone and iPad.",
     highlights: [
       "Safari & X Share Sheet capture, Work Items & Home Screen widget",
-      "Browse all 5 roots, edit Markdown, and ask with cited sources",
-      "Dedicated Vault tab: logins, .env secrets, Face ID & iOS AutoFill"
+      "Browse all 5 roots, edit Markdown, and ask AI with cited sources",
+      "Isolated Vault tab with .env editor, Face ID & iOS AutoFill"
     ],
     links: [
       { kind: "internal", label: "Overview", href: "/ios", primary: true },
@@ -124,11 +124,11 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     section: "surfaces",
     icon: Globe2,
     badge: "Live · Free",
-    summary: "19 primary-source packs across Law & Tax, Payments & Stores, Security & Cloud, and AI & Web3.",
+    summary: "19 verified rule packs across Law & Tax, Payments & Stores, Security & Cloud, and AI & Web3.",
     highlights: [
-      "Cited official rules browsable on the web",
-      "Free zero-login MCP & llms.txt discovery",
-      "One-click clip into your own memory"
+      "Grounded in primary official docs with source citations",
+      "Free zero-login MCP & llms.txt ready for any AI",
+      "One-click clip of any rule into your own Wiki"
     ],
     links: [
       { kind: "document", label: "Explore Hub", href: "/#knowledge-hub", primary: true },
@@ -139,11 +139,11 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     section: "surfaces",
     icon: Chrome,
     badge: "Chrome Web Store",
-    summary: "One Chrome extension for saving AI chats and web tabs to Wiki, recalling notes in ChatGPT, and opening Vault.",
+    summary: "Turn everyday browsing and AI chats into reusable memory from one toolbar icon.",
     highlights: [
-      "Save ChatGPT, Claude & Gemini chats or web pages",
-      "Insert related Wiki citations directly into ChatGPT",
-      "Built-in Kinic Vault toolbar popup"
+      "Clip ChatGPT, Claude & Gemini threads or any web page",
+      "Recall and insert related Wiki notes directly inside ChatGPT",
+      "Quick-access Kinic Vault popup built into the same extension"
     ],
     links: [
       { kind: "external", label: "Install Clipper", href: CLIPPER_STORE_URL, primary: true },
@@ -154,11 +154,11 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     section: "surfaces",
     icon: Store,
     badge: "Live · Web",
-    summary: "Monetize read access to curated databases and publish versioned SKILL.md packages for coding agents.",
+    summary: "Turn curated expertise and tested agent workflows into shareable or paid packages.",
     highlights: [
-      "Paid reader access settled in KINIC",
-      "Draft → reviewed → promoted skill lifecycle",
-      "Public skill catalog at /skills/<database-id>"
+      "Sell reader access to databases, settled in KINIC",
+      "Versioned SKILL.md lifecycle: draft → reviewed → promoted",
+      "Public skill catalog browsable at /skills/<database-id>"
     ],
     links: [
       { kind: "internal", label: "Marketplace", href: "/marketplace", primary: true },
@@ -169,11 +169,11 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     section: "developers",
     icon: Plug,
     badge: "On-Demand AI Tools",
-    summary: "Official ChatGPT app (shared with Codex), Private OAuth MCP for Claude Code, and the free Public Hub MCP.",
+    summary: "Let AI assistants search and update your Wiki on demand during any conversation.",
     highlights: [
-      "ChatGPT & Codex via official Apps & Connectors",
+      "Official ChatGPT app (shared automatically with Codex)",
       "Private OAuth MCP (7 read + 8 mutation tools) for Claude Code",
-      "Free zero-auth Hub MCP for Claude, Codex & Cursor"
+      "Free zero-auth Public Hub MCP for Claude, Codex & Cursor"
     ],
     links: [
       { kind: "internal", label: "Connect Guide", href: "/docs/connect", primary: true },
@@ -184,10 +184,10 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     section: "developers",
     icon: TerminalSquare,
     badge: "npm · macOS & Linux",
-    summary: "Scriptable CLI for guarded Wiki edits, Skill Store workflows, GitHub ingest, and encrypted Vault .env secrets.",
+    summary: "Automate Wiki updates in scripts and CI — and run local apps with Vault secrets.",
     highlights: [
-      "Inject Vault .env secrets in memory — no plaintext on disk",
-      "Guarded node writes, Context Packs & JSON output for CI",
+      "Inject Vault .env secrets in memory — zero plaintext on disk",
+      "Guarded node writes, GitHub ingest & JSON output for CI",
       "SHA-256 verified macOS arm64 & Linux x64 binaries"
     ],
     codeSnippet: "kinic-vfs-cli env run \"my-app/.env\" -- npm run dev",
@@ -197,11 +197,11 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     section: "developers",
     icon: Blocks,
     badge: "Lifecycle Hooks & Skills",
-    summary: "Local harness hooks that run automatically around prompts and turns — paired with reusable SKILL.md guides.",
+    summary: "Automatic lifecycle hooks and reusable SKILL.md guides that help local coding agents improve over time.",
     highlights: [
-      "Auto-recall on prompt & run-evidence capture on completion",
-      "Guarded continual learning (Codex, Claude Code, DSH) & Hermes capture",
-      "Workflow skills for query, ingest, edit, lint & MCP"
+      "Auto-inject relevant memory on prompt & log run evidence",
+      "Guarded continual learning for Codex, Claude Code & DeepSeek",
+      "Hermes skill-run capture plus query, ingest, edit & lint skills"
     ],
     links: [
       { kind: "internal", label: "CLI & Agent Setup", href: "/docs/cli", primary: true },
@@ -212,11 +212,11 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     section: "developers",
     icon: Cpu,
     badge: "On-Chain · IC",
-    summary: "Read-only Internet Computer canister queries and embedded tool schemas for custom agent runtimes.",
+    summary: "Embed verifiable on-chain memory directly into your own custom agent runtime.",
     highlights: [
       "Direct memory_manifest, query_context & snapshot queries",
-      "OpenAI- and Anthropic-compatible Rust tool schemas",
-      "Verifiable on-chain VFS storage"
+      "Drop-in Rust tool schemas for OpenAI & Anthropic APIs",
+      "Reads straight from Internet Computer VFS storage"
     ],
     links: [{ kind: "internal", label: "Canister API", href: "/docs/canister-api", primary: true }]
   }
@@ -283,7 +283,8 @@ export default function ProductsPage() {
               <span className="block text-muted">for verified AI memory.</span>
             </h1>
             <p className="mt-5 max-w-2xl text-base leading-7 text-muted sm:text-lg sm:leading-8">
-              Two Internet Computer canisters, native iOS, Chrome, ChatGPT &amp; Codex, Remote MCP, local agent hooks, and CLI tools — all live in production.
+              Save sources and notes once, reuse them with citations across ChatGPT, Claude Code, and iOS — while keeping passwords and{" "}
+              <code className="rounded bg-paper px-1.5 py-0.5 font-mono text-sm text-ink ring-1 ring-line">.env</code> secrets strictly off-limits to AI.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <a className={primaryButton} href="#flagship">
