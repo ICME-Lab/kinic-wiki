@@ -128,7 +128,7 @@ export default function VaultPage() {
             <span className="block text-muted">from every AI.</span>
           </h1>
           <p className="mt-6 max-w-xl text-base leading-7 text-muted sm:text-lg sm:leading-8">
-            Client-encrypted passwords, <code className="rounded bg-paper px-1.5 py-0.5 font-mono text-sm text-ink">.env</code> secrets, notes, and files across Web, iOS, Chrome, and CLI — isolated from Kinic Wiki in its own private workspace.
+            Client-encrypted passwords, <code className="rounded bg-paper px-1.5 py-0.5 font-mono text-sm text-ink">.env</code> secrets, notes, and files on Web and iOS, plus Chrome login autofill and CLI <code className="rounded bg-paper px-1.5 py-0.5 font-mono text-sm text-ink">.env</code> injection — isolated from Kinic Wiki in its own private workspace.
           </p>
           <div className="mt-9 flex flex-wrap items-center gap-3">
             <a className={primaryButton} href={VAULT_ORIGIN} rel="noopener noreferrer" target="_blank">

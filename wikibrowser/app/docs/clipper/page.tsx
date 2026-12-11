@@ -145,7 +145,7 @@ export default function ClipperPage() {
               <h2 className="text-lg font-semibold text-ink">Recall inside ChatGPT</h2>
             </div>
             <p className="mt-2.5 text-sm leading-6 text-muted">
-              Once a database is selected, Clipper finds up to three relevant notes from <code>/Knowledge</code> and <code>/Sources</code> for your current ChatGPT question. Click <strong>Add context</strong> to insert the cited excerpt into the prompt box — nothing is sent or saved automatically.
+              Once a database is selected, Clipper ranks relevant notes from <code>/Knowledge</code> and <code>/Sources</code> for your current ChatGPT question (sending the question and candidate previews to TypeSafe for relevance ranking) and shows up to three matches. Click <strong>Add context</strong> to place a cited excerpt into the prompt box for review — inserted text is never auto-sent to ChatGPT.
             </p>
           </AdminPanel>
 

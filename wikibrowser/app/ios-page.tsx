@@ -56,7 +56,7 @@ const moreCapabilities = [
   {
     eyebrow: "Encrypted Secrets",
     title: "Kinic Vault & iOS AutoFill.",
-    text: "A separate Vault tab for logins, generated passwords, private notes, and .env secrets — unlocked with Face ID and available across iOS AutoFill."
+    text: "A separate Vault tab for logins, generated passwords, private notes, and .env secrets — unlocked with Face ID, with saved logins available in iOS AutoFill."
   }
 ];
 
