@@ -891,14 +891,18 @@ function wireEvents(): void {
       try {
         const res = await chrome.runtime.sendMessage({ type: "wiki-capture-current-tab" });
         if (res?.ok) {
-          if (res.result?.sourceExists && !res.result?.generationRequested) {
+          if (!res.accepted && res.result?.sourceExists && !res.result?.generationRequested) {
             if (badge) badge.textContent = "Saved";
             if (statusEl) statusEl.textContent = "This page is already saved.";
             showToast("Already saved");
-          } else if (res.result?.generationRequested) {
+          } else if (res.accepted) {
             if (badge) badge.textContent = "Queued";
-            if (statusEl) statusEl.textContent = "Page saved and Wiki generation queued.";
-            showToast("Saved and queued");
+            if (statusEl) {
+              statusEl.textContent = res.result?.generationRequested
+                ? "Saving page and queueing Wiki generation in the background…"
+                : "Saving page to your Wiki in the background…";
+            }
+            showToast("Capture queued");
           } else {
             if (badge) badge.textContent = "Saved";
             if (statusEl) statusEl.textContent = "Page saved to your Wiki database.";

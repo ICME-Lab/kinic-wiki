@@ -296,7 +296,9 @@ function latestStatusLabel(value) {
         ? "already saved"
         : value.status === "generation_requested"
           ? "queued"
-          : value.status;
+          : value.status === "source_save_sent"
+            ? "saving"
+            : value.status;
   if (value.status === "error") {
     return `${prefix}: ${value.message}${value.url ? ` ${value.url}` : ""}`;
   }
