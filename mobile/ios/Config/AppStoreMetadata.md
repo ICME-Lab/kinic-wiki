@@ -31,7 +31,7 @@ With KinicWiki, you can:
 - Search across your wiki
 - Ask questions using evidence from one selected database
 - See which documents were searched and used for an answer
-- Read Markdown documents, and edit existing notes outside Sources when you are an Owner or Writer
+- Read and edit Markdown notes when you have write access
 - Choose and manage multiple databases
 - Control who can read or write each database
 - Store logins, `.env` secrets, and secure notes in Kinic Vault with end-to-end encryption, Face ID unlock, password generation, and iOS AutoFill
