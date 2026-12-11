@@ -99,7 +99,7 @@ export default function ConnectAiDocsPage() {
             </span>
           </div>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-muted">
-            Register the Private Remote MCP endpoint in Claude Code or any loopback-OAuth MCP client to access your personal databases. Access follows your Internet Identity permissions and database roles.
+            Register the Private Remote MCP endpoint in Claude Code or local MCP clients to access your personal databases. Access follows your Internet Identity permissions and database roles.
           </p>
 
           <CodeBlock className="mt-4" code={PRIVATE_MCP_ENDPOINT} label="Private Remote MCP URL" />

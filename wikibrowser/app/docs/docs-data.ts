@@ -18,7 +18,7 @@ export const primaryDocs: DocsLink[] = [
   {
     href: "/products",
     title: "Products & Ecosystem",
-    description: "Explore all 10 shipped apps, canisters, AI connectors, extensions, and developer interfaces in one catalog."
+    description: "Explore all Kinic apps, AI connectors, browser tools, and developer interfaces in one overview."
   },
   {
     href: "/docs/connect",
@@ -43,7 +43,7 @@ export const primaryDocs: DocsLink[] = [
   {
     href: "/docs/cli",
     title: "CLI Guide",
-    description: "Install kinic-vfs-cli for Wiki reads & etag writes, Vault encrypted .env secrets (env run), local agent hooks, and Skill Registry commands."
+    description: "Install kinic-vfs-cli for safe Wiki edits, Vault encrypted .env secrets (env run), local agent hooks, and Skill Registry commands."
   },
   {
     href: "/docs/canister-api",
@@ -71,7 +71,7 @@ export const skillDocs: SkillDoc[] = [
     href: "/docs/skills/edit",
     title: "Edit",
     eyebrow: "Safe mutation",
-    description: "Apply explicit, etag-aware wiki edits without adding compatibility branches.",
+    description: "Update existing wiki pages safely without overwriting concurrent edits.",
     summary: "Use edit workflows for remote wiki page corrections, redactions, leakage cleanup, and multi-node repair after reading the current node revision."
   },
   {

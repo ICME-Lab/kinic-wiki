@@ -66,12 +66,10 @@ const agentHookCommands = [
 ];
 
 const safetyNotes = [
-  "Public reads can run with --identity-mode anonymous when the database grants anonymous reader access.",
-  "Writes, database grants, archive operations, and private Skill Registry writes require identity mode.",
-  "Non-Internet Identity credentials require the explicit --allow-non-ii-identity opt-in.",
-  "Agents should request JSON output and use etag guards before mutating existing nodes.",
-  "Vault env commands use your Vault identity (pass --vault-identity <name> or KINIC_VAULT_IDENTITY if separate from Wiki); env run injects variables in memory without writing plaintext to disk.",
-  "The CLI intentionally omits delete_database, canister_health, wiki_metrics, and wiki_metrics_series."
+  "Public databases can be read without signing in by passing --identity-mode anonymous.",
+  "Creating or editing notes, managing database access, and updating skills require an authenticated identity.",
+  "Pass --json in scripts and CI, and read a note's current etag before editing it.",
+  "Vault env commands use your Vault identity (pass --vault-identity <name> or KINIC_VAULT_IDENTITY if separate from Wiki); env run injects variables in memory without writing plaintext to disk."
 ];
 
 const workflowSteps = [

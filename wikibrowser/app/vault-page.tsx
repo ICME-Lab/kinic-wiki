@@ -31,7 +31,7 @@ const vaultCapabilities = [
     icon: LockKeyhole,
     eyebrow: "Documents",
     title: "Private Notes & Files",
-    text: "Keep sensitive notes up to 256 KiB and encrypted file attachments up to 10 MiB per file, up to 100 MiB per Vault."
+    text: "Keep sensitive notes and encrypted file attachments in one private workspace that only you and invited members can unlock."
   },
   {
     icon: Users,
@@ -54,20 +54,20 @@ const comparisonRows = [
   },
   {
     aspect: "Encryption",
-    wiki: "On-chain VFS with owner / reader / writer access control",
-    vault: "End-to-end AES-256-GCM encrypted client-side with IC vetKD roots"
+    wiki: "Role-based access control (Owner, Writer, Reader)",
+    vault: "End-to-end client-side encryption — unlocked only on your devices"
   },
   {
-    aspect: "Origin & canister",
-    wiki: "wiki.kinic.xyz (Wiki canister)",
-    vault: "vault.kinic.xyz (isolated Vault canister, noindex)"
+    aspect: "Workspace",
+    wiki: "wiki.kinic.xyz",
+    vault: "vault.kinic.xyz (separate sign-in, isolated from Wiki)"
   }
 ];
 
 const securityBoundaries = [
   {
-    label: "Isolated canister & origin",
-    text: "Vault runs on its own Internet Computer canister, SQLite store, and Internet Identity derivation origin. Updating Kinic Wiki never touches Vault."
+    label: "Isolated domain & sign-in",
+    text: "Vault runs on its own domain, storage, and sign-in session. Connecting AI tools to Kinic Wiki never grants access to Vault."
   },
   {
     label: "Client-side vetKD encryption",
