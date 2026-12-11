@@ -214,7 +214,7 @@ enum DatabaseCreditStoreError: Error, LocalizedError, Equatable {
         case let .activationRejected(message):
             message
         case let .activationFailed(message):
-            "Could not activate database credits yet. Your App Store purchase will retry automatically: \(message)"
+            "Could not apply your database credits yet. Your completed App Store purchase will be applied automatically when you reopen the app: \(message)"
         }
     }
 }

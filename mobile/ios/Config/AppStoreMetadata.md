@@ -46,9 +46,9 @@ wiki, knowledge, capture, links, notes, Internet Computer
 
 ## What's New in 1.0.9
 
-- Added Work Items and a Home Screen widget so you can track follow-ups from saved links and notes at a glance.
-- Added a structured `.env` secrets editor inside Kinic Vault with automatic masking when switching apps.
-- Improved Kinic Vault password management with Face ID / passcode unlock, built-in password generation, and iOS AutoFill.
+- Hardened the Kinic Vault `.env` secrets editor with automatic re-masking when switching apps or moving to the background.
+- Polished Kinic Vault UI layouts and clarity across logins, secure notes, and secret fields.
+- Cleaned up in-app copy and Share Extension labels for clearer everyday use.
 
 ## Screenshot Story
 
