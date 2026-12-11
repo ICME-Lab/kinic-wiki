@@ -222,7 +222,7 @@ for (const viewport of MOBILE_VIEWPORTS) {
     await page.setViewportSize(viewport);
     const cases = [
       { path: "/", action: (target: Page) => target.getByRole("link", { name: "Install Clipper" }) },
-      { path: "/products", action: (target: Page) => target.getByRole("link", { name: "Apps & Surfaces" }) },
+      { path: "/products", action: (target: Page) => target.getByRole("link", { name: "Explore the ecosystem" }) },
       { path: "/ios", action: (target: Page) => target.getByRole("link", { name: "Download on the App Store" }) },
       { path: "/docs/ios", action: (target: Page) => target.getByRole("link", { name: "View on the App Store" }) },
       { path: "/docs/clipper", action: (target: Page) => target.getByRole("link", { name: "Add to Chrome" }) },
