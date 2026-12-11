@@ -184,14 +184,14 @@ private extension WorkItemWidgetSnapshot {
                 items: [
                     WorkItemWidgetSnapshot.Item(
                         id: "preview-1",
-                        title: "Check the release notes",
+                        title: "Review Q3 budget notes",
                         state: .open,
                         commentCount: 2,
                         updatedAt: 0
                     ),
                     WorkItemWidgetSnapshot.Item(
                         id: "preview-2",
-                        title: "Ask about the staging database",
+                        title: "Prepare slides for Monday",
                         state: .open,
                         commentCount: 0,
                         updatedAt: 0

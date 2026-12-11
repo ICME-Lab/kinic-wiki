@@ -17,7 +17,7 @@ struct AskAIEmptyConversationView: View {
                 if model.currentConversation == nil {
                     Text("Select a database")
                         .font(.system(.largeTitle, weight: .bold))
-                    Text("Choose a database with Select DB above to start chatting.")
+                    Text("Choose a database above to start chatting.")
                         .font(.body)
                         .foregroundStyle(KinicDesign.bodyGray)
                 } else {

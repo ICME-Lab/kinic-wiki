@@ -26,15 +26,15 @@ Save web pages from Safari, organize knowledge into clear folders, and search ev
 
 With KinicWiki, you can:
 
-- Capture links from the iOS share sheet
+- Capture links from the iOS share sheet and organize follow-ups with Work Items and a Home Screen widget
 - Browse Knowledge, Memory, Sessions, Skills, and Sources
 - Search across your wiki
 - Ask questions using evidence from one selected database
 - See which documents were searched and used for an answer
-- Read Markdown documents, and edit existing notes outside Sources when you are an Owner or Writer
+- Read and edit Markdown notes when you have write access
 - Choose and manage multiple databases
 - Control who can read or write each database
-- Store logins and secure notes in Kinic Vault with end-to-end encryption, Face ID unlock, password generation, and iOS AutoFill
+- Store logins, `.env` secrets, and secure notes in Kinic Vault with end-to-end encryption, Face ID unlock, password generation, and iOS AutoFill
 
 Sign in with Internet Identity and keep your wiki and encrypted Vault on the Internet Computer.
 
@@ -44,12 +44,11 @@ Create your first database at no cost. An initial usage grant is included so you
 
 wiki, knowledge, capture, links, notes, Internet Computer
 
-## What's New in 1.0.8
+## What's New in 1.0.9
 
-- Added Kinic Vault: an end-to-end encrypted password manager and secure notes workspace isolated from your Wiki databases.
-- Added iOS AutoFill Credential Provider extension with Face ID / passcode unlock and offline encrypted caching.
-- Added built-in strong password generator, multi-login support, and 5-minute background lock grace window.
-- Added dedicated "Delete Vault Data" deletion flow under Settings → Kinic Vault AutoFill.
+- Hardened the Kinic Vault `.env` secrets editor with automatic re-masking when switching apps or moving to the background.
+- Polished Kinic Vault UI layouts and clarity across logins, secure notes, and secret fields.
+- Cleaned up in-app copy and Share Extension labels for clearer everyday use.
 
 ## Screenshot Story
 

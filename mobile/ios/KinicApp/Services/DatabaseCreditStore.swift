@@ -214,7 +214,7 @@ enum DatabaseCreditStoreError: Error, LocalizedError, Equatable {
         case let .activationRejected(message):
             message
         case let .activationFailed(message):
-            "Payment server activation failed. Transaction was not finished: \(message)"
+            "Could not apply your database credits yet. Your completed App Store purchase will be applied automatically when you reopen the app: \(message)"
         }
     }
 }
