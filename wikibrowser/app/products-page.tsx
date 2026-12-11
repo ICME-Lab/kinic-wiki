@@ -183,12 +183,12 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
   cli: {
     section: "developers",
     icon: TerminalSquare,
-    badge: "npm · macOS arm64 & Linux x64",
+    badge: "npm · macOS & Linux",
     summary: "Automate Wiki updates in scripts and CI — and run local apps with Vault secrets.",
     highlights: [
       "Inject Vault .env secrets in memory — zero plaintext on disk",
       "Conflict-safe Wiki edits, snapshots & JSON output for CI",
-      "One-command npm install on macOS arm64 & Linux x64"
+      "One-command npm install on macOS & Linux"
     ],
     codeSnippet: "kinic-vfs-cli env run \"my-app/.env\" -- npm run dev",
     links: [{ kind: "internal", label: "CLI Guide", href: "/docs/cli", primary: true }]
