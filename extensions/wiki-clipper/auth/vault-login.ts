@@ -38,7 +38,6 @@ async function checkInitialState(): Promise<void> {
   try {
     const snap = await authSnapshot();
     if (snap.isAuthenticated && snap.principal) {
-      await sendSw({ type: "auth-signed-in" });
       showSignedInSuccess();
     }
   } catch {
