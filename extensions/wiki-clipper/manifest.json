@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "minimum_chrome_version": "120",
   "name": "Kinic Wiki Clipper",
   "version": "0.2.1",
   "description": "Create Kinic Wiki knowledge pages from the current tab and export ChatGPT, Claude, and Gemini conversations.",

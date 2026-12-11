@@ -5,7 +5,6 @@ import {
   matchesDomain,
   normalizeDomain
 } from "@kinic/vault-crypto/credential";
-import { logoutInternetIdentity } from "../src/vault/auth-client.ts";
 import { isWebOriginFillable } from "../src/vault/form-detector.ts";
 import { RUNTIME_CONFIG } from "../src/vault/runtime-config.ts";
 import { AUTOFILL_ORIGINS } from "../src/vault/autofill-registration.ts";
@@ -894,7 +893,6 @@ function wireEvents(): void {
     clearSensitiveUiState();
     el("settings-principal").textContent = "—";
     await sendSw({ type: "auth-signed-out" });
-    await logoutInternetIdentity();
     await syncUiFromState();
     showToast("Signed out");
   };
