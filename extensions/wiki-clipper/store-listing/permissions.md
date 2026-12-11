@@ -20,12 +20,22 @@ Runs Internet Identity and authenticated canister reads/writes in a DOM-capable 
 
 Adds an extension settings shortcut.
 
+## alarms
+
+Schedules automatic lock timers for unlocked Kinic Vault sessions after inactivity.
+
 ## Host permissions
 
 - `https://wiki.kinic.xyz/*`: opens and coordinates Kinic Wiki web app flows.
+- `https://vault.kinic.xyz/*`: opens the Kinic Vault web workspace and coordinates isolated Vault authentication.
 - `https://id.ai/*`: authenticates with Internet Identity.
 - `https://chatgpt.com/*` and `https://chat.openai.com/*`: shows the ChatGPT export UI and, after a Wiki database is selected, reads submitted questions to perform read-only Kinic Recall searches. Conversation export still reads conversations only when the user starts export.
 - `https://claude.ai/*`: shows the Claude export UI and reads conversations only when the user starts export.
 - `https://gemini.google.com/*`: shows the Gemini export UI and reads the current rendered conversation only when the user starts export.
-- `https://icp0.io/*`: writes evidence sources and ingest requests to the Kinic Wiki canister.
-- `https://6emaw-iyaaa-aaaay-aacka-cai.icp0.io/*`: fixed derivation origin for Internet Identity.
+- `https://icp0.io/*`: communicates with the Kinic Wiki and Kinic Vault canisters on the Internet Computer.
+- `https://6emaw-iyaaa-aaaay-aacka-cai.icp0.io/*`: fixed Internet Identity derivation origin for Kinic Wiki.
+- `https://mcx4q-2qaaa-aaaao-qqn3a-cai.icp0.io/*`: fixed Internet Identity derivation origin for Kinic Vault.
+
+## Optional host permissions
+
+- `https://*/*`, `http://localhost/*`, `http://127.0.0.1/*`: requested only when the user explicitly opts in to autofill Kinic Vault logins on a specific site.

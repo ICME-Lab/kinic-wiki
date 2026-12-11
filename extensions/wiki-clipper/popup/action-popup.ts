@@ -56,10 +56,37 @@ const el = <T extends HTMLElement>(id: string): T => {
   return node as T;
 };
 
+const FRIENDLY_ERROR_MESSAGES: Record<string, string> = {
+  UNAUTHENTICATED: "Sign in to Kinic Vault first.",
+  VAULT_LOCKED: "Unlock your Vault and try again.",
+  ITEM_CHANGED: "This item was updated elsewhere. Refresh and try again.",
+  CREDENTIAL_DOMAIN_MISMATCH: "This login belongs to a different site.",
+  READ_ONLY_VAULT: "This Vault is read-only.",
+  NO_ACTIVE_TAB: "No active browser tab found.",
+  ORIGIN_NOT_FILLABLE: "Autofill is not available on this page."
+};
+
+function formatSwError(raw: unknown): string {
+  const message = typeof raw === "string" ? raw.trim() : "";
+  if (!message) return "Request failed.";
+  if (FRIENDLY_ERROR_MESSAGES[message]) return FRIENDLY_ERROR_MESSAGES[message];
+  for (const [code, friendly] of Object.entries(FRIENDLY_ERROR_MESSAGES)) {
+    if (message.includes(code)) return friendly;
+  }
+  return message;
+}
+
+function formatItemKindLabel(kind: string): string {
+  if (kind === "credential") return "Login";
+  if (kind === "secret" || kind === "env") return "Secret";
+  if (kind === "note") return "Secure note";
+  return "Item";
+}
+
 async function sendSw<T>(message: Record<string, unknown>): Promise<T> {
   const response = await chrome.runtime.sendMessage(message);
   if (!response?.ok) {
-    throw new Error(response?.error || "Request failed.");
+    throw new Error(formatSwError(response?.error));
   }
   return response.result as T;
 }
@@ -442,7 +469,7 @@ function renderDetail(): void {
   title.textContent = item.label || item.summary.title;
   const sub = document.createElement("div");
   sub.className = "item-sub";
-  sub.textContent = item.urls[0] || item.summary.domains[0] || item.summary.kind;
+  sub.textContent = item.urls[0] || item.summary.domains[0] || formatItemKindLabel(item.summary.kind);
   titleWrap.append(title, sub);
   hdr.append(av, titleWrap);
   headerCard.appendChild(hdr);
@@ -779,7 +806,8 @@ async function syncUiFromState(): Promise<void> {
   settings = await sendSw<VaultExtensionSettings>({ type: "load-settings" });
 
   const domain = normalizeDomain(activeTabUrl);
-  el("site-subtitle").textContent = domain ?? "Encrypted passwords";
+  const vaultVisible = !document.getElementById("workspace-vault")?.hidden;
+  el("site-subtitle").textContent = domain ?? (vaultVisible ? "Encrypted logins" : "Wiki & Vault");
 
   if (!state.isAuthenticated) {
     clearSensitiveUiState();
@@ -849,6 +877,8 @@ function wireEvents(): void {
     }
     if (wikiPane) wikiPane.hidden = mode !== "wiki";
     if (vaultPane) vaultPane.hidden = mode !== "vault";
+    const domain = normalizeDomain(activeTabUrl);
+    el("site-subtitle").textContent = domain ?? (mode === "vault" ? "Encrypted logins" : "Wiki & Vault");
   };
   document.getElementById("mode-wiki")?.addEventListener("click", () => switchMode("wiki"));
   document.getElementById("mode-vault")?.addEventListener("click", () => switchMode("vault"));
@@ -861,9 +891,30 @@ function wireEvents(): void {
       try {
         const res = await chrome.runtime.sendMessage({ type: "wiki-capture-current-tab" });
         if (res?.ok) {
-          if (badge) badge.textContent = "Saved";
-          if (statusEl) statusEl.textContent = "Page capture started for current tab.";
-          showToast("Wiki capture started");
+          let latest: { status?: string; message?: string } | null = null;
+          try {
+            const latestRes = await chrome.runtime.sendMessage({ type: "latest-source-capture-status" });
+            latest = latestRes?.value ? JSON.parse(latestRes.value) : null;
+          } catch {
+            latest = null;
+          }
+          if (latest?.status === "setup_required") {
+            if (badge) badge.textContent = "Setup";
+            if (statusEl) statusEl.textContent = latest.message || "Finish Wiki setup in Settings first.";
+            showToast("Finish Wiki setup in Settings");
+          } else if (latest?.status === "error") {
+            if (badge) badge.textContent = "Error";
+            if (statusEl) statusEl.textContent = latest.message || "Capture failed.";
+            showToast("Capture failed");
+          } else if (latest?.status === "source_exists") {
+            if (badge) badge.textContent = "Saved";
+            if (statusEl) statusEl.textContent = latest.message || "This page is already saved.";
+            showToast("Already saved");
+          } else {
+            if (badge) badge.textContent = "Saved";
+            if (statusEl) statusEl.textContent = "Page capture started for current tab.";
+            showToast("Wiki capture started");
+          }
         } else {
           if (badge) badge.textContent = "Error";
           if (statusEl) statusEl.textContent = res?.error || "Capture failed.";
