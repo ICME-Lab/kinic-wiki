@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Eye, EyeOff, Plus, Star } from "lucide-react";
 import { CopyPasswordButton } from "../copy-button";
 import { splitPassphraseWords } from "./passphrase";
@@ -32,6 +32,9 @@ export function PassphraseEditor({
   const [reveal, setReveal] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const isEditing = !readOnly && editing;
+  useEffect(() => {
+    if (isEditing) setReveal(false);
+  }, [isEditing]);
   const words = splitPassphraseWords(phrase);
   const isStandardSeed = words.length === 12 || words.length === 24;
   const wordCountLabel = `${words.length} ${words.length === 1 ? "word" : "words"}`;
@@ -62,7 +65,7 @@ export function PassphraseEditor({
               {reveal ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
             </VaultButton>
           ) : null}
-          <CopyPasswordButton value={phrase} disabled={disabled || !phrase} />
+          <CopyPasswordButton value={phrase} label="Copy passphrase" disabled={disabled || !phrase} />
           <VaultButton
             size="icon"
             tone="ghost"

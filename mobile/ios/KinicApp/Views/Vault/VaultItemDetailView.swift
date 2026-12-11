@@ -110,7 +110,11 @@ struct VaultItemDetailView: View {
             if let credential = item.credential {
                 credentialSections(credential)
             } else if let noteText = item.noteText {
-                noteSections(noteText, isEnv: item.summary.mime == "text/x-dotenv")
+                if item.summary.mime == Self.passphraseMIME {
+                    passphraseSections(noteText)
+                } else {
+                    noteSections(noteText, isEnv: item.summary.mime == "text/x-dotenv")
+                }
             }
 
             Section {
@@ -156,7 +160,13 @@ struct VaultItemDetailView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     } else {
-                        Text(summary.kind == .note ? (summary.mime == "text/x-dotenv" ? "Env / Secrets" : "Secure Note") : "Login")
+                        Text(
+                            summary.kind == .note
+                                ? (summary.mime == Self.passphraseMIME
+                                    ? "Passphrase"
+                                    : (summary.mime == "text/x-dotenv" ? "Env / Secrets" : "Secure Note"))
+                                : "Login"
+                        )
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -309,6 +319,72 @@ struct VaultItemDetailView: View {
         if !credential.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             Section("Notes") {
                 Text(credential.notes)
+                    .font(.body)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    private static let passphraseMIME = "application/vnd.kinic.passphrase+json"
+
+    private struct PassphrasePayload: Decodable {
+        let phrase: String
+        let notes: String?
+    }
+
+    @ViewBuilder
+    private func passphraseSections(_ rawText: String) -> some View {
+        let decoded = rawText.data(using: .utf8).flatMap {
+            try? JSONDecoder().decode(PassphrasePayload.self, from: $0)
+        }
+        let phrase = decoded?.phrase ?? rawText
+        let notes = decoded?.notes ?? ""
+
+        Section {
+            if phrase.isEmpty {
+                Text("No content")
+                    .foregroundStyle(.secondary)
+            } else if !isEnvVisible {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("••••••••••••")
+                        .font(.system(.body, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                    Text("Passphrase is hidden by default.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Text(phrase)
+                    .font(.system(.body, design: .monospaced))
+                    .textSelection(.enabled)
+            }
+        } header: {
+            HStack {
+                Text("Passphrase")
+                Spacer()
+                if !phrase.isEmpty {
+                    Button(
+                        isEnvVisible ? "Hide Passphrase" : "Reveal Passphrase",
+                        systemImage: isEnvVisible ? "eye.slash" : "eye"
+                    ) {
+                        isEnvVisible.toggle()
+                    }
+                    .labelStyle(.iconOnly)
+                    .frame(minWidth: 44, minHeight: 44)
+
+                    Button("Copy Passphrase", systemImage: "doc.on.doc") {
+                        VaultClipboardHelper.copy(phrase, kind: .secretField)
+                        showToast("Passphrase copied · clears in 60s")
+                    }
+                    .labelStyle(.iconOnly)
+                    .frame(minWidth: 44, minHeight: 44)
+                }
+            }
+        }
+
+        if !notes.isEmpty {
+            Section("Notes") {
+                Text(notes)
                     .font(.body)
                     .textSelection(.enabled)
             }

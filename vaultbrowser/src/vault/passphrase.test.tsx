@@ -99,6 +99,9 @@ describe("VaultDocuments passphrase support", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save document" }));
     await waitFor(() => expect(saved).toHaveLength(2));
     expect(screen.getByRole("list", { name: "Passphrase words" }).querySelectorAll("li")).toHaveLength(24);
+    expect(screen.queryByText("xray")).toBeNull();
+    expect(screen.getByRole("button", { name: "Show passphrase" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy passphrase" })).toBeTruthy();
 
     // Filter by Passphrases category
     const item = {
