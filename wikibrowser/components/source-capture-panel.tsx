@@ -561,7 +561,7 @@ export function SourceCapturePanel({
           </button>
 
           <p className="text-[11px] leading-4 text-muted">
-            When queueing a web URL, captured excerpts and related Wiki previews are processed by TypeSafe (US) for ranking and DeepSeek for draft page generation.
+            When queueing a web URL, captured excerpts and related Wiki previews use third-party AI processing as disclosed in the privacy policy.
           </p>
         </form>
       ) : null}

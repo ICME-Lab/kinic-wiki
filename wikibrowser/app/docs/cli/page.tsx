@@ -144,7 +144,7 @@ export default function CliPage() {
             List, push, pull (mode <code>0600</code>), or inject encrypted Kinic Vault <code>.env</code> secrets straight into a local command in memory without writing plaintext to disk.
           </CliGuideBlock>
           <CliGuideBlock icon={<Blocks aria-hidden size={18} />} title="Local Agent Plugins" commands={agentHookCommands}>
-            Install local lifecycle hooks for Claude Code, Codex, or Hermes to recall relevant memory on prompt and record skill or session runs automatically.
+            Set up local lifecycle hooks for Claude Code, Codex, or Hermes so your agent connects to Kinic Wiki automatically.
           </CliGuideBlock>
         </div>
 
