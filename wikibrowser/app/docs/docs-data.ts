@@ -16,6 +16,11 @@ export type SkillDoc = DocsLink & {
 
 export const primaryDocs: DocsLink[] = [
   {
+    href: "/products",
+    title: "Products & Ecosystem",
+    description: "Explore all 10 shipped apps, canisters, AI connectors, extensions, and developer interfaces in one catalog."
+  },
+  {
     href: "/docs/connect",
     title: "Connect AI",
     description: "Connect ChatGPT & Codex (official app), Claude Code (Private Remote MCP), or the free no-login Public Knowledge Hub."

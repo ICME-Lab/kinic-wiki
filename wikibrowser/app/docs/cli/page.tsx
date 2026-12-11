@@ -17,47 +17,49 @@ export const metadata: Record<string, unknown> = {
   }
 };
 
-const installCommands = ["npm install -g kinic-vfs-cli"];
-const checkCommands = ["kinic-vfs-cli --version", "kinic-vfs-cli --help"];
+const installCommands = [
+  "npm install -g kinic-vfs-cli",
+  "kinic-vfs-cli --version && kinic-vfs-cli --help"
+];
 
 const connectionCommands = [
-  "kinic-vfs-cli --database-id <database-id> status --json",
-  "kinic-vfs-cli database link <database-id>",
-  "VFS_DATABASE_ID=<database-id> kinic-vfs-cli status --json"
+  "kinic-vfs-cli --database-id <db-id> status --json",
+  "kinic-vfs-cli database link <db-id>",
+  "VFS_DATABASE_ID=<db-id> kinic-vfs-cli status --json"
 ];
 
 const readCommands = [
-  'kinic-vfs-cli search-remote "query text" --prefix /Knowledge --top-k 10 --json',
+  'kinic-vfs-cli search-remote "query text" \\\n  --prefix /Knowledge --top-k 10 --json',
   "kinic-vfs-cli read-node --path /Knowledge/page.md --json",
-  "kinic-vfs-cli read-node-context --path /Knowledge/page.md --json"
+  "kinic-vfs-cli read-node-context \\\n  --path /Knowledge/page.md --json"
 ];
 
 const storeApiCommands = [
   "kinic-vfs-cli memory-manifest --json",
-  'kinic-vfs-cli query-context --task "answer auth question" --namespace /Knowledge --entity auth --budget-tokens 8000 --depth 1 --json',
-  "kinic-vfs-cli source-evidence --node-path /Knowledge/page.md --json",
-  "kinic-vfs-cli export-snapshot --prefix /Knowledge --limit 100 --json",
-  "kinic-vfs-cli fetch-updates --known-snapshot-revision <revision> --prefix /Knowledge --limit 100 --json"
+  'kinic-vfs-cli query-context --task "auth question" \\\n  --namespace /Knowledge --budget-tokens 8000 --json',
+  "kinic-vfs-cli source-evidence \\\n  --node-path /Knowledge/page.md --json",
+  "kinic-vfs-cli export-snapshot --prefix /Knowledge --json",
+  "kinic-vfs-cli fetch-updates --prefix /Knowledge \\\n  --known-snapshot-revision <rev> --json"
 ];
 
 const writeCommands = [
   "kinic-vfs-cli read-node --path /Knowledge/page.md --json",
-  "kinic-vfs-cli edit-node --path /Knowledge/page.md --old-text before --new-text after --expected-etag <etag> --json",
-  "kinic-vfs-cli read-node --path /Knowledge/page.md --json"
+  "kinic-vfs-cli edit-node --path /Knowledge/page.md \\\n  --old-text before --new-text after \\\n  --expected-etag <etag> --json"
 ];
 
 const skillCommands = [
   'kinic-vfs-cli skill find "contract review" --json',
   "kinic-vfs-cli skill inspect legal-review --json",
-  'kinic-vfs-cli skill record-run legal-review --task "review contract" --outcome success --notes-file ./notes.md --json'
+  'kinic-vfs-cli skill record-run legal-review \\\n  --task "review contract" --outcome success \\\n  --notes-file ./notes.md --json'
 ];
 
 const vaultEnvCommands = [
-  "icp identity link ii vault-ii --host https://mcx4q-2qaaa-aaaao-qqn3a-cai.icp0.io",
-  "KINIC_VAULT_IDENTITY=vault-ii kinic-vfs-cli env list --json",
-  'KINIC_VAULT_IDENTITY=vault-ii kinic-vfs-cli env push "my-app/.env" -i .env --create',
-  'KINIC_VAULT_IDENTITY=vault-ii kinic-vfs-cli env pull "my-app/.env" -o .env --force',
-  'KINIC_VAULT_IDENTITY=vault-ii kinic-vfs-cli env run "my-app/.env" -- npm run dev'
+  "icp identity link ii vault-ii \\\n  --host https://mcx4q-2qaaa-aaaao-qqn3a-cai.icp0.io",
+  "export KINIC_VAULT_IDENTITY=vault-ii",
+  "kinic-vfs-cli env list --json",
+  'kinic-vfs-cli env push "my-app/.env" -i .env --create',
+  'kinic-vfs-cli env pull "my-app/.env" -o .env --force',
+  'kinic-vfs-cli env run "my-app/.env" -- npm run dev'
 ];
 
 const agentHookCommands = [
@@ -66,13 +68,13 @@ const agentHookCommands = [
   "kinic-vfs-cli dsh setup",
   "kinic-vfs-cli hermes setup",
   "kinic-vfs-cli agent doctor --engine codex",
-  "kinic-vfs-cli learn setup --project-root . --runner-file /absolute/path/runner.json"
+  "kinic-vfs-cli learn setup --project-root . \\\n  --runner-file /abs/path/runner.json"
 ];
 
 const ingestAndShareCommands = [
-  "kinic-vfs-cli github ingest pr <owner>/<repo>#<number> --json",
+  "kinic-vfs-cli github ingest pr owner/repo#42 --json",
   "kinic-vfs-cli publish-node --path /Knowledge/share.md",
-  "kinic-vfs-cli read-public-node --public-id <public-id> --json"
+  "kinic-vfs-cli read-public-node --public-id <id> --json"
 ];
 
 const safetyNotes = [
@@ -134,9 +136,6 @@ export default function CliPage() {
         </AdminPanel>
 
         <div className="grid gap-4 md:grid-cols-2">
-          <CliGuideBlock icon={<CheckCircle2 aria-hidden size={18} />} title="First Check" commands={checkCommands}>
-            Confirm the installed binary, then use <code>--help</code> to inspect the command index before connecting automation to a database.
-          </CliGuideBlock>
           <CliGuideBlock icon={<Database aria-hidden size={18} />} title="Connect Database" commands={connectionCommands}>
             Pass <code>--database-id</code> for one command, run <code>database link</code> once for a workspace, or set <code>VFS_DATABASE_ID</code> in scripted environments.
           </CliGuideBlock>
@@ -147,10 +146,7 @@ export default function CliPage() {
             Use Store API commands for task-scoped recall, source evidence references, full-scope snapshots, and trusted snapshot deltas.
           </CliGuideBlock>
           <CliGuideBlock icon={<Wrench aria-hidden size={18} />} title="Safe Write Workflow" commands={writeCommands}>
-            Read the node first, keep its <code>etag</code>, edit with <code>--expected-etag</code>, then read again to verify the stored content.
-          </CliGuideBlock>
-          <CliGuideBlock icon={<CheckCircle2 aria-hidden size={18} />} title="Skill Registry" commands={skillCommands}>
-            Find a skill, inspect the package before use, then record run evidence after the agent completes the task.
+            Read the node first, keep its <code>etag</code>, and edit with <code>--expected-etag</code> so concurrent changes are never overwritten.
           </CliGuideBlock>
           <CliGuideBlock icon={<LockKeyhole aria-hidden size={18} />} title="Vault .env Secrets" commands={vaultEnvCommands}>
             Link an Internet Identity to the standalone Vault canister once, then list, push, pull (atomic <code>0600</code>), or inject <code>.env</code> secrets straight into a child process in memory — completely off-limits to AI tools.
@@ -158,22 +154,30 @@ export default function CliPage() {
           <CliGuideBlock icon={<Blocks aria-hidden size={18} />} title="Agent Hooks & Continual Learning" commands={agentHookCommands}>
             Unlike on-demand MCP tools, local harness plugins hook prompt and completion events automatically for recall and run-evidence capture (Hermes records skill runs; Codex, Claude Code, and DeepSeek also support guarded continual learning).
           </CliGuideBlock>
+          <CliGuideBlock icon={<CheckCircle2 aria-hidden size={18} />} title="Skill Registry" commands={skillCommands}>
+            Find a skill, inspect the package before use, then record run evidence after the agent completes the task.
+          </CliGuideBlock>
           <CliGuideBlock icon={<GitBranch aria-hidden size={18} />} title="GitHub Ingest & Public Sharing" commands={ingestAndShareCommands}>
             Ingest a GitHub issue or pull request as structured source evidence, or publish a single Markdown note at <code>/p/&lt;public-id&gt;</code> without exposing the rest of your database.
           </CliGuideBlock>
-          <AdminPanel className="min-w-0" padding="lg">
-            <div className="flex items-center gap-2">
-              <TerminalSquare aria-hidden className="text-accent" size={18} />
-              <h2 className="text-lg font-semibold text-ink">Raw canister calls</h2>
+        </div>
+
+        <AdminPanel className="min-w-0" padding="lg">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <TerminalSquare aria-hidden className="text-accent" size={18} />
+                <h2 className="text-lg font-semibold text-ink">Raw canister calls</h2>
+              </div>
+              <p className="mt-1.5 max-w-2xl text-sm leading-6 text-muted">
+                Need direct Candid debugging or read-only database SQL via <code>icp canister call</code> without installing <code>kinic-vfs-cli</code>? Open the Canister API reference.
+              </p>
             </div>
-            <p className="mt-2 text-sm leading-6 text-muted">
-              Use raw calls for endpoint debugging and database SQL without installing <code>kinic-vfs-cli</code>. Use <code>kinic-vfs-cli</code> for scripted reads and safe writes.
-            </p>
-            <Link className="mt-4 inline-flex min-h-10 items-center justify-center rounded-lg border border-line bg-white px-3 text-sm font-semibold text-ink no-underline hover:border-accent hover:bg-accentSoft hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2" href="/docs/canister-api">
+            <Link className="inline-flex min-h-10 shrink-0 items-center justify-center self-start rounded-lg border border-line bg-white px-4 text-sm font-semibold text-ink no-underline hover:border-accent hover:bg-accentSoft hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 sm:self-center" href="/docs/canister-api">
               Open Canister API
             </Link>
-          </AdminPanel>
-        </div>
+          </div>
+        </AdminPanel>
 
         <div>
           <AdminPanel className="min-w-0" padding="md">
