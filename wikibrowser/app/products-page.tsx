@@ -5,6 +5,7 @@
 import { AppLink as Link } from "@/components/app-link";
 import { PRODUCT_CATALOG_ITEMS } from "@/lib/public-hub";
 import type { LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -269,13 +270,13 @@ export default function ProductsPage() {
 
       <main>
         {/* 1. Hero + Shipped Proof */}
-        <section className="relative isolate bg-white px-4 pb-12 pt-12 sm:px-6 sm:pb-20 sm:pt-20">
+        <section className="relative isolate px-4 pb-14 pt-12 sm:px-6 sm:pb-20 sm:pt-20">
           <div
-            className="pointer-events-none absolute right-[-12%] top-[-30%] -z-10 h-[620px] w-[760px] rounded-full bg-[radial-gradient(closest-side,rgb(var(--brand-accent)/0.11),transparent)]"
+            className="pointer-events-none absolute right-[-12%] top-[-24%] -z-10 h-[640px] w-[780px] rounded-full bg-[radial-gradient(closest-side,rgb(var(--brand-accent)/0.10),transparent)]"
             aria-hidden="true"
           />
           <div className="mx-auto max-w-[1180px]">
-            <p className="inline-flex items-center gap-2 rounded-full bg-white/70 px-3 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-accentText ring-1 ring-line">
+            <p className="inline-flex items-center gap-2 rounded-full bg-white/80 px-3 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-accentText ring-1 ring-line">
               <Database aria-hidden size={13} />
               <span>Kinic Ecosystem · {totalProductsCount} shipped products &amp; interfaces</span>
             </p>
@@ -298,8 +299,8 @@ export default function ProductsPage() {
               </Link>
             </div>
 
-            {/* Shipped Proof Strip */}
-            <dl className="mt-12 grid grid-cols-2 gap-x-6 gap-y-5 border-t border-line pt-7 sm:grid-cols-3 lg:grid-cols-6">
+            {/* Shipped Proof Strip — contained pill surface so it doesn't create parallel full-width lines */}
+            <dl className="mt-12 grid grid-cols-2 gap-x-6 gap-y-4 rounded-2xl bg-paper/80 px-5 py-4 ring-1 ring-line/80 sm:grid-cols-3 sm:px-6 sm:py-5 lg:grid-cols-6">
               {shippedChannels.map((channel) => (
                 <div key={channel.label}>
                   <dt className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
@@ -315,16 +316,18 @@ export default function ProductsPage() {
         </section>
 
         {/* 2. Flagship Core Canisters */}
-        <section className="bg-paper scroll-mt-16 px-4 py-14 sm:px-6 sm:py-24" id="flagship">
-          <div className="mx-auto max-w-[1180px]">
-            <p className={eyebrow}>Two core canisters</p>
-            <h2 className={`mt-3 ${sectionHeading}`}>
-              One layer for AI memory. One vault for human secrets.
-            </h2>
-            <p className="mt-3 max-w-2xl text-base leading-7 text-muted">
-              Two separate canisters with a strict boundary between what AI can read and what stays human-only.
-            </p>
-            <div className="mt-12 grid gap-5 lg:grid-cols-2">
+        <section
+          className="relative scroll-mt-16 bg-[linear-gradient(180deg,rgb(var(--canvas))_0%,rgb(var(--paper))_16%,rgb(var(--paper))_84%,rgb(var(--canvas))_100%)] px-4 pb-16 sm:px-6 sm:pb-24"
+          id="flagship"
+        >
+          <div className="mx-auto max-w-[1180px] border-t border-line pt-12 sm:pt-16">
+            <SectionHeader
+              index="01"
+              eyebrowText="Two core canisters"
+              title="One layer for AI memory. One vault for human secrets."
+              description="Two separate canisters with a strict boundary between what AI can read and what stays human-only."
+            />
+            <div className="mt-10 grid gap-5 sm:mt-12 lg:grid-cols-2">
               {flagshipProducts.map((item) => (
                 <FlagshipCard item={item} key={item.id} />
               ))}
@@ -333,18 +336,17 @@ export default function ProductsPage() {
         </section>
 
         {/* 3. Apps & Surfaces */}
-        <section className="bg-white scroll-mt-16 px-4 py-14 sm:px-6 sm:py-24" id="surfaces">
-          <div className="mx-auto max-w-[1180px]">
-            <p className={eyebrow}>Apps &amp; Surfaces</p>
-            <h2 className={`mt-3 ${sectionHeading}`}>
-              Mobile, browser, public hub, and marketplace.
-            </h2>
-            <p className="mt-3 max-w-2xl text-base leading-7 text-muted">
-              Everyday surfaces for capturing sources, checking official rules, and sharing curated knowledge.
-            </p>
+        <section className="scroll-mt-16 px-4 pb-16 sm:px-6 sm:pb-24" id="surfaces">
+          <div className="mx-auto max-w-[1180px] border-t border-line pt-12 sm:pt-16">
+            <SectionHeader
+              index="02"
+              eyebrowText="Apps & Surfaces"
+              title="Mobile, browser, public hub, and marketplace."
+              description="Everyday surfaces for capturing sources, checking official rules, and sharing curated knowledge."
+            />
 
             {/* Featured iOS Showcase with real app screenshots */}
-            <article className="mt-12 grid gap-8 overflow-hidden rounded-3xl bg-paper p-6 ring-1 ring-line sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(300px,420px)] lg:items-center">
+            <article className="mt-10 grid gap-8 overflow-hidden rounded-3xl bg-paper p-6 ring-1 ring-line/80 sm:mt-12 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(300px,420px)] lg:items-center">
               <div className="flex flex-col">
                 <div className="flex items-center gap-3">
                   <img
@@ -408,16 +410,24 @@ export default function ProductsPage() {
         </section>
 
         {/* 4. AI & Developer Infrastructure */}
-        <section className="bg-paper scroll-mt-16 px-4 py-14 sm:px-6 sm:py-24" id="developers">
-          <div className="mx-auto max-w-[1180px]">
-            <p className={eyebrow}>AI &amp; Developer Infrastructure</p>
-            <h2 className={`mt-3 ${sectionHeading}`}>
-              Built for coding agents and automation.
-            </h2>
-            <p className="mt-3 max-w-2xl text-base leading-7 text-muted">
-              On-demand AI connectors, automatic lifecycle hooks, diskless <code className="rounded bg-white px-1.5 py-0.5 font-mono text-sm text-ink">.env</code> workflows, and direct canister APIs.
-            </p>
-            <div className="mt-12 grid gap-4 md:grid-cols-2">
+        <section
+          className="scroll-mt-16 bg-[linear-gradient(180deg,rgb(var(--canvas))_0%,rgb(var(--paper))_16%,rgb(var(--paper))_84%,rgb(var(--canvas))_100%)] px-4 pb-16 sm:px-6 sm:pb-24"
+          id="developers"
+        >
+          <div className="mx-auto max-w-[1180px] border-t border-line pt-12 sm:pt-16">
+            <SectionHeader
+              index="03"
+              eyebrowText="AI & Developer Infrastructure"
+              title="Built for coding agents and automation."
+              description={
+                <>
+                  On-demand AI connectors, automatic lifecycle hooks, diskless{" "}
+                  <code className="rounded bg-white px-1.5 py-0.5 font-mono text-sm text-ink ring-1 ring-line/70">.env</code>{" "}
+                  workflows, and direct canister APIs.
+                </>
+              }
+            />
+            <div className="mt-10 grid gap-4 sm:mt-12 md:grid-cols-2">
               {developerTools.map((item) => (
                 <ProductCard item={item} key={item.id} surface="white" />
               ))}
@@ -426,7 +436,7 @@ export default function ProductsPage() {
         </section>
 
         {/* 5. Final CTA */}
-        <section className="bg-white px-4 py-14 sm:px-6 sm:py-24">
+        <section className="px-4 pb-16 pt-6 sm:px-6 sm:pb-24 sm:pt-10">
           <div className="mx-auto max-w-[1180px]">
             <div className="relative isolate flex flex-col gap-8 overflow-hidden rounded-3xl bg-action px-7 py-12 text-onAction sm:flex-row sm:items-end sm:justify-between sm:px-12 sm:py-16">
               <div
@@ -476,6 +486,30 @@ export default function ProductsPage() {
           </div>
         </nav>
       </footer>
+    </div>
+  );
+}
+
+function SectionHeader({
+  index,
+  eyebrowText,
+  title,
+  description
+}: {
+  index: string;
+  eyebrowText: string;
+  title: string;
+  description: ReactNode;
+}) {
+  return (
+    <div className="grid gap-3 lg:grid-cols-[180px_minmax(0,1fr)] lg:items-baseline lg:gap-8">
+      <p className={eyebrow}>
+        <span className="text-muted">{index} /</span> {eyebrowText}
+      </p>
+      <div>
+        <h2 className={sectionHeading}>{title}</h2>
+        <p className="mt-3 max-w-2xl text-base leading-7 text-muted">{description}</p>
+      </div>
     </div>
   );
 }
