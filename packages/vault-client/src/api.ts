@@ -1172,15 +1172,35 @@ export class VaultClient {
         if (this.rootEpoch !== undefined)
           await this.checkEpoch(t, this.rootEpoch);
         this.checkReadContext(c, root, t);
-        const parsed = await readManifestV3(
-          root,
-          c,
-          bytes(source.object),
-          source.revision,
-          bytes(source.manifest),
-        );
-        this.session.check(t);
-        items.push({ revision: r, metadata: parsed.metadata });
+        try {
+          const parsed = await readManifestV3(
+            root,
+            c,
+            bytes(source.object),
+            source.revision,
+            bytes(source.manifest),
+          );
+          this.session.check(t);
+          items.push({ revision: r, metadata: parsed.metadata });
+        } catch (error) {
+          this.session.check(t);
+          if (
+            error instanceof Error &&
+            (error.message === "SessionLocked" ||
+              error.message === "TargetChanged" ||
+              error.message === "EpochChanged" ||
+              error.message === "Unauthorized")
+          ) {
+            throw error;
+          }
+          items.push({
+            revision: r,
+            metadata: {
+              kind: "note",
+              title: "[Corrupted item]",
+            },
+          });
+        }
       }
       after = page.next[0] ? bytes(page.next[0]) : new Uint8Array();
     } while (after.length);

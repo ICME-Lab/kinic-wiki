@@ -1,7 +1,7 @@
 // Where: extensions/vault-autofill/src/service-worker.ts
 // What: MV3 background service worker coordinating the offscreen VaultEngine, popup UI, and content autofill.
 // Why: Enforce sender/origin verification, badge updates, auto-lock alarms, and ephemeral save-login prompts.
-import { matchesDomain, normalizeDomain } from "@kinic/vault-crypto/credential";
+import { matchesOrigin, normalizeDomain } from "@kinic/vault-crypto/credential";
 import {
   AUTOFILL_SCRIPT_FILE,
   syncAutofillRegistration,
@@ -22,6 +22,7 @@ import {
 const SETTINGS_STORAGE_KEY = "kinic-vault-settings-v1";
 const PENDING_SAVES_SESSION_KEY = "kinic-vault-pending-saves-v1";
 const AUTO_LOCK_ALARM = "kinic-vault-auto-lock";
+const PENDING_SAVE_CLEANUP_ALARM = "kinic-vault-pending-save-cleanup";
 const PENDING_SAVE_TTL_MS = 60 * 1000;
 const MIN_AUTO_LOCK_MINUTES = 5;
 const MAX_AUTO_LOCK_MINUTES = 30;
@@ -338,10 +339,16 @@ async function readPendingSaves(): Promise<Record<string, PendingSavePrompt>> {
   >;
   const cutoff = deps.now() - PENDING_SAVE_TTL_MS;
   const active: Record<string, PendingSavePrompt> = {};
+  let pruned = false;
   for (const [key, prompt] of Object.entries(raw)) {
     if (prompt && prompt.createdAtMs >= cutoff) {
       active[key] = prompt;
+    } else {
+      pruned = true;
     }
+  }
+  if (pruned) {
+    await writePendingSaves(active);
   }
   return active;
 }
@@ -437,7 +444,7 @@ function selectedLogin(message: Record<string, unknown>): VaultLoginTarget | nul
 
 async function readSelectedLogin(target: VaultLoginTarget, url: string) {
   return callOffscreen<{ username: string; password: string }>({
-    type: "read-login-for-url", target, url
+    type: "read-login-for-url", loginTarget: target, url
   });
 }
 
@@ -518,7 +525,7 @@ export async function handleMessage(
       type: "read-item",
       objectIdHex
     });
-    if (decrypted.summary.kind !== "credential" || !matchesDomain([decrypted.url, ...decrypted.urls], tab.url)) {
+    if (decrypted.summary.kind !== "credential" || !matchesOrigin([decrypted.url, ...decrypted.urls], tab.url)) {
       throw new Error("CREDENTIAL_DOMAIN_MISMATCH");
     }
     await bumpAutoLockIfUnlocked();
@@ -549,6 +556,10 @@ export async function handleMessage(
       | { action: "ignore" }
       | {
           action: "create" | "update";
+          vaultIdHex?: string;
+          vaultName?: string;
+          principal?: string | null;
+          unlockedAtMs?: number | null;
           existingObjectIdHex?: string;
           existingRevision?: string;
           existingLoginIndex?: number;
@@ -564,13 +575,17 @@ export async function handleMessage(
         typeof message.pageTitle === "string" ? message.pageTitle : tab.title
     });
 
-    if (!evaluation || evaluation.action === "ignore") {
+    if (!evaluation || evaluation.action === "ignore" || !evaluation.vaultIdHex) {
       return { ok: true, result: { prompt: null } };
     }
 
     const prompt: PendingSavePrompt = {
       id: crypto.randomUUID(),
       tabId: tab.tabId,
+      vaultIdHex: evaluation.vaultIdHex,
+      vaultName: evaluation.vaultName,
+      principal: evaluation.principal,
+      unlockedAtMs: evaluation.unlockedAtMs,
       mode: evaluation.action,
       existingObjectIdHex: evaluation.existingObjectIdHex,
       existingRevision: evaluation.existingRevision,
@@ -585,6 +600,9 @@ export async function handleMessage(
     const prompts = await readPendingSaves();
     prompts[String(tab.tabId)] = prompt;
     await writePendingSaves(prompts);
+    if (typeof chrome !== "undefined" && chrome.alarms?.create) {
+      chrome.alarms.create(PENDING_SAVE_CLEANUP_ALARM, { delayInMinutes: 1 });
+    }
 
     return {
       ok: true,
@@ -594,7 +612,8 @@ export async function handleMessage(
           mode: prompt.mode,
           domain: prompt.domain,
           title: prompt.title,
-          username: prompt.username
+          username: prompt.username,
+          vaultName: prompt.vaultName
         }
       }
     };
@@ -619,7 +638,8 @@ export async function handleMessage(
           mode: prompt.mode,
           domain: prompt.domain,
           title: prompt.title,
-          username: prompt.username
+          username: prompt.username,
+          vaultName: prompt.vaultName
         }
       }
     };
@@ -662,6 +682,9 @@ export async function handleMessage(
       type: "save-credential",
       input: {
         objectIdHex: prompt.existingObjectIdHex,
+        expectedVaultIdHex: prompt.vaultIdHex,
+        expectedPrincipal: prompt.principal,
+        expectedUnlockedAtMs: prompt.unlockedAtMs,
         loginIndex: prompt.existingLoginIndex,
         expectedRevision: prompt.existingRevision,
         submittedUrl: prompt.url,
@@ -812,7 +835,7 @@ export async function handleMessage(
         });
         const allowCrossDomain = message.confirmedOrigin === expectedOrigin;
         if (decrypted.summary.kind !== "credential" ||
-            (!allowCrossDomain && !matchesDomain([decrypted.url, ...decrypted.urls], tab.url))) {
+            (!allowCrossDomain && !matchesOrigin([decrypted.url, ...decrypted.urls], tab.url))) {
           throw new Error("CROSS_DOMAIN_CONFIRM_REQUIRED");
         }
         login = decrypted;
@@ -948,6 +971,8 @@ if (typeof chrome !== "undefined" && chrome.alarms?.onAlarm) {
   chrome.alarms.onAlarm.addListener((alarm: { name?: string }) => {
     if (alarm?.name === AUTO_LOCK_ALARM) {
       void handleAutoLockAlarm();
+    } else if (alarm?.name === PENDING_SAVE_CLEANUP_ALARM) {
+      void readPendingSaves();
     }
   });
 }

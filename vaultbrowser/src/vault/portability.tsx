@@ -108,8 +108,8 @@ export function VaultPortabilityPanel({
     setParseError("");
     setStatus("");
     if (!file) return;
-    if (file.size > 10 * 1024 * 1024) {
-      setParseError("Import files are limited to 10 MiB.");
+    if (file.size > 160 * 1024 * 1024) {
+      setParseError("Import files are limited to 160 MiB.");
       return;
     }
     try {
@@ -473,10 +473,14 @@ export function VaultPortabilityPanel({
       ) : (
         <div className="vault-portability-body">
           <p className="vault-field-hint">
-            Export all logins and notes from this Vault directly in your
-            browser. Exported files are unencrypted — store them safely and
-            delete temporary copies when finished. CSV saves one row per login.
-          Use JSON to keep logins grouped with their Vault item.
+            Export current logins and notes from this Vault directly in your
+            browser for migration. Exported files are unencrypted, do not
+            include revision history, attachment binaries, or tamper-detection
+            tags, and are not a full encrypted backup — store them safely and
+            delete temporary copies when finished. CSV saves one row per login
+            with spreadsheet formula neutralization (prefixing formula
+            characters with an apostrophe). Use JSON for lossless migration that
+            keeps logins grouped with their Vault item.
           </p>
           <div className="vault-portability-actions">
             <VaultButton
