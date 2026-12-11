@@ -516,6 +516,8 @@ public actor VaultNativeClient {
             throw VaultNativeError.changedDuringSync
         }
         var records: [VaultAutoFillRecordSnapshot] = []
+        var remainingBytes = 8 * 1_048_576
+        let maxRecords = 1_000
         var cursor = Data()
         var seenCursors = Set<Data>()
         repeat {
@@ -532,6 +534,9 @@ public actor VaultNativeClient {
                 let parsed = try VaultDocumentV3.readManifest(rootKey: root, context: context, object: object, revision: rev, manifestBytes: manifest)
                 // Cache credentials and secure notes (<= 256 KiB); skip large multi-MB attachments.
                 guard parsed.metadata.kind == .credential || parsed.metadata.kind == .note else { continue }
+                guard records.count < maxRecords else { throw VaultNativeError.snapshotTooLarge }
+                remainingBytes -= manifest.count
+                guard remainingBytes >= 0 else { throw VaultNativeError.snapshotTooLarge }
                 let hashes: [Data] = try VaultWire.field("chunk_hashes", revision)
                 guard hashes.count == parsed.chunkCount else { throw VaultNativeError.invalidResponse }
                 var chunks: [Data] = []
@@ -541,6 +546,8 @@ public actor VaultNativeClient {
                     } revalidate: {
                         _ = try await self.header(first.id, identity: identity)
                     }
+                    remainingBytes -= chunk.count
+                    guard remainingBytes >= 0 else { throw VaultNativeError.snapshotTooLarge }
                     chunks.append(chunk)
                 }
                 // Validate every chunk before publishing a usable offline cache.

@@ -110,7 +110,11 @@ struct VaultItemDetailView: View {
             if let credential = item.credential {
                 credentialSections(credential)
             } else if let noteText = item.noteText {
-                noteSections(noteText, isEnv: item.summary.mime == "text/x-dotenv")
+                noteSections(
+                    noteText,
+                    isEnv: item.summary.mime == "text/x-dotenv",
+                    isPassphrase: item.summary.mime == "application/vnd.kinic.passphrase+json"
+                )
             }
 
             Section {
@@ -315,13 +319,22 @@ struct VaultItemDetailView: View {
         }
     }
 
+    private static func extractPassphraseText(_ raw: String) -> String {
+        guard let data = raw.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let phrase = json["phrase"] as? String else {
+            return raw
+        }
+        return phrase
+    }
+
     @ViewBuilder
-    private func noteSections(_ noteText: String, isEnv: Bool) -> some View {
+    private func noteSections(_ noteText: String, isEnv: Bool, isPassphrase: Bool = false) -> some View {
         Section {
             if noteText.isEmpty {
                 Text("No content")
                     .foregroundStyle(.secondary)
-            } else if isEnv && !isEnvVisible {
+            } else if (isEnv || isPassphrase) && !isEnvVisible {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("••••••••••••")
                         .font(.system(.body, design: .monospaced))
@@ -344,10 +357,11 @@ struct VaultItemDetailView: View {
                     .textSelection(.enabled)
             }
         } header: {
+            let isSensitive = isEnv || isPassphrase
             HStack {
-                Text(isEnv ? "Env / Secrets" : "Secure Note")
+                Text(isPassphrase ? "Passphrase" : (isEnv ? "Env / Secrets" : "Secure Note"))
                 Spacer()
-                if !noteText.isEmpty && isEnv {
+                if !noteText.isEmpty && isSensitive {
                     Button(
                         isEnvVisible ? "Hide Secrets" : "Reveal Secrets",
                         systemImage: isEnvVisible ? "eye.slash" : "eye"
@@ -358,9 +372,10 @@ struct VaultItemDetailView: View {
                     .frame(minWidth: 44, minHeight: 44)
                 }
                 if !noteText.isEmpty {
-                    Button(isEnv ? "Copy .env" : "Copy Note", systemImage: "doc.on.doc") {
-                        VaultClipboardHelper.copy(noteText, kind: .secretField)
-                        showToast(isEnv ? ".env copied · clears in 60s" : "Note copied · clears in 60s")
+                    Button(isPassphrase ? "Copy Passphrase" : (isEnv ? "Copy .env" : "Copy Note"), systemImage: "doc.on.doc") {
+                        let copyValue = isPassphrase ? Self.extractPassphraseText(noteText) : noteText
+                        VaultClipboardHelper.copy(copyValue, kind: .secretField)
+                        showToast(isPassphrase ? "Passphrase copied · clears in 60s" : (isEnv ? ".env copied · clears in 60s" : "Note copied · clears in 60s"))
                     }
                     .labelStyle(.iconOnly)
                     .frame(minWidth: 44, minHeight: 44)

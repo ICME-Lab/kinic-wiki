@@ -7,6 +7,73 @@ use vault_service::runtime::Environment;
 use vault_store::OwnerContext;
 use vault_types::*;
 
+const SHARED_MEMBER_HOURLY_OP_LIMIT: u32 = 2_000;
+const SHARED_MEMBER_WINDOW_MS: i64 = 3_600_000;
+const SHARED_MEMBER_BUDGET_MAX_ENTRIES: usize = 4_096;
+
+thread_local! {
+    static SHARED_MEMBER_BUDGETS: std::cell::RefCell<std::collections::HashMap<(Principal, Vec<u8>), (i64, u32)>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+    static GLOBAL_CAPACITY_CACHE: std::cell::RefCell<Option<GlobalCapacity>> =
+        std::cell::RefCell::new(None);
+}
+
+fn compute_global_capacity() -> Result<GlobalCapacity> {
+    crate::state::transaction(|db| {
+        let mut capacity = vault_store::content::global_capacity(db)?;
+        let accounting = crate::capacity::accounting_reserved(db)?;
+        capacity.used = capacity
+            .used
+            .checked_add(accounting)
+            .ok_or(Error::Storage)?;
+        capacity.accounting_reserved = capacity
+            .accounting_reserved
+            .checked_add(accounting)
+            .ok_or(Error::Storage)?;
+        Ok(capacity)
+    })
+}
+
+pub(crate) fn refresh_global_capacity_cache() {
+    if let Ok(capacity) = compute_global_capacity() {
+        GLOBAL_CAPACITY_CACHE.with(|cell| {
+            *cell.borrow_mut() = Some(capacity);
+        });
+    }
+}
+
+fn enforce_shared_member_budget(caller: Principal, vault: &[u8], now_ms: i64) -> Result<()> {
+    SHARED_MEMBER_BUDGETS.with(|cell| {
+        let mut map = cell.borrow_mut();
+        let key = (caller, vault.to_vec());
+        if !map.contains_key(&key) && map.len() >= SHARED_MEMBER_BUDGET_MAX_ENTRIES {
+            map.retain(|_, (window_start, _)| {
+                now_ms.saturating_sub(*window_start) < SHARED_MEMBER_WINDOW_MS
+            });
+            if map.len() >= SHARED_MEMBER_BUDGET_MAX_ENTRIES {
+                // Evict only the oldest entry rather than resetting all active budgets.
+                if let Some(oldest_key) = map
+                    .iter()
+                    .min_by_key(|(_, (window_start, _))| *window_start)
+                    .map(|(k, _)| k.clone())
+                {
+                    map.remove(&oldest_key);
+                }
+            }
+        }
+        let entry = map.entry(key).or_insert((now_ms, 0));
+        if now_ms.saturating_sub(entry.0) >= SHARED_MEMBER_WINDOW_MS {
+            *entry = (now_ms, 1);
+            return Ok(());
+        }
+        if entry.1 >= SHARED_MEMBER_HOURLY_OP_LIMIT {
+            return Err(Error::QuotaExceeded);
+        }
+        entry.1 += 1;
+        Ok(())
+    })
+}
+
 struct Vault {
     owner: OwnerContext,
     started: u64,
@@ -34,6 +101,9 @@ impl Vault {
         let started = meter();
         let access =
             crate::state::transaction(|db| vault_store::sharing::access(db, caller, vault))?;
+        if access.owner != caller {
+            enforce_shared_member_budget(caller, vault, now_millis())?;
+        }
         let mut env = Self::new(OwnerContext::authenticated(access.owner)?, started);
         env.readonly = readonly;
         env.maintenance = false;
@@ -287,23 +357,18 @@ async fn derive_vault_key(request: DeriveKey) -> Result<KeyReply> {
 fn mutate(request: Mutation) -> Result<MutationResult> {
     let env = Vault::capture_cleanup()?;
     let result = vault_service::mutate(&env, request);
-    env.finish(result)
+    let out = env.finish(result);
+    if out.is_ok() {
+        refresh_global_capacity_cache();
+    }
+    out
 }
 #[ic_cdk::query]
 fn global_capacity() -> Result<GlobalCapacity> {
-    crate::state::transaction(|db| {
-        let mut capacity = vault_store::content::global_capacity(db)?;
-        let accounting = crate::capacity::accounting_reserved(db)?;
-        capacity.used = capacity
-            .used
-            .checked_add(accounting)
-            .ok_or(Error::Storage)?;
-        capacity.accounting_reserved = capacity
-            .accounting_reserved
-            .checked_add(accounting)
-            .ok_or(Error::Storage)?;
-        Ok(capacity)
-    })
+    if let Some(cached) = GLOBAL_CAPACITY_CACHE.with(|cell| cell.borrow().clone()) {
+        return Ok(cached);
+    }
+    compute_global_capacity()
 }
 pub(crate) fn settle_key_reservation_for_owner(
     owner: OwnerContext,

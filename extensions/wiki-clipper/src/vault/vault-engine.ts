@@ -15,6 +15,7 @@ import {
   extractDomains,
   matchesDomain,
   matchesMetadataQuery,
+  matchesOrigin,
   normalizeDomain,
   parseCredential,
   serializeCredential,
@@ -660,7 +661,7 @@ export class VaultEngine {
     for (const view of await this.readLoginCandidates(url)) {
       for (const [loginIndex, login] of credentialLogins(parseCredential(view.rawText)).entries()) {
         const domains = extractDomains(login.urls);
-        if (login.password && matchesDomain(domains, domain)) {
+        if (login.password && matchesOrigin(login.urls, url)) {
           matches.push({
             ...view.summary, loginIndex, username: login.username, domains
           });
@@ -679,6 +680,20 @@ export class VaultEngine {
     }
     const view = await this.readItemPlaintext(target.objectIdHex);
     client.session.check(ticket);
+    // Re-check latest revision after reading body chunks (TOCTOU protection).
+    if (typeof client.latest === "function") {
+      let headAfter;
+      try {
+        headAfter = await client.latest(item.revision.object);
+      } catch {
+        this.cachedItems.delete(target.objectIdHex);
+        throw new Error("ITEM_CHANGED");
+      }
+      client.session.check(ticket);
+      if (headAfter.deleted || headAfter.revision.toString() !== target.revision) {
+        throw new Error("ITEM_CHANGED");
+      }
+    }
     const current = this.cachedItems.get(target.objectIdHex);
     if (!current || current.revision.revision !== item.revision.revision ||
         bytesToHex(current.revision.vault) !== view.summary.vaultIdHex) {
@@ -686,7 +701,7 @@ export class VaultEngine {
     }
     const login = credentialLogins(parseCredential(view.rawText))[target.loginIndex];
     if (view.summary.kind !== "credential" || view.summary.revision !== target.revision ||
-        !login?.password || !matchesDomain(login.urls, url)) {
+        !login?.password || !matchesOrigin(login.urls, url)) {
       throw new Error("CREDENTIAL_DOMAIN_MISMATCH");
     }
     return { username: login.username, password: login.password };
@@ -749,6 +764,13 @@ export class VaultEngine {
 
   async saveCredential(input: SaveCredentialInput): Promise<VaultItemSummary> {
     const { client, vault } = this.requireUnlockedVault();
+    if (
+      (input.expectedVaultIdHex && vault.summary.idHex !== input.expectedVaultIdHex) ||
+      (input.expectedPrincipal !== undefined && this.principal !== input.expectedPrincipal) ||
+      (input.expectedUnlockedAtMs !== undefined && this.unlockedAtMs !== input.expectedUnlockedAtMs)
+    ) {
+      throw new Error("SAVE_PROMPT_VAULT_MISMATCH");
+    }
     if (!vault.summary.canWrite) {
       throw new Error("READ_ONLY_VAULT");
     }
@@ -862,6 +884,10 @@ export class VaultEngine {
       ? this.vaults.get(this.activeVaultIdHex)
       : null;
     if (!active?.summary.canWrite) return { action: "ignore" };
+    const capturedVaultIdHex = active.summary.idHex;
+    const capturedVaultName = active.summary.name;
+    const capturedPrincipal = this.principal;
+    const capturedUnlockedAtMs = this.unlockedAtMs;
 
     const domain = normalizeDomain(input.url);
     const password = input.password;
@@ -873,15 +899,26 @@ export class VaultEngine {
     // Preserve an exact password match, even when multiple accounts share a username.
     const updates = [];
     for (const decrypted of await this.readLoginCandidates(input.url)) {
+      if (
+        this.activeVaultIdHex !== capturedVaultIdHex ||
+        this.principal !== capturedPrincipal ||
+        this.unlockedAtMs !== capturedUnlockedAtMs
+      ) {
+        return { action: "ignore" };
+      }
       const candidate = decrypted.summary;
       const record = parseCredential(decrypted.rawText);
       const matching = credentialLogins(record).entries();
       for (const [loginIndex, login] of matching) {
-        if (!matchesDomain(login.urls, domain) ||
+        if (!matchesOrigin(login.urls, input.url) ||
             login.username.trim().toLocaleLowerCase() !== normalizedUser) continue;
         if (login.password === password) return { action: "ignore" };
         updates.push({
           action: "update" as const,
+          vaultIdHex: capturedVaultIdHex,
+          vaultName: capturedVaultName,
+          principal: capturedPrincipal,
+          unlockedAtMs: capturedUnlockedAtMs,
           existingObjectIdHex: candidate.objectIdHex,
           existingRevision: decrypted.summary.revision,
           existingLoginIndex: loginIndex,
@@ -889,6 +926,13 @@ export class VaultEngine {
           title: record.label || candidate.title || domain
         });
       }
+    }
+    if (
+      this.activeVaultIdHex !== capturedVaultIdHex ||
+      this.principal !== capturedPrincipal ||
+      this.unlockedAtMs !== capturedUnlockedAtMs
+    ) {
+      return { action: "ignore" };
     }
     if (updates.length === 1) return updates[0];
     if (updates.length > 1) return { action: "ignore" };
@@ -898,6 +942,10 @@ export class VaultEngine {
       cleanPageTitle && cleanPageTitle.length <= 64 ? cleanPageTitle : domain;
     return {
       action: "create",
+      vaultIdHex: capturedVaultIdHex,
+      vaultName: capturedVaultName,
+      principal: capturedPrincipal,
+      unlockedAtMs: capturedUnlockedAtMs,
       domain,
       title
     };

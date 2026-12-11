@@ -361,14 +361,18 @@ public enum VaultCredentialCodec {
         return !nonMatchableParentDomains.contains(domain)
     }
 
-    public static func matchesDomain(domains: [String]?, queryHost: String) -> Bool {
+    public static func matchesDomain(
+        domains: [String]?,
+        queryHost: String,
+        allowSubdomains: Bool = false
+    ) -> Bool {
         guard let target = normalizeDomain(queryHost), let domains, !domains.isEmpty else {
             return false
         }
         return domains.contains { raw in
             guard let domain = normalizeDomain(raw) else { return false }
             if domain == target { return true }
-            return canMatchAsParentDomain(domain) && target.hasSuffix(".\(domain)")
+            return allowSubdomains && canMatchAsParentDomain(domain) && target.hasSuffix(".\(domain)")
         }
     }
 
