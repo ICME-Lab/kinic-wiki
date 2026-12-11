@@ -16,7 +16,7 @@ Core features:
 - Access your end-to-end encrypted Kinic Vault logins from the toolbar popup with a separate Internet Identity sign-in and one-click autofill.
 - Select or create a writable Kinic Wiki database right from extension settings.
 
-Wiki page generation and ChatGPT Recall relevance ranking use TypeSafe (US) and DeepSeek as disclosed in the privacy policy. Kinic Vault items are encrypted and decrypted strictly on your device and are never sent to AI services.
+Optional AI page generation and ChatGPT Recall use third-party processing as disclosed in the privacy policy. Kinic Vault items are encrypted and decrypted strictly on your device and are never sent to AI services.
 
 The extension does not sell data, serve ads, or use data for unrelated analytics.
 
