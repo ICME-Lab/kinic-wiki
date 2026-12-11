@@ -234,7 +234,6 @@ function Modal() {
       </section>
       <section class="logs">
         <h2>Logs</h2>
-        <div class="filter">All</div>
         <p class={`status ${error.value ? "error" : ""}`}>{statusText()}</p>
         {status.value === "exporting" ? (
           <button class="cancel" type="button" onClick={cancelExport}>

@@ -2,24 +2,23 @@
 
 ## Short description
 
-Save web pages and ChatGPT, Claude, and Gemini conversations into a Kinic Wiki database.
+Save web pages and AI chats to Kinic Wiki, recall notes in ChatGPT, and access encrypted Kinic Vault logins.
 
 ## Detailed description
 
-Kinic Wiki Clipper sends the current page URL or selected ChatGPT, Claude, and Gemini conversations to a Kinic Wiki database that you can write to.
+Kinic Wiki Clipper connects Chrome to both Kinic Wiki (AI-readable notes) and Kinic Vault (end-to-end encrypted logins).
 
 Core features:
 
-- Capture active web page text, save its evidence source, and request a generated Wiki page; source-only saving is also available.
-- Export recent ChatGPT and Claude conversations, or the current Gemini conversation, as evidence source files and request generated Wiki pages.
-- Remember separate generation folders for Web pages and AI conversations under /Knowledge/.
-- Authenticate with Internet Identity before writing.
-- Select or explicitly create a writable Kinic Wiki database from extension settings.
-- Recall can show up to three related Kinic memories in ChatGPT after a database is selected. Users may insert one into the input for review. When relevance ranking is available, the current question and up to 20 short Wiki candidate previews are sent to TypeSafe through Kinic Wiki.
+- Capture active web pages into a Kinic Wiki database and generate review-ready Wiki pages (source-only saving is also available).
+- Export ChatGPT, Claude, and Gemini conversations into your selected database with separate destination folders for web pages and AI chats.
+- Recall related Kinic Wiki notes directly inside ChatGPT and insert citations into your prompt with one click.
+- Access your end-to-end encrypted Kinic Vault logins from the toolbar popup with a separate Internet Identity sign-in and one-click autofill.
+- Select or create a writable Kinic Wiki database right from extension settings.
 
-Generation sends source material and selected related Wiki excerpts to external AI services, TypeSafe and DeepSeek. A successful source save or queued generation request does not mean the Wiki page is complete. If queueing fails, the source may still be saved.
+Optional AI page generation and ChatGPT Recall use third-party processing as disclosed in the privacy policy. Kinic Vault items are encrypted and decrypted strictly on your device and are never sent to AI services.
 
-Data is written to the configured Kinic Wiki canister and `wiki.kinic.xyz` ingest endpoint. The extension does not sell data, serve ads, or use data for unrelated analytics.
+The extension does not sell data, serve ads, or use data for unrelated analytics.
 
 ## Category
 

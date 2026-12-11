@@ -451,12 +451,10 @@ function conversationIdFromPath(pathname) {
 }
 
 function conversationListSummary(payload) {
-  if (Array.isArray(payload)) return "ChatGPT API returned an empty array.";
-  if (!payload || typeof payload !== "object") return `ChatGPT API returned ${typeof payload}.`;
-  const total = typeof payload.total === "number" ? payload.total : "unknown";
-  const offset = typeof payload.offset === "number" ? payload.offset : "unknown";
-  const keys = Object.keys(payload).slice(0, 8).join(", ") || "none";
-  return `ChatGPT API returned 0 items. total=${total}, offset=${offset}, keys=${keys}.`;
+  if (Array.isArray(payload) || (payload && typeof payload === "object")) {
+    return "Check that you are signed in to ChatGPT and try again.";
+  }
+  return "Could not load ChatGPT conversations. Refresh the tab and try again.";
 }
 
 function hydrate(callbacks, state) {
@@ -479,7 +477,7 @@ function logMessageFromEvent(event) {
     return `Source saved: ${event.path}. Generation queue failed: ${event.generationError || event.error || "unknown error"}`;
   }
   if (event.ok) {
-    return `Memory: ${event.title || event.path} via ${event.captureMethod || "unknown"} (${event.created ? "Created" : "Updated"})`;
+    return `Saved: ${event.title || event.path} (${event.created ? "Created" : "Updated"})`;
   }
   return `Failed: ${event.title || event.url} - ${event.error}`;
 }

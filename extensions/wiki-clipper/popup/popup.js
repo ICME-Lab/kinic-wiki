@@ -285,7 +285,7 @@ function setCreateDatabaseFormVisible(visible) {
 async function refreshLatestStatus() {
   const response = await send({ type: "latest-source-capture-status" });
   const value = response.value ? JSON.parse(response.value) : null;
-  latestStatusText.textContent = value ? latestStatusLabel(value) : "No run yet.";
+  latestStatusText.textContent = value ? latestStatusLabel(value) : "No captures yet.";
 }
 
 function latestStatusLabel(value) {
@@ -294,7 +294,9 @@ function latestStatusLabel(value) {
       ? "setup required"
       : value.status === "source_exists"
         ? "already saved"
-        : value.status;
+        : value.status === "generation_requested"
+          ? "queued"
+          : value.status;
   if (value.status === "error") {
     return `${prefix}: ${value.message}${value.url ? ` ${value.url}` : ""}`;
   }

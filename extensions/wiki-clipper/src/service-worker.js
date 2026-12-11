@@ -73,7 +73,7 @@ if (globalThis.chrome?.runtime?.onMessage) {
     if (message?.type === "wiki-capture-current-tab") {
       chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
         if (!tab) return sendResponse({ ok: false, error: "No active tab." });
-        return handleActionClick(tab).then(() => sendResponse({ ok: true }));
+        return handleActionClick(tab).then((outcome) => sendResponse(outcome));
       }).catch((error) => {
         sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) });
       });
