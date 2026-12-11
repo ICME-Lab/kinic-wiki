@@ -95,7 +95,11 @@ export function VaultReadOnly({ content }: { content: ReadOnlyContent }) {
             {words.length === 1 ? (revealedPassphrase ? content.phrase : "••••••••••••") : "Empty passphrase"}
           </div>
         )}
-        {content.notes ? <p className="vault-field-hint">{content.notes}</p> : null}
+        {content.notes ? (
+          <p className="vault-field-hint" style={{ whiteSpace: "pre-wrap" }}>
+            {content.notes}
+          </p>
+        ) : null}
       </div>
     );
   }

@@ -983,7 +983,7 @@ function Documents({
                           className="vault-icon-button"
                           aria-label="Cancel editing"
                           title="Cancel editing"
-                          disabled={disabled || saving}
+                          disabled={readOnly || saving}
                           onClick={() => {
                             if (dirty) {
                               run(() => open(current));
