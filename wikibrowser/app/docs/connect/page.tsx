@@ -40,7 +40,7 @@ const chatgptSteps = [
 ];
 
 const claudeCodeSteps = [
-  "Run the command below to register the Private Remote MCP server in Claude Code.",
+  "Run the command above to register the Private Remote MCP server in Claude Code.",
   "Complete the Internet Identity OAuth sign-in in your browser on first use.",
   "Ask Claude Code to search, read, or update your private Kinic Wiki notes."
 ];
@@ -104,10 +104,7 @@ export default function ConnectAiDocsPage() {
 
           <CodeBlock className="mt-4" code={PRIVATE_MCP_ENDPOINT} label="Private Remote MCP URL" />
 
-          <div className="mt-4">
-            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">Claude Code CLI</p>
-            <CodeBlock className="mt-2" code={CLAUDE_PRIVATE_MCP_COMMAND} label="Claude Code (Private MCP)" />
-          </div>
+          <CodeBlock className="mt-3" code={CLAUDE_PRIVATE_MCP_COMMAND} label="Claude Code (Private MCP)" />
 
           <ol className="mt-4 grid gap-3 md:grid-cols-3">
             {claudeCodeSteps.map((step, index) => (
@@ -147,23 +144,23 @@ export default function ConnectAiDocsPage() {
 
           <CodeBlock className="mt-4" code={PUBLIC_HUB_MCP_URL} label="Public Knowledge Hub MCP URL" />
 
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
-            <div className="rounded-lg border border-line bg-paper p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">Cursor (1-click)</p>
-              <p className="mt-1.5 text-sm leading-6 text-muted">
-                Install <code className={inlineCodeClass}>kinic-hub</code> directly in Cursor without editing JSON config files.
-              </p>
+          <div className="mt-4 flex flex-col gap-3">
+            <div className="flex min-w-0 flex-col gap-3 rounded-lg border border-line bg-paper p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">Cursor (1-click)</p>
+                <p className="mt-1 text-sm leading-6 text-muted">
+                  Install <code className={inlineCodeClass}>kinic-hub</code> directly in Cursor without editing JSON config files.
+                </p>
+              </div>
               <a
-                className="mt-3 inline-flex min-h-9 items-center justify-center rounded-lg border border-action bg-action px-3.5 text-xs font-semibold text-onAction no-underline hover:border-actionHover hover:bg-actionHover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
+                className="inline-flex min-h-9 shrink-0 items-center justify-center self-start rounded-lg border border-action bg-action px-3.5 text-xs font-semibold text-onAction no-underline hover:border-actionHover hover:bg-actionHover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 sm:self-center"
                 href={CURSOR_INSTALL_URL}
               >
                 Add to Cursor
               </a>
             </div>
-            <div className="rounded-lg border border-line bg-paper p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">Claude Code &amp; Codex CLI</p>
+            <div className="min-w-0">
               <CodeBlock
-                className="mt-2"
                 code={`${CLAUDE_MCP_ADD_COMMAND}\n${CODEX_MCP_ADD_COMMAND}`}
                 label="Claude Code & Codex CLI (Public Hub)"
               />
