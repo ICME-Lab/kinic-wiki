@@ -234,7 +234,7 @@ export default function IOSGuidePage() {
             </div>
             <h2 className="mt-2 text-xl font-semibold tracking-[-0.02em] text-ink">Work Items &amp; Home Screen widget.</h2>
             <p className="mt-2.5 text-sm leading-6 text-muted">
-              Create work items from the <strong>Home</strong> tab or directly from the Share Sheet with a URL and optional note. Add the <strong>KinicWiki</strong> widget to your Home Screen to view the newest open work items for a selected database — the widget reads only a local App Group snapshot and never contacts the network or Keychain.
+              Create work items from the <strong>Home</strong> tab or directly from the Share Sheet with a URL and optional note. Add the <strong>KinicWiki</strong> widget to your Home Screen to view the newest open items for a selected database offline.
             </p>
           </article>
 
@@ -245,7 +245,7 @@ export default function IOSGuidePage() {
             </div>
             <h2 className="mt-2 text-xl font-semibold tracking-[-0.02em] text-ink">Set up Kinic Vault &amp; iOS AutoFill.</h2>
             <p className="mt-2.5 text-sm leading-6 text-muted">
-              Open the <strong>Vault</strong> tab and sign in with Internet Identity to manage encrypted logins, generated passwords, secure notes, and auto-remasked <code>.env</code> secrets with Face ID or passcode unlock. For Safari and app login forms, enable <strong>KinicWiki</strong> in <strong>iOS Settings → General → AutoFill &amp; Passwords</strong>. Vault runs on an isolated session and canister; deleting Vault data under Settings does not delete your Wiki databases.
+              Open the <strong>Vault</strong> tab and sign in with Internet Identity to store encrypted logins, generated passwords, secure notes, and <code>.env</code> secrets with Face ID or passcode unlock. To autofill logins in Safari and apps, enable <strong>KinicWiki</strong> in <strong>iOS Settings → General → AutoFill &amp; Passwords</strong>.
             </p>
           </article>
         </section>

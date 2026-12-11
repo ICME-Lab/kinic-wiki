@@ -1,5 +1,5 @@
 import { AppLink as Link } from "@/components/app-link";
-import { Blocks, Bot, CheckCircle2, Database, GitBranch, Layers3, LockKeyhole, Search, ShieldCheck, TerminalSquare, Wrench } from "lucide-react";
+import { Blocks, Bot, CheckCircle2, Database, Layers3, LockKeyhole, Search, ShieldCheck, TerminalSquare, Wrench } from "lucide-react";
 import { CliGuideBlock } from "./cli-guide-block";
 import { AdminContent } from "@/components/admin-shell";
 import { AdminPanel } from "@/components/admin-ui";
@@ -17,10 +17,8 @@ export const metadata: Record<string, unknown> = {
   }
 };
 
-const installCommands = [
-  "npm install -g kinic-vfs-cli",
-  "kinic-vfs-cli --version && kinic-vfs-cli --help"
-];
+const installCommands = ["npm install -g kinic-vfs-cli"];
+const checkCommands = ["kinic-vfs-cli --version", "kinic-vfs-cli --help"];
 
 const connectionCommands = [
   "kinic-vfs-cli --database-id <db-id> status --json",
@@ -54,8 +52,6 @@ const skillCommands = [
 ];
 
 const vaultEnvCommands = [
-  "icp identity link ii vault-ii \\\n  --host https://mcx4q-2qaaa-aaaao-qqn3a-cai.icp0.io",
-  "export KINIC_VAULT_IDENTITY=vault-ii",
   "kinic-vfs-cli env list --json",
   'kinic-vfs-cli env push "my-app/.env" -i .env --create',
   'kinic-vfs-cli env pull "my-app/.env" -o .env --force',
@@ -63,18 +59,10 @@ const vaultEnvCommands = [
 ];
 
 const agentHookCommands = [
-  "kinic-vfs-cli codex setup",
   "kinic-vfs-cli claude setup",
-  "kinic-vfs-cli dsh setup",
+  "kinic-vfs-cli codex setup --apply",
   "kinic-vfs-cli hermes setup",
-  "kinic-vfs-cli agent doctor --engine codex",
-  "kinic-vfs-cli learn setup --project-root . \\\n  --runner-file /abs/path/runner.json"
-];
-
-const ingestAndShareCommands = [
-  "kinic-vfs-cli github ingest pr owner/repo#42 --json",
-  "kinic-vfs-cli publish-node --path /Knowledge/share.md",
-  "kinic-vfs-cli read-public-node --public-id <id> --json"
+  "kinic-vfs-cli agent doctor --engine codex"
 ];
 
 const safetyNotes = [
@@ -82,7 +70,7 @@ const safetyNotes = [
   "Writes, database grants, archive operations, and private Skill Registry writes require identity mode.",
   "Non-Internet Identity credentials require the explicit --allow-non-ii-identity opt-in.",
   "Agents should request JSON output and use etag guards before mutating existing nodes.",
-  "Vault env run decrypts in memory without writing plaintext to disk, blocks unsafe loader variables, and requires --trust-shared-env on shared-editable Vaults.",
+  "Vault env commands use your Vault identity (pass --vault-identity <name> or KINIC_VAULT_IDENTITY if separate from Wiki); env run injects variables in memory without writing plaintext to disk.",
   "The CLI intentionally omits delete_database, canister_health, wiki_metrics, and wiki_metrics_series."
 ];
 
@@ -136,6 +124,9 @@ export default function CliPage() {
         </AdminPanel>
 
         <div className="grid gap-4 md:grid-cols-2">
+          <CliGuideBlock icon={<CheckCircle2 aria-hidden size={18} />} title="First Check" commands={checkCommands}>
+            Confirm the installed binary, then use <code>--help</code> to inspect the command index before connecting automation to a database.
+          </CliGuideBlock>
           <CliGuideBlock icon={<Database aria-hidden size={18} />} title="Connect Database" commands={connectionCommands}>
             Pass <code>--database-id</code> for one command, run <code>database link</code> once for a workspace, or set <code>VFS_DATABASE_ID</code> in scripted environments.
           </CliGuideBlock>
@@ -148,17 +139,14 @@ export default function CliPage() {
           <CliGuideBlock icon={<Wrench aria-hidden size={18} />} title="Safe Write Workflow" commands={writeCommands}>
             Read the node first, keep its <code>etag</code>, and edit with <code>--expected-etag</code> so concurrent changes are never overwritten.
           </CliGuideBlock>
-          <CliGuideBlock icon={<LockKeyhole aria-hidden size={18} />} title="Vault .env Secrets" commands={vaultEnvCommands}>
-            Link an Internet Identity to the standalone Vault canister once, then list, push, pull (atomic <code>0600</code>), or inject <code>.env</code> secrets straight into a child process in memory — completely off-limits to AI tools.
-          </CliGuideBlock>
-          <CliGuideBlock icon={<Blocks aria-hidden size={18} />} title="Agent Hooks & Continual Learning" commands={agentHookCommands}>
-            Unlike on-demand MCP tools, local harness plugins hook prompt and completion events automatically for recall and run-evidence capture (Hermes records skill runs; Codex, Claude Code, and DeepSeek also support guarded continual learning).
-          </CliGuideBlock>
           <CliGuideBlock icon={<CheckCircle2 aria-hidden size={18} />} title="Skill Registry" commands={skillCommands}>
             Find a skill, inspect the package before use, then record run evidence after the agent completes the task.
           </CliGuideBlock>
-          <CliGuideBlock icon={<GitBranch aria-hidden size={18} />} title="GitHub Ingest & Public Sharing" commands={ingestAndShareCommands}>
-            Ingest a GitHub issue or pull request as structured source evidence, or publish a single Markdown note at <code>/p/&lt;public-id&gt;</code> without exposing the rest of your database.
+          <CliGuideBlock icon={<LockKeyhole aria-hidden size={18} />} title="Vault .env Secrets" commands={vaultEnvCommands}>
+            List, push, pull (mode <code>0600</code>), or inject encrypted Kinic Vault <code>.env</code> secrets straight into a local command in memory without writing plaintext to disk.
+          </CliGuideBlock>
+          <CliGuideBlock icon={<Blocks aria-hidden size={18} />} title="Local Agent Plugins" commands={agentHookCommands}>
+            Install local lifecycle hooks for Claude Code, Codex, or Hermes to recall relevant memory on prompt and record skill or session runs automatically.
           </CliGuideBlock>
         </div>
 

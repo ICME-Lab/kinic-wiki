@@ -134,7 +134,7 @@ test("renders the Clipper guide, requirements, and docs navigation", async ({ pa
 
   await page.goto("/docs/cli");
   await expect(page.getByRole("heading", { level: 1, name: "Run Kinic Wiki from the CLI" })).toBeVisible();
-  for (const cliRequirement of ["Vault .env Secrets", "Agent Hooks & Continual Learning", "GitHub Ingest & Public Sharing", "env run"]) {
+  for (const cliRequirement of ["Vault .env Secrets", "Local Agent Plugins", "env run", "codex setup --apply"]) {
     await expect(page.getByText(cliRequirement, { exact: false }).first()).toBeVisible();
   }
   await expectNoHorizontalOverflow(page);

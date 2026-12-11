@@ -46,17 +46,17 @@ const moreCapabilities = [
   {
     eyebrow: "Home & Widget",
     title: "Work Items on your Home Screen.",
-    text: "Create work items from a shared URL or straight from Home, add comments, and pin the Home Screen widget to see open items from an offline App Group snapshot."
+    text: "Save a URL with a quick note as a work item, add comments as you go, and pin the Home Screen widget to keep open items in view."
   },
   {
     eyebrow: "Edit & Fund",
-    title: "Guarded Markdown edits & credits.",
-    text: "Owners and Writers can edit existing notes outside /Sources with etag conflict protection, and activate or top up databases through App Store in-app purchases."
+    title: "Markdown edits & database credits.",
+    text: "Owners and Writers can edit existing notes outside /Sources safely, and activate or top up databases with App Store in-app purchases."
   },
   {
     eyebrow: "Encrypted Secrets",
     title: "Kinic Vault & iOS AutoFill.",
-    text: "A separate Vault tab with its own canister, Internet Identity session, and Keychain group — logins, password generator, auto-remasked .env secrets, Face ID, and system-wide AutoFill."
+    text: "A separate Vault tab for logins, generated passwords, private notes, and .env secrets — unlocked with Face ID and available across iOS AutoFill."
   }
 ];
 

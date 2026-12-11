@@ -145,7 +145,7 @@ export default function ClipperPage() {
               <h2 className="text-lg font-semibold text-ink">Recall inside ChatGPT</h2>
             </div>
             <p className="mt-2.5 text-sm leading-6 text-muted">
-              Once a database is selected, Clipper searches your ChatGPT questions against <code>/Knowledge</code> and <code>/Sources</code> (with optional Jev relevance reranking) and surfaces up to three matching notes. Click <strong>Add context</strong> to insert a bounded citation block directly into the ChatGPT composer without auto-sending or saving the conversation.
+              Once a database is selected, Clipper finds up to three relevant notes from <code>/Knowledge</code> and <code>/Sources</code> for your current ChatGPT question. Click <strong>Add context</strong> to insert the cited excerpt into the prompt box — nothing is sent or saved automatically.
             </p>
           </AdminPanel>
 
@@ -155,11 +155,11 @@ export default function ClipperPage() {
               <h2 className="text-lg font-semibold text-ink">Built-in Kinic Vault popup</h2>
             </div>
             <p className="mt-2.5 text-sm leading-6 text-muted">
-              Switch the toolbar popup from <strong>Wiki</strong> to <strong>Vault</strong> to unlock your end-to-end encrypted{" "}
+              Switch the toolbar popup from <strong>Wiki</strong> to <strong>Vault</strong> to unlock your encrypted{" "}
               <Link className="font-semibold text-accentText underline decoration-accentLine underline-offset-4 hover:text-ink" href="/vault">
                 Private Vault
               </Link>
-              . Search or autofill logins matched to the current site, generate strong passwords, and view secure notes — isolated on Vault&apos;s own canister and Internet Identity session.
+              — autofill logins matched to the current site, generate strong passwords, and check secure notes in a separate Vault session.
             </p>
           </AdminPanel>
         </section>

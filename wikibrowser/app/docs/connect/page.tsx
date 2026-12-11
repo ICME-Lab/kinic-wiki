@@ -177,7 +177,7 @@ export default function ConnectAiDocsPage() {
               </div>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
                 For scripted Wiki edits, diskless Vault <code className={inlineCodeClass}>.env</code> injection (
-                <code className={inlineCodeClass}>kinic-vfs-cli env run</code>), or automatic lifecycle hook plugins for Codex, Claude Code, DeepSeek, and Hermes, open the CLI guide.
+                <code className={inlineCodeClass}>kinic-vfs-cli env run</code>), or local hook plugins for Claude Code, Codex, and Hermes, open the CLI guide.
               </p>
             </div>
             <div className="flex shrink-0 flex-wrap gap-2">
