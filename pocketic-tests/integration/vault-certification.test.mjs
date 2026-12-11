@@ -119,6 +119,8 @@ try {
         [
           "https://vault.kinic.xyz",
           "chrome-extension://jcfniiflikojmbfnaoamlbbddlikchaj",
+          "chrome-extension://hbnicbmdodpmihmcnfgejcdgbfmemoci",
+          "chrome-extension://moebdnadaffhlddnhifmmdoecifhcbdi",
         ],
       );
     const body = new Uint8Array(response.body);

@@ -1,8 +1,8 @@
-// Where: extensions/vault-autofill/src/auth-client.ts
+// Where: extensions/wiki-clipper/src/vault/auth-client.ts
 // What: Dedicated Internet Identity AuthClient wrapper for the Kinic Vault extension.
-// Why: Run AuthClient only in DOM-capable extension contexts (popup/offscreen), never the service worker,
-//      and derive the exact same Vault principal as https://vault.kinic.xyz and iOS Vault.
-import { AuthClient } from "@icp-sdk/auth/client";
+// Why: Keep Vault strictly isolated from Wiki modules (enforced by check-vault-boundary)
+//      while matching Wiki's II login flow, isolating IndexedDB storage, and deriving the Vault principal.
+import { AuthClient, IdbStorage } from "@icp-sdk/auth/client";
 import type { Identity } from "@icp-sdk/core/agent";
 import { RUNTIME_CONFIG, validateVaultRuntimeConfig } from "./runtime-config.ts";
 
@@ -14,6 +14,7 @@ const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
 
 export const VAULT_AUTH_SESSION_TTL_NS = VAULT_DELEGATION_DAYS * NANOSECONDS_PER_DAY;
 export const VAULT_AUTH_SESSION_TTL_MS = Number(VAULT_DELEGATION_DAYS) * MILLISECONDS_PER_DAY;
+export const VAULT_AUTH_STORAGE_DB_NAME = "kinic-vault-auth-db";
 
 export function buildVaultAuthOptions(config = RUNTIME_CONFIG) {
   const validated = validateVaultRuntimeConfig(config);
@@ -22,14 +23,15 @@ export function buildVaultAuthOptions(config = RUNTIME_CONFIG) {
       idleOptions: {
         idleTimeout: VAULT_AUTH_SESSION_TTL_MS,
         disableDefaultIdleCallback: true
-      }
+      },
+      storage: new IdbStorage({ dbName: VAULT_AUTH_STORAGE_DB_NAME })
     },
     loginOptions: {
       identityProvider: validated.identityProvider,
       derivationOrigin: validated.derivationOrigin,
       maxTimeToLive: VAULT_AUTH_SESSION_TTL_NS,
       windowOpenerFeatures:
-        "toolbar=0,location=0,menubar=0,width=500,height=640,left=120,top=100"
+        "toolbar=0,location=0,menubar=0,width=500,height=500,left=100,top=100"
     }
   };
 }
@@ -76,12 +78,57 @@ export async function loginWithInternetIdentity(): Promise<AuthSnapshot> {
   const client = await getAuthClient();
   const { loginOptions } = buildVaultAuthOptions();
   await new Promise<void>((resolve, reject) => {
-    client.login({
-      ...loginOptions,
-      onSuccess: () => resolve(),
-      onError: (error) =>
-        reject(new Error(error ? String(error) : "Internet Identity sign-in failed."))
-    });
+    let settled = false;
+    const finish = (fn: (value?: unknown) => void, value?: unknown) => {
+      if (settled) return;
+      settled = true;
+      fn(value);
+    };
+
+    const hasWindowOpen =
+      typeof globalThis.window !== "undefined" &&
+      typeof globalThis.window.open === "function";
+    const originalOpen = hasWindowOpen ? globalThis.window.open : null;
+    let popupBlocked = false;
+
+    if (hasWindowOpen && originalOpen) {
+      globalThis.window.open = function (...args: Parameters<Window["open"]>) {
+        const opened = originalOpen.apply(this, args);
+        if (!opened) {
+          popupBlocked = true;
+        }
+        return opened;
+      };
+    }
+
+    try {
+      Promise.resolve(
+        client.login({
+          ...loginOptions,
+          onSuccess: () => finish(() => resolve()),
+          onError: (error) =>
+            finish(
+              reject,
+              new Error(error ? String(error) : "Internet Identity sign-in failed.")
+            )
+        })
+      ).catch((error) => finish(reject, error));
+    } catch (error) {
+      finish(reject, error);
+    } finally {
+      if (hasWindowOpen && originalOpen) {
+        globalThis.window.open = originalOpen;
+      }
+    }
+
+    if (popupBlocked) {
+      finish(
+        reject,
+        new Error(
+          "Could not open the Internet Identity window. Allow popups for this extension and try again."
+        )
+      );
+    }
   });
   const snapshot = await authSnapshot();
   if (!snapshot.isAuthenticated || !snapshot.principal) {
