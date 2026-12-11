@@ -558,6 +558,7 @@ export function formatLlmsTxt(
     "## Core Documentation",
     "",
     `- [Home & Live MCP Demo](${origin}/)`,
+    `- [Products & Ecosystem](${origin}/products)`,
     `- [Documentation](${origin}/docs)`,
     `- [Connect AI (ChatGPT, Codex & Claude)](${origin}/docs/connect)`,
     `- [CLI Guide](${origin}/docs/cli)`,
@@ -600,6 +601,39 @@ export function buildVaultLandingJsonLd(origin = SITE_ORIGIN): Record<string, un
     applicationCategory: "SecurityApplication",
     operatingSystem: "Web, iOS, macOS, Linux",
     description: "End-to-end browser-encrypted passwords, .env secrets, private notes, and files isolated from Kinic Wiki on its own canister and origin."
+  };
+}
+
+export const PRODUCT_CATALOG_ITEMS = [
+  { id: "wiki", name: "Kinic Wiki & Dashboard", path: "/dashboard" },
+  { id: "hub", name: "Public Knowledge Hub", path: "/#knowledge-hub" },
+  { id: "vault", name: "Kinic Vault", path: "/vault" },
+  { id: "ios", name: "KinicWiki for iOS", path: "/ios" },
+  { id: "clipper", name: "Kinic Wiki Clipper", path: "/docs/clipper" },
+  { id: "marketplace", name: "Marketplace & Skill Registry", path: "/marketplace" },
+  { id: "mcp", name: "AI Connectors & Remote MCP", path: "/docs/connect" },
+  { id: "cli", name: "Kinic VFS CLI (kinic-vfs-cli)", path: "/docs/cli" },
+  { id: "plugins", name: "Agent Hook Plugins & Workflow Skills", path: "/docs/skills" },
+  { id: "store-api", name: "Canister Store API & Tool Calling", path: "/docs/canister-api" }
+] as const;
+
+export function buildProductsLandingJsonLd(origin = SITE_ORIGIN): Record<string, unknown> {
+  const normalizedOrigin = origin.replace(/\/+$/u, "");
+  return {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    name: "Kinic Products & Ecosystem",
+    url: `${normalizedOrigin}/products`,
+    description: "Every app, extension, CLI, MCP server, and on-chain store in the Kinic Wiki and Kinic Vault ecosystem.",
+    mainEntity: {
+      "@type": "ItemList",
+      itemListElement: PRODUCT_CATALOG_ITEMS.map((item, index) => ({
+        "@type": "ListItem",
+        position: index + 1,
+        name: item.name,
+        url: `${normalizedOrigin}${item.path}`
+      }))
+    }
   };
 }
 

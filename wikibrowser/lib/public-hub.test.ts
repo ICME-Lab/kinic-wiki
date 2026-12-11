@@ -6,6 +6,7 @@ import {
   buildHubClipMarkdown,
   buildHubShareUrl,
   buildLandingJsonLd,
+  buildProductsLandingJsonLd,
   buildVaultLandingJsonLd,
   buildWikiDatabaseJsonLd,
   CLAUDE_MCP_ADD_COMMAND,
@@ -20,6 +21,7 @@ import {
   hubClipTargetPath,
   parseAskHubToolResult,
   parseMcpJsonRpcResponse,
+  PRODUCT_CATALOG_ITEMS,
   PUBLIC_HUB_MCP_URL,
   readHubShareQuery,
   readPendingHubClip,
@@ -297,6 +299,20 @@ describe("public-hub helpers", () => {
     const vaultGraph = buildVaultLandingJsonLd("https://wiki.kinic.xyz/");
     expect(vaultGraph["@type"]).toBe("SoftwareApplication");
     expect(vaultGraph.url).toBe("https://wiki.kinic.xyz/vault");
+
+    const productsGraph = buildProductsLandingJsonLd("https://wiki.kinic.xyz/") as {
+      "@type": string;
+      url: string;
+      mainEntity: { "@type": string; itemListElement: Array<{ position: number; name: string; url: string }> };
+    };
+    expect(productsGraph["@type"]).toBe("CollectionPage");
+    expect(productsGraph.url).toBe("https://wiki.kinic.xyz/products");
+    expect(productsGraph.mainEntity["@type"]).toBe("ItemList");
+    expect(productsGraph.mainEntity.itemListElement).toHaveLength(PRODUCT_CATALOG_ITEMS.length);
+    expect(productsGraph.mainEntity.itemListElement.map((item) => item.position)).toEqual(
+      PRODUCT_CATALOG_ITEMS.map((_, index) => index + 1)
+    );
+    expect(productsGraph.mainEntity.itemListElement[0]?.url).toBe("https://wiki.kinic.xyz/dashboard");
   });
 
   it("builds and parses shareable hub query URLs and bounded ChatGPT/Claude launch links", () => {

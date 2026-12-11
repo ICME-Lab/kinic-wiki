@@ -92,6 +92,9 @@ export default function VaultPage() {
             <Link className={`${navLink} sm:inline-flex`} href="/">
               Home
             </Link>
+            <Link className={`${navLink} sm:inline-flex`} href="/products">
+              Products
+            </Link>
             <Link className={`${navLink} sm:inline-flex bg-paper text-ink`} href="/vault" aria-current="page">
               Vault
             </Link>
@@ -273,6 +276,7 @@ export default function VaultPage() {
           <span className="font-medium text-ink">Kinic Wiki</span>
           <div className="flex flex-wrap gap-x-6 gap-y-2">
             <Link className={textLink} href="/">Home</Link>
+            <Link className={textLink} href="/products">Products</Link>
             <Link className={textLink} href="/vault">Private Vault</Link>
             <Link className={textLink} href="/docs">Docs</Link>
             <Link className={textLink} href="/ios">iOS App</Link>
