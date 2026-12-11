@@ -891,30 +891,23 @@ function wireEvents(): void {
       try {
         const res = await chrome.runtime.sendMessage({ type: "wiki-capture-current-tab" });
         if (res?.ok) {
-          let latest: { status?: string; message?: string } | null = null;
-          try {
-            const latestRes = await chrome.runtime.sendMessage({ type: "latest-source-capture-status" });
-            latest = latestRes?.value ? JSON.parse(latestRes.value) : null;
-          } catch {
-            latest = null;
-          }
-          if (latest?.status === "setup_required") {
-            if (badge) badge.textContent = "Setup";
-            if (statusEl) statusEl.textContent = latest.message || "Finish Wiki setup in Settings first.";
-            showToast("Finish Wiki setup in Settings");
-          } else if (latest?.status === "error") {
-            if (badge) badge.textContent = "Error";
-            if (statusEl) statusEl.textContent = latest.message || "Capture failed.";
-            showToast("Capture failed");
-          } else if (latest?.status === "source_exists") {
+          if (res.result?.sourceExists && !res.result?.generationRequested) {
             if (badge) badge.textContent = "Saved";
-            if (statusEl) statusEl.textContent = latest.message || "This page is already saved.";
+            if (statusEl) statusEl.textContent = "This page is already saved.";
             showToast("Already saved");
+          } else if (res.result?.generationRequested) {
+            if (badge) badge.textContent = "Queued";
+            if (statusEl) statusEl.textContent = "Page saved and Wiki generation queued.";
+            showToast("Saved and queued");
           } else {
             if (badge) badge.textContent = "Saved";
-            if (statusEl) statusEl.textContent = "Page capture started for current tab.";
-            showToast("Wiki capture started");
+            if (statusEl) statusEl.textContent = "Page saved to your Wiki database.";
+            showToast("Page saved");
           }
+        } else if (res?.error === "config required") {
+          if (badge) badge.textContent = "Setup";
+          if (statusEl) statusEl.textContent = "Finish Wiki setup in Settings first.";
+          showToast("Finish Wiki setup in Settings");
         } else {
           if (badge) badge.textContent = "Error";
           if (statusEl) statusEl.textContent = res?.error || "Capture failed.";

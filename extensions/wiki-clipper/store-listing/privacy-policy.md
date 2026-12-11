@@ -14,7 +14,7 @@ Kinic Wiki Clipper saves user-selected web page URLs and ChatGPT, Claude, and Ge
 - Internet Identity principal and delegation material needed for authenticated canister writes.
 - Selected Kinic Wiki database id and temporary extension status values.
 - Before a generated Wiki page is created, an excerpt of the captured source and candidate Wiki paths and previews are processed for relevance ranking.
-- Kinic Vault logins and metadata when the user explicitly signs in to the separate Vault tab in the toolbar popup. Vault contents are encrypted and decrypted locally in the browser and are never sent to AI services.
+- Kinic Vault logins and metadata when the user explicitly signs in to the separate Vault tab in the toolbar popup. When autofill is enabled and the user submits a login form, the submitted credential may be held temporarily in `chrome.storage.session` solely to display the save/update confirmation banner, then cleared once dismissed or saved. Vault contents are encrypted and decrypted locally in the browser and are never sent to AI services.
 
 ## Data use
 
@@ -30,7 +30,7 @@ Data is sent to:
 - TypeSafe's United States service for Jev relevance ranking of the source excerpt and candidate paths/previews, and of the current ChatGPT question and candidate paths/previews when Recall ranking is available. TypeSafe states that Input is not used for training or fine-tuning, but the service is not Zero Data Retention and may retain Input for the period needed to provide and protect the service.
 - DeepSeek for generation using the source material and only the context selected after ranking.
 
-The extension does not sell user data, use user data for advertising, or transfer user data for unrelated purposes.
+The extension does not sell user data, use user data for advertising, or transfer user data for unrelated purposes. The use of information received from Chrome APIs adheres to the Chrome Web Store User Data Policy, including the Limited Use requirements.
 
 ## User control
 

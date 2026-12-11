@@ -10,7 +10,7 @@ Reads the URL and title of the active tab only after the user clicks the extensi
 
 ## scripting
 
-Captures the visible active page content only after the user clicks the extension action. This is required to create an evidence source snapshot for wiki ingest and does not run on pages without user action.
+Captures visible active page content when the user triggers Wiki capture, and — only after the user explicitly enables Kinic Vault autofill and grants optional site access — runs the autofill content script on matching pages to detect login forms, fill selected credentials, and offer to save or update submitted logins.
 
 ## offscreen
 
@@ -38,4 +38,4 @@ Schedules automatic lock timers for unlocked Kinic Vault sessions after inactivi
 
 ## Optional host permissions
 
-- `https://*/*`, `http://localhost/*`, `http://127.0.0.1/*`: requested only when the user explicitly opts in to autofill Kinic Vault logins on a specific site.
+- `https://*/*`, `http://localhost/*`, `http://127.0.0.1/*`: requested together only when the user explicitly enables Kinic Vault autofill in extension settings, so the extension can detect login forms, fill selected credentials, and prompt to save or update submitted logins across websites.

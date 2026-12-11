@@ -9,13 +9,14 @@ The extension requires Internet Identity and writer access to a Kinic Wiki datab
 1. Open extension options.
 2. Login with Internet Identity.
 3. Select a writable Kinic Wiki database.
-4. Open any `http` or `https` page and click the extension action.
+4. Open any `http` or `https` page, click the `Kinic Wiki & Vault` toolbar icon, and click **Save current page** on the **Wiki** tab.
 5. Confirm that a web snapshot is saved under `/Sources/web/...` in the selected database.
-6. Open `https://chatgpt.com`, click the Kinic Wiki Clipper page control, and start export.
-7. Open `https://claude.ai`, click the Kinic Wiki Clipper page control, and start export.
-8. Open `https://gemini.google.com`, open a conversation, click `Save to Kinic`, and start export.
-9. Select a writable database in extension options, open a ChatGPT conversation, send a test question, and confirm that related previews appear only when the selected database contains matching content.
-10. Review the store listing and public privacy policy for the TypeSafe and DeepSeek processing disclosures.
+6. Switch to the **Vault** tab in the toolbar popup, sign in with Internet Identity (separate from Wiki sign-in), unlock a Vault, and optionally enable autofill in Vault settings to test login autofill and save/update prompts.
+7. Open `https://chatgpt.com`, click the Kinic Wiki Clipper page control, and start export.
+8. Open `https://claude.ai`, click the Kinic Wiki Clipper page control, and start export.
+9. Open `https://gemini.google.com`, open a conversation, click `Save to Kinic`, and start export.
+10. Select a writable database in extension options, open a ChatGPT conversation, send a test question, and confirm that related previews appear only when the selected database contains matching content.
+11. Review the store listing and public privacy policy for the TypeSafe, DeepSeek, and Kinic Vault disclosures.
 
 ## Notes for reviewers
 
