@@ -145,7 +145,7 @@ fn migrate_capacity(db: &Connection) -> Result<()> {
     let pending_count: i64 = db
         .query_row(
             "SELECT COUNT(*) FROM payments WHERE json_extract(record,'$.status') IN ('InFlight','Unknown')",
-            [],
+            kinic_sqlite_compat::params![],
             |r| kinic_sqlite_compat::row_get(r, 0),
         )
         .map_err(|_| Error::Storage)?;

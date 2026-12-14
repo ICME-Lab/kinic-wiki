@@ -11,11 +11,13 @@ const SHARED_MEMBER_HOURLY_OP_LIMIT: u32 = 2_000;
 const SHARED_MEMBER_WINDOW_MS: i64 = 3_600_000;
 const SHARED_MEMBER_BUDGET_MAX_ENTRIES: usize = 4_096;
 
+type SharedMemberBudgets = std::collections::HashMap<(Principal, Vec<u8>), (i64, u32)>;
+
 thread_local! {
-    static SHARED_MEMBER_BUDGETS: std::cell::RefCell<std::collections::HashMap<(Principal, Vec<u8>), (i64, u32)>> =
+    static SHARED_MEMBER_BUDGETS: std::cell::RefCell<SharedMemberBudgets> =
         std::cell::RefCell::new(std::collections::HashMap::new());
     static GLOBAL_CAPACITY_CACHE: std::cell::RefCell<Option<GlobalCapacity>> =
-        std::cell::RefCell::new(None);
+        const { std::cell::RefCell::new(None) };
 }
 
 fn compute_global_capacity() -> Result<GlobalCapacity> {
