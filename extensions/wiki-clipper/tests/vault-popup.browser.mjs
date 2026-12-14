@@ -300,3 +300,161 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
     await browser.close();
   }
 });
+
+test("Inline autofill picker and post-navigation save banner preserve fixed placement in top layer", async () => {
+  const content = await build({
+    entryPoints: [new URL("../src/vault/content-autofill.ts", import.meta.url).pathname],
+    bundle: true,
+    format: "iife",
+    write: false,
+  });
+  const browser = await chromium.launch({ executablePath: chromium.executablePath() });
+  try {
+    let sessionStore = {};
+    let activeVault = { idHex: "cafe01", name: "Personal Vault" };
+    setServiceWorkerDepsForTest({
+      extensionId: () => "kinic-test",
+      hasExistingOffscreen: async () => true,
+      storage: {
+        getLocal: async () => ({}),
+        setLocal: async () => {},
+        getSession: async (key) => ({ [key]: sessionStore[key] }),
+        setSession: async (obj) => Object.assign(sessionStore, obj),
+      },
+      setBadge: async () => {},
+      scheduleAutoLock: async () => {},
+      schedulePendingSaveExpiry: async () => {},
+      notifyPopups: async () => {},
+      offscreenBridge: async (msg) => {
+        if (msg.type === "get-login-matches-for-url") {
+          const origin = new URL(msg.url).origin;
+          return {
+            ok: true,
+            result: {
+              unlocked: true,
+              domain: "example.com",
+              matches:
+                origin === "https://example.com"
+                  ? [
+                      {
+                        objectIdHex: "abcd",
+                        vaultIdHex: "cafe01",
+                        title: "Example Login",
+                        username: "alice@example.com",
+                        revision: "1",
+                        loginIndex: 0,
+                        kind: "credential",
+                        domains: ["example.com"],
+                        favorite: false,
+                        tags: [],
+                        updatedAtMs: 0,
+                      },
+                    ]
+                  : [],
+            },
+          };
+        }
+        if (msg.type === "evaluate-submitted-login") {
+          return {
+            ok: true,
+            result: {
+              action: "create",
+              domain: "example.com",
+              title: "example.com",
+              vaultIdHex: activeVault.idHex,
+              vaultName: activeVault.name,
+            },
+          };
+        }
+        return { ok: true, result: {} };
+      },
+    });
+
+    const page = await browser.newPage({ viewport: { width: 960, height: 600 } });
+    let lastBannerPrompt = null;
+    await page.exposeFunction("__swBridge", async (msg, tabUrl) => {
+      const res = await handleMessage(msg, {
+        id: "kinic-test",
+        tab: { id: 42, url: tabUrl },
+        frameId: 0,
+        url: tabUrl,
+      });
+      if (msg?.type === "check-pending-save-banner") {
+        lastBannerPrompt = res?.result?.prompt ?? null;
+      }
+      return res;
+    });
+    await page.addInitScript(() => {
+      window.chrome = {
+        runtime: {
+          lastError: null,
+          onMessage: { addListener: () => {} },
+          sendMessage: (message, cb) => {
+            window.__swBridge(message, location.href).then((res) => {
+              if (cb) cb(res);
+            });
+          },
+        },
+      };
+    });
+    await page.addInitScript({ content: content.outputFiles[0].text });
+    await page.route("https://*.example.com/**", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `<form style="margin:120px 240px"><input id="u" autocomplete="username"><input id="p" type="password"></form>`,
+      })
+    );
+    await page.route("https://example.com/**", (route) => {
+      const p = new URL(route.request().url()).pathname;
+      if (p === "/home") {
+        return route.fulfill({ contentType: "text/html", body: `<main>Signed in</main>` });
+      }
+      return route.fulfill({
+        contentType: "text/html",
+        body: `<form action="https://example.com/home" method="get" style="margin:120px 240px">
+          <input id="u" name="u" autocomplete="username">
+          <input id="p" name="p" type="password" autocomplete="current-password">
+          <button type="submit">Sign in</button>
+        </form>`,
+      });
+    });
+
+    await page.goto("https://sub.example.com/login");
+    await page.locator("#u").click();
+    await page.waitForTimeout(100);
+    assert.equal(await page.locator("#kinic-vault-inline-picker-host").count(), 0);
+
+    await page.goto("https://example.com/login");
+    await page.locator("#u").click();
+    await page.locator("#kinic-vault-inline-picker-host").waitFor({ state: "attached" });
+    const pickerPos = await page.evaluate(() => {
+      const input = document.getElementById("u").getBoundingClientRect();
+      const picker = document.getElementById("kinic-vault-inline-picker-host").getBoundingClientRect();
+      return { dx: Math.abs(picker.left - input.left), dy: Math.abs(picker.top - (input.bottom + 6)) };
+    });
+    assert.ok(pickerPos.dx <= 2 && pickerPos.dy <= 2, `Picker drifted: ${JSON.stringify(pickerPos)}`);
+
+    await page.keyboard.press("Escape");
+    await page.locator("#u").fill("bob@example.com");
+    await page.locator("#p").fill("secret-pass-123");
+    await Promise.all([
+      page.waitForURL("https://example.com/home**"),
+      page.locator('button[type="submit"]').click(),
+    ]);
+    activeVault = { idHex: "cafe02", name: "Other Vault" };
+    await page.reload();
+    await page.locator("#kinic-vault-save-banner-host").waitFor({ state: "attached" });
+    const bannerPos = await page.evaluate(() => {
+      const rect = document.getElementById("kinic-vault-save-banner-host").getBoundingClientRect();
+      return { top: rect.top, rightGap: window.innerWidth - rect.right, width: rect.width };
+    });
+    assert.ok(
+      Math.abs(bannerPos.top - 16) <= 2 && Math.abs(bannerPos.rightGap - 16) <= 2 && bannerPos.width >= 300,
+      `Save banner drifted: ${JSON.stringify(bannerPos)}`
+    );
+    assert.equal(lastBannerPrompt?.vaultName, "Personal Vault");
+  } finally {
+    setServiceWorkerDepsForTest({});
+    await browser.close();
+  }
+});

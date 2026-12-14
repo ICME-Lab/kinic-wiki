@@ -58,18 +58,31 @@ function sendRuntimeMessage<T>(message: Record<string, unknown>): Promise<T | nu
 // to be read, and when the host is visible and is the element actually under the pointer.
 const MIN_VISIBLE_MS = 400;
 
-function raiseToTopLayer(host: HTMLElement): void {
+function raiseToTopLayer(
+  host: HTMLElement,
+  placement: { top: string; left?: string; right?: string }
+): void {
   // A manual popover renders in the top layer, above every page element that is not itself in it.
+  // Clear UA popover inset/margin first, then apply fixed coordinates so top/left/right are not wiped.
   try {
     host.popover = "manual";
-    Object.assign(host.style, {
-      inset: "auto",
-      margin: "0",
-      padding: "0",
-      border: "0",
-      background: "transparent",
-      overflow: "visible"
-    });
+  } catch {
+    /* Popover API unavailable; the fixed position and z-index still apply. */
+  }
+  host.style.display = "block";
+  host.style.position = "fixed";
+  host.style.inset = "auto";
+  host.style.top = placement.top;
+  host.style.left = placement.left ?? "auto";
+  host.style.right = placement.right ?? "auto";
+  host.style.bottom = "auto";
+  host.style.zIndex = "2147483647";
+  host.style.margin = "0";
+  host.style.padding = "0";
+  host.style.border = "0";
+  host.style.background = "transparent";
+  host.style.overflow = "visible";
+  try {
     host.showPopover();
   } catch {
     /* Popover API unavailable; the fixed position and z-index still apply. */
@@ -115,10 +128,8 @@ function showInlinePicker(
 
   const host = document.createElement("div");
   host.id = PICKER_HOST_ID;
-  host.style.position = "fixed";
-  host.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 300))}px`;
-  host.style.top = `${Math.min(rect.bottom + 6, window.innerHeight - 220)}px`;
-  host.style.zIndex = "2147483647";
+  const pickerLeft = `${Math.max(8, Math.min(rect.left, window.innerWidth - 300))}px`;
+  const pickerTop = `${Math.min(rect.bottom + 6, window.innerHeight - 220)}px`;
 
   let shownAt = Number.POSITIVE_INFINITY;
   const shadow = host.attachShadow({ mode: "closed" });
@@ -234,7 +245,7 @@ function showInlinePicker(
   card.append(hdr, list);
   shadow.append(style, card);
   document.documentElement.appendChild(host);
-  raiseToTopLayer(host);
+  raiseToTopLayer(host, { top: pickerTop, left: pickerLeft });
   shownAt = performance.now();
   activePickerHost = host;
 }
@@ -244,10 +255,6 @@ function showSaveBanner(prompt: SaveBannerPromptView): void {
 
   const host = document.createElement("div");
   host.id = BANNER_HOST_ID;
-  host.style.position = "fixed";
-  host.style.top = "16px";
-  host.style.right = "16px";
-  host.style.zIndex = "2147483647";
 
   let shownAt = Number.POSITIVE_INFINITY;
   const shadow = host.attachShadow({ mode: "closed" });
@@ -390,7 +397,7 @@ function showSaveBanner(prompt: SaveBannerPromptView): void {
   banner.append(head, titleField, userField, actions, statusEl);
   shadow.append(style, banner);
   document.documentElement.appendChild(host);
-  raiseToTopLayer(host);
+  raiseToTopLayer(host, { top: "16px", right: "16px" });
   shownAt = performance.now();
   activeBannerHost = host;
 }
