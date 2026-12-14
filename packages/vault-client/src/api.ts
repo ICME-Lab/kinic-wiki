@@ -1244,10 +1244,13 @@ export class VaultClient {
       );
     };
     controller.signal.addEventListener("abort", onAbort, { once: true });
+    const isExcludedSecretNote = (mime?: string) =>
+      mime === "text/x-dotenv" ||
+      mime === "application/vnd.kinic.passphrase+json";
     const notes = items.filter(
       (item) =>
         item.metadata.kind === "note" &&
-        item.metadata.mime !== "text/x-dotenv" &&
+        !isExcludedSecretNote(item.metadata.mime) &&
         !item.revision.deleted,
     );
     const needle = query.trim().toLocaleLowerCase();
@@ -1274,7 +1277,7 @@ export class VaultClient {
         try {
           check();
           if (
-            doc.metadata.mime !== "text/x-dotenv" &&
+            !isExcludedSecretNote(doc.metadata.mime) &&
             new TextDecoder()
               .decode(doc.plaintext)
               .toLocaleLowerCase()

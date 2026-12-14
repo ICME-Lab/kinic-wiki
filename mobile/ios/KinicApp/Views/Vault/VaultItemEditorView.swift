@@ -29,6 +29,10 @@ final class VaultItemEditorDraft {
             existingSummary?.kind == .note && existingSummary?.mime == "text/x-dotenv"
         }
 
+        var isPassphrase: Bool {
+            existingSummary?.kind == .note && existingSummary?.mime == "application/vnd.kinic.passphrase+json"
+        }
+
         var navigationTitle: String {
             switch self {
             case .create(.credential): "New Login"
@@ -36,7 +40,7 @@ final class VaultItemEditorDraft {
             case .create(.attachment): "New Item"
             case .edit(let item):
                 if item.summary.kind == .note {
-                    isEnvSecrets ? "Edit Env / Secrets" : "Edit Note"
+                    isPassphrase ? "Edit Passphrase" : (isEnvSecrets ? "Edit Env / Secrets" : "Edit Note")
                 } else {
                     "Edit Login"
                 }
@@ -67,6 +71,7 @@ final class VaultItemEditorDraft {
         var title = ""
         var logins: [EditableLogin] = [EditableLogin()]
         var extraURLs: [String] = []
+        var passphrase = ""
         var notes = ""
         var favorite = false
 
@@ -107,12 +112,14 @@ final class VaultItemEditorDraft {
             title: String = "",
             logins: [EditableLogin] = [EditableLogin()],
             extraURLs: [String] = [],
+            passphrase: String = "",
             notes: String = "",
             favorite: Bool = false
         ) {
             self.title = title
             self.logins = logins.isEmpty ? [EditableLogin()] : logins
             self.extraURLs = extraURLs
+            self.passphrase = passphrase
             self.notes = notes
             self.favorite = favorite
         }
@@ -168,6 +175,17 @@ final class VaultItemEditorDraft {
                     return !url.isEmpty && !loginURLs.contains(url)
                 }
                 initial.notes = credential.notes
+            } else if mode.isPassphrase {
+                let raw = item.noteText ?? ""
+                if let data = raw.data(using: .utf8),
+                   let decoded = try? JSONDecoder().decode(PassphraseRecord.self, from: data)
+                {
+                    initial.passphrase = decoded.phrase
+                    initial.notes = decoded.notes ?? ""
+                } else {
+                    initial.passphrase = raw
+                    initial.notes = ""
+                }
             } else {
                 initial.notes = item.noteText ?? ""
             }
@@ -185,6 +203,22 @@ final class VaultItemEditorDraft {
             return bodyTags
         }
         return mode.existingSummary?.tags ?? []
+    }
+
+    private struct PassphraseRecord: Codable {
+        let phrase: String
+        let notes: String?
+    }
+
+    var serializedNoteBody: String {
+        guard mode.isPassphrase else { return fields.notes }
+        let payload = PassphraseRecord(phrase: fields.passphrase, notes: fields.notes)
+        if let data = try? JSONEncoder().encode(payload),
+           let encoded = String(data: data, encoding: .utf8)
+        {
+            return encoded
+        }
+        return fields.notes
     }
 
     var credentialRecord: VaultCredentialRecord {
@@ -270,14 +304,28 @@ struct VaultItemEditorView: View {
         }
     }
 
-    static func canSubmit(isUnlocked: Bool, isSaving: Bool, title: String) -> Bool {
+    static func canSubmit(
+        isUnlocked: Bool,
+        isSaving: Bool,
+        title: String,
+        isPassphrase: Bool = false,
+        passphrase: String = ""
+    ) -> Bool {
         isUnlocked && !isSaving
             && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && (!isPassphrase || !passphrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
-    static func validationHint(title: String) -> String? {
+    static func validationHint(
+        title: String,
+        isPassphrase: Bool = false,
+        passphrase: String = ""
+    ) -> String? {
         if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "Enter a title to enable Save."
+        }
+        if isPassphrase && passphrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "Enter a passphrase to enable Save."
         }
         return nil
     }
@@ -306,12 +354,20 @@ private struct VaultItemEditorForm: View {
 
     private var canSubmit: Bool {
         scenePhase == .active && model.canWrite && VaultItemEditorView.canSubmit(
-            isUnlocked: model.isUnlocked, isSaving: isSaving, title: draft.fields.title
+            isUnlocked: model.isUnlocked,
+            isSaving: isSaving,
+            title: draft.fields.title,
+            isPassphrase: mode.isPassphrase,
+            passphrase: draft.fields.passphrase
         )
     }
 
     private var validationHint: String? {
-        VaultItemEditorView.validationHint(title: draft.fields.title)
+        VaultItemEditorView.validationHint(
+            title: draft.fields.title,
+            isPassphrase: mode.isPassphrase,
+            passphrase: draft.fields.passphrase
+        )
     }
 
     var body: some View {
@@ -554,7 +610,21 @@ private struct VaultItemEditorForm: View {
 
     @ViewBuilder
     private var noteFormSection: some View {
-        if mode.isEnvSecrets {
+        if mode.isPassphrase {
+            Section {
+                EnvSecretTextView(text: $draft.fields.passphrase)
+                    .frame(minHeight: 110)
+            } header: {
+                Text("Passphrase")
+            } footer: {
+                Text("Autocorrect and smart punctuation are disabled to preserve exact seed words.")
+            }
+
+            Section("Notes") {
+                TextEditor(text: $draft.fields.notes)
+                    .frame(minHeight: 88)
+            }
+        } else if mode.isEnvSecrets {
             Section {
                 EnvSecretTextView(text: $draft.fields.notes)
                     .frame(minHeight: 220)

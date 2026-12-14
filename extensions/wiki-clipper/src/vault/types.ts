@@ -16,6 +16,7 @@ export type VaultItemSummary = {
   vaultIdHex: string;
   revision: string;
   kind: "credential" | "note" | "attachment";
+  mime?: string;
   title: string;
   username: string;
   domains: string[];
@@ -44,6 +45,7 @@ export type DecryptedItemView = {
   url: string;
   urls: string[];
   additionalLogins?: DecryptedLoginEntry[];
+  passphrase?: string;
   notes: string;
   customFields: CredentialCustomField[];
   favorite: boolean;

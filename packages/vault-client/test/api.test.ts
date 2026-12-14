@@ -1513,6 +1513,39 @@ it("reads only previous metadata for a deleted note list entry", async () => {
   expect(await x.client.searchNotes(items, "needle")).toEqual([]);
   expect(x.actor.get_chunk).not.toHaveBeenCalled();
 });
+it("excludes dotenv and passphrase secret notes from full-text search without reading their chunks", async () => {
+  const x = setup(false);
+  await x.client.open(header());
+  const payloads = new Map<string, Uint8Array>();
+  const revisions: Revision[] = [];
+  for (const [metadata, body] of [
+    [{ kind: "note" as const, title: "Plain" }, "needle in plain note"],
+    [{ kind: "note" as const, title: "Env", mime: "text/x-dotenv" }, "API_KEY=needle"],
+    [
+      { kind: "note" as const, title: "Seed", mime: "application/vnd.kinic.passphrase+json" },
+      JSON.stringify({ phrase: "needle alpha bravo", notes: "needle memo" }),
+    ],
+  ] as const) {
+    const revision = await x.client.save(metadata, new TextEncoder().encode(body));
+    revisions.push(revision);
+    payloads.set(
+      Array.from(revision.object).join(","),
+      new Uint8Array(x.calls.at(-1).action.SaveInline.bytes),
+    );
+  }
+  vi.mocked(x.actor.list_objects).mockResolvedValue({
+    Ok: { entries: revisions, next: [] },
+  });
+  vi.mocked(x.actor.get_chunk).mockImplementation(async (_v, object) => ({
+    Ok: payloads.get(Array.from(object).join(","))!,
+  }));
+  vi.mocked(x.actor.get_chunk).mockClear();
+
+  const items = await x.client.items();
+  const matches = await x.client.searchNotes(items, "needle");
+  expect(matches.map((item) => item.metadata.title)).toEqual(["Plain"]);
+  expect(x.actor.get_chunk).toHaveBeenCalledTimes(1);
+});
 
 describe("shared Vault access", () => {
   const reader = Principal.selfAuthenticating(new Uint8Array([9]));

@@ -945,7 +945,7 @@ final class VaultWorkspaceModel {
             )
         case .note:
             _ = try await saveNote(
-                existing: draft.mode.existingSummary, title: fields.title, body: fields.notes,
+                existing: draft.mode.existingSummary, title: fields.title, body: draft.serializedNoteBody,
                 favorite: fields.favorite, tags: draft.tags
             )
         case .attachment:

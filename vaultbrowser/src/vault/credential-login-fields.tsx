@@ -1,21 +1,21 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Check, Eye, EyeOff, Pencil, Trash2 } from "lucide-react";
+import { Eye, EyeOff, Trash2 } from "lucide-react";
 import { CopyPasswordButton } from "../copy-button";
 import { useConfirm } from "./confirm";
-import { isBlankLogin, type CredentialLogin } from "./credential";
+import { type CredentialLogin } from "./credential";
 import { CopyValueButton } from "./credential-tools";
 import { VaultButton, VaultField } from "./ui";
 
 /**
- * One login set: read-only URL header on top with an edit toggle (and optional
- * remove button), followed by username and password fields. Existing logins
- * open in compact view mode and enter edit mode per set on demand.
+ * One login set: read-only URL header on top (with an optional remove button
+ * while editing), followed by username and password fields.
  */
 export function CredentialLoginFields({
-  login, number, focusUsername, readOnly, disabled, onChange, onRemove,
+  login, number, editing, focusUsername, readOnly, disabled, onChange, onRemove,
 }: {
   login: CredentialLogin;
   number: number;
+  editing: boolean;
   focusUsername?: boolean;
   readOnly: boolean;
   disabled: boolean;
@@ -23,7 +23,6 @@ export function CredentialLoginFields({
   onRemove?: () => void;
 }) {
   const [reveal, setReveal] = useState(false);
-  const [editing, setEditing] = useState(() => !readOnly && (Boolean(focusUsername) || isBlankLogin(login)));
   const [confirm, confirmDialog] = useConfirm();
   const usernameInput = useRef<HTMLInputElement>(null);
   // The dialog can outlive the click: re-check edit access when it is answered.
@@ -57,27 +56,7 @@ export function CredentialLoginFields({
           </span>
         )}
         <div className="vault-credential-login-actions">
-          {!readOnly ? (
-            <VaultButton
-              size="icon"
-              tone={isEditing ? "primary" : "ghost"}
-              className={isEditing ? "vault-icon-button vault-credential-edit-done" : "vault-icon-button"}
-              aria-label={isEditing ? "Done editing login" : "Edit login"}
-              title={isEditing ? "Done" : "Edit login"}
-              aria-pressed={isEditing}
-              disabled={disabled}
-              onClick={() => {
-                const next = !isEditing;
-                setEditing(next);
-                if (next) {
-                  requestAnimationFrame(() => usernameInput.current?.focus());
-                }
-              }}
-            >
-              {isEditing ? <Check aria-hidden /> : <Pencil aria-hidden />}
-            </VaultButton>
-          ) : null}
-          {onRemove ? (
+          {isEditing && onRemove ? (
             <VaultButton
               size="icon"
               tone="ghost"

@@ -282,6 +282,7 @@ it("adds another login to an existing credential and reloads both encrypted logi
   fireEvent.click(card);
   await waitFor(() => expect(screen.getByLabelText("Username")).toHaveProperty("value", "alice"));
 
+  fireEvent.click(screen.getByRole("button", { name: "Edit credential" }));
   fireEvent.click(screen.getByRole("button", { name: "Add login" }));
   const second = within(screen.getByRole("group", { name: "Login 2" }));
   expect(document.activeElement).toBe(second.getByLabelText("Username"));
@@ -300,10 +301,11 @@ it("adds another login to an existing credential and reloads both encrypted logi
   const secondReloaded = within(screen.getByRole("group", { name: "Login 2" }));
   expect(firstReloaded.getByText("https://first.test")).toBeTruthy();
   expect(secondReloaded.getByText("https://second.test")).toBeTruthy();
-  fireEvent.click(firstReloaded.getByRole("button", { name: "Edit login" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit credential" }));
   expect(firstReloaded.getByLabelText("URL (stored as text)")).toHaveProperty("value", "https://first.test");
-  fireEvent.click(firstReloaded.getByRole("button", { name: "Done editing login" }));
+  fireEvent.click(screen.getByRole("button", { name: "Done editing" }));
   expect(screen.getByLabelText("Credential notes")).toHaveProperty("value", "memo");
+  fireEvent.click(screen.getByRole("button", { name: "Edit credential" }));
   const removeFirst = () => fireEvent.click(within(screen.getByRole("group", { name: "Login 1" })).getByRole("button", { name: "Remove login" }));
   removeFirst();
   fireEvent.click(within(screen.getByRole("dialog", { name: "Remove this login?" })).getByRole("button", { name: "Cancel" }));

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Check, Copy, Eye, EyeOff } from "lucide-react";
 import type { CredentialLogin } from "./credential";
 import { serializeEnvEntries, type EnvEntry } from "./env-secrets";
+import { splitPassphraseWords } from "./passphrase";
 import { VaultButton } from "./ui";
 import { VaultPreview } from "./preview";
 
@@ -13,11 +14,13 @@ export type ReadOnlyContent =
       logins: CredentialLogin[];
       notes: string;
     }
+  | { kind: "passphrase"; phrase: string; notes: string }
   | { kind: "attachment" };
 
 export function VaultReadOnly({ content }: { content: ReadOnlyContent }) {
   const [revealedLogin, setRevealedLogin] = useState<number>();
   const [revealedEnv, setRevealedEnv] = useState<number>();
+  const [revealedPassphrase, setRevealedPassphrase] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const copyTimer = useRef<number | undefined>(undefined);
   const mounted = useRef(true);
@@ -47,6 +50,59 @@ export function VaultReadOnly({ content }: { content: ReadOnlyContent }) {
 
   if (content.kind === "note") return <VaultPreview content={content.body} />;
   if (content.kind === "attachment") return null;
+  if (content.kind === "passphrase") {
+    const words = splitPassphraseWords(content.phrase);
+    return (
+      <div className="vault-passphrase">
+        <div className="vault-passphrase-toolbar">
+          <span className="vault-passphrase-count">
+            {words.length} {words.length === 1 ? "word" : "words"}
+          </span>
+          <div className="vault-passphrase-actions">
+            <VaultButton
+              size="icon"
+              tone="ghost"
+              className="vault-icon-button"
+              aria-label={revealedPassphrase ? "Hide passphrase" : "Show passphrase"}
+              aria-pressed={revealedPassphrase}
+              onClick={() => setRevealedPassphrase((prev) => !prev)}
+            >
+              {revealedPassphrase ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
+            </VaultButton>
+            <VaultButton
+              size="icon"
+              tone="ghost"
+              className="vault-icon-button"
+              aria-label="Copy passphrase"
+              disabled={!content.phrase}
+              onClick={() => { void copySecret("__passphrase__", content.phrase); }}
+            >
+              {copiedKey === "__passphrase__" ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+            </VaultButton>
+          </div>
+        </div>
+        {words.length > 1 ? (
+          <ol className="vault-passphrase-grid" aria-label="Passphrase words">
+            {words.map((word, index) => (
+              <li key={`${index}:${word.length}`} className="vault-passphrase-word">
+                <span className="vault-passphrase-index">{index + 1}.</span>
+                <span className="vault-passphrase-text">{revealedPassphrase ? word : "••••"}</span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <div className="vault-passphrase-single">
+            {words.length === 1 ? (revealedPassphrase ? content.phrase : "••••••••••••") : "Empty passphrase"}
+          </div>
+        )}
+        {content.notes ? (
+          <p className="vault-field-hint" style={{ whiteSpace: "pre-wrap" }}>
+            {content.notes}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
   if (content.kind === "env") {
     if (content.error) {
       return (
