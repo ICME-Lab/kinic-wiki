@@ -53,14 +53,14 @@ const memoryStages = [
   {
     number: "03",
     label: "Reuse",
-    title: "Connect Claude, ChatGPT, or export an OKF Context Pack."
+    title: "Use in Claude, ChatGPT, or on your phone — or export Markdown anytime."
   }
 ];
 
 const trustPoints = [
   {
     label: "Owned by you",
-    text: "Editable Markdown in a database you control — export OKF Context Packs and switch AI models anytime."
+    text: "Editable Markdown in a database you control — export portable Markdown bundles and switch AI models anytime."
   },
   {
     label: "Visible sources",
@@ -250,7 +250,7 @@ export default function HomePage() {
             ))}
           </div>
           <p className="mt-10 text-sm text-muted">
-            Need browser-encrypted storage for passwords, <code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs text-ink">.env</code> secrets, or private files outside AI?{" "}
+            Need client-encrypted storage for passwords, <code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs text-ink">.env</code> secrets, or private files outside Wiki AI connectors?{" "}
             <Link className="font-semibold text-accentText underline underline-offset-4 hover:text-ink" href="/vault">
               Explore Private Vault →
             </Link>

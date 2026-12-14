@@ -3,8 +3,8 @@ import VaultPage from "@/app/vault-page";
 import { buildVaultLandingJsonLd, serializeJsonLd, SITE_ORIGIN } from "@/lib/public-hub";
 import { routeHead } from "@/lib/route-head";
 
-const title = "Kinic Vault — End-to-End Encrypted Passwords, .env Secrets & Private Files";
-const description = "Browser-encrypted passwords, .env secrets, private notes, and files isolated from Kinic Wiki on its own Internet Computer canister and origin.";
+const title = "Kinic Vault — Client-Encrypted Passwords, .env Secrets & Private Files";
+const description = "Client-encrypted passwords, .env secrets, private notes, and files on authorized devices, isolated from Kinic Wiki on its own Internet Computer canister and origin.";
 
 export const Route = createFileRoute("/vault")({
   head: () => ({

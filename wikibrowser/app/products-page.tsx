@@ -92,7 +92,7 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
   vault: {
     section: "flagship",
     icon: LockKeyhole,
-    badge: "Flagship · Human-Only Secrets",
+    badge: "Flagship · Isolated Secrets",
     tagline: "Client-encrypted secrets isolated from Wiki AI connectors.",
     summary: "Separate canister and origin for credentials and developer secrets — documents and files are encrypted on authorized devices before upload.",
     highlights: [
@@ -284,7 +284,7 @@ export default function ProductsPage() {
             </h1>
             <p className="mt-5 max-w-2xl text-base leading-7 text-muted sm:text-lg sm:leading-8">
               Save sources and notes once, reuse them with citations across ChatGPT, Claude Code, and iOS — while keeping passwords and{" "}
-              <code className="rounded bg-paper px-1.5 py-0.5 font-mono text-sm text-ink ring-1 ring-line">.env</code> secrets strictly off-limits to AI.
+              <code className="rounded bg-paper px-1.5 py-0.5 font-mono text-sm text-ink ring-1 ring-line">.env</code> secrets isolated from Wiki AI connectors.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <a className={primaryButton} href="#flagship">
@@ -326,7 +326,7 @@ export default function ProductsPage() {
               index="01"
               eyebrowText="Two isolated workspaces"
               title="One layer for AI memory. One vault for human secrets."
-              description="Two isolated workspaces with a strict boundary between what AI can read and what stays human-only."
+              description="Two isolated workspaces with a clear boundary between what Wiki AI connectors can read and what stays encrypted in Vault."
             />
             <div className="mt-8 grid gap-5 lg:mt-9 lg:grid-cols-2">
               {flagshipProducts.map((item) => (
@@ -541,8 +541,8 @@ function FlagshipCard({ item }: { item: ProductItem }) {
               <ShieldCheck aria-hidden className="text-accentText" size={12} />
               vault.kinic.xyz
             </span>
-            <span className="rounded-full bg-white px-2.5 py-1 text-muted ring-1 ring-line">End-to-end encrypted</span>
-            <span className="rounded-full bg-white px-2.5 py-1 text-muted ring-1 ring-line">No AI / MCP access</span>
+            <span className="rounded-full bg-white px-2.5 py-1 text-muted ring-1 ring-line">Client-side encrypted</span>
+            <span className="rounded-full bg-white px-2.5 py-1 text-muted ring-1 ring-line">No Wiki AI / MCP access</span>
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-ink">

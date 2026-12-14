@@ -121,11 +121,11 @@ export default function VaultPage() {
         <div className="mx-auto max-w-[1180px]">
           <p className="inline-flex items-center gap-2 rounded-full bg-white/70 px-3 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-accentText ring-1 ring-line">
             <ShieldCheck aria-hidden size={13} />
-            <span>End-to-end encrypted · Private Vault</span>
+            <span>Client-side encrypted · Private Vault</span>
           </p>
           <h1 className="mt-7 text-[2.25rem] font-semibold leading-[1.04] tracking-[-0.045em] text-ink sm:text-6xl lg:text-[5rem]">
-            Keep secrets private
-            <span className="block text-muted">from every AI.</span>
+            Keep secrets isolated
+            <span className="block text-muted">from Wiki AI connectors.</span>
           </h1>
           <p className="mt-6 max-w-xl text-base leading-7 text-muted sm:text-lg sm:leading-8">
             Client-encrypted passwords, <code className="rounded bg-paper px-1.5 py-0.5 font-mono text-sm text-ink">.env</code> secrets, notes, and files across Web, iOS, Chrome, and CLI — isolated from Kinic Wiki in its own private workspace.
@@ -181,7 +181,7 @@ export default function VaultPage() {
             Kinic Wiki vs Kinic Vault.
           </h2>
           <p className="mt-3 max-w-xl text-base leading-7 text-muted">
-            Two isolated workspaces with a clear line between AI-readable knowledge and human-only secrets.
+            Two isolated workspaces with a clear line between AI-readable knowledge and client-encrypted secrets.
           </p>
           <div className="mt-10 grid gap-3 sm:hidden">
             {comparisonRows.map((row) => (

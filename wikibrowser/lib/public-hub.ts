@@ -563,7 +563,7 @@ export function formatLlmsTxt(
     "- Operator & Coding-Agent CLI: `npm install -g kinic-vfs-cli`",
     "- Four Structured Stores per Database: `/Memory` (active context & preferences), `/Knowledge` (linked long-term wiki notes), `/Skills` (versioned `SKILL.md` packages & run evaluations), `/Sessions` (agent session state), plus `/Sources` (raw primary evidence).",
     "- Continual Learning & Hooks: Built-in recall, session capture, and guarded lesson promotion for Claude Code, Codex, and Hermes (`kinic-vfs-cli claude setup`, `kinic-vfs-cli codex setup --apply`, `kinic-vfs-cli hermes setup`).",
-    "- Kinic Vault (End-to-End Encrypted Secrets & `.env`): Client-side vetKD + AES-GCM encrypted `.env` files (`kinic-vfs-cli env list/pull/push/run`), credentials, and private notes at https://vault.kinic.xyz.",
+    "- Kinic Vault (Client-Side Encrypted Secrets & `.env`): Client-side vetKD + AES-GCM encrypted `.env` files (`kinic-vfs-cli env list/pull/push/run`), credentials, and private notes isolated from Wiki AI connectors at https://vault.kinic.xyz.",
     "",
     "## Machine-Readable Discovery & Raw Markdown",
     "",
@@ -615,7 +615,7 @@ export function buildVaultLandingJsonLd(origin = SITE_ORIGIN): Record<string, un
     url: `${normalizedOrigin}/vault`,
     applicationCategory: "SecurityApplication",
     operatingSystem: "Web, iOS, macOS, Linux",
-    description: "End-to-end browser-encrypted passwords, .env secrets, private notes, and files isolated from Kinic Wiki on its own canister and origin."
+    description: "Client-encrypted passwords, .env secrets, private notes, and files on authorized devices, isolated from Kinic Wiki AI connectors on its own canister and origin."
   };
 }
 

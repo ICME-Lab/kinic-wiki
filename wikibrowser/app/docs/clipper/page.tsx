@@ -56,7 +56,7 @@ const sessions = [
   {
     label: "READ",
     title: "ChatGPT, Claude, or Gemini session",
-    text: "Your existing provider session lets Clipper read conversations you choose to export — and, on ChatGPT, your current question when Recall searches a selected database."
+    text: "Your existing provider session lets Clipper read conversations you choose to export — and, on ChatGPT, your submitted question when Recall searches a selected database."
   },
   {
     label: "WRITE",
@@ -148,7 +148,7 @@ export default function ClipperPage() {
               <h2 className="text-lg font-semibold text-ink">Recall inside ChatGPT</h2>
             </div>
             <p className="mt-2.5 text-sm leading-6 text-muted">
-              Once a database is selected, Clipper searches <code>/Knowledge</code> and <code>/Sources</code> for your current ChatGPT question. When relevance ranking is enabled, the question and up to 20 candidate paths and short previews are sent through Kinic Wiki to TypeSafe to surface up to three matches. Click <strong>Add context</strong> to insert the cited excerpt — you review and send it yourself.
+              Once a database is selected, Clipper searches <code>/Knowledge</code> and <code>/Sources</code> for your submitted ChatGPT question and shows up to three matching previews. When relevance ranking is enabled, the question and up to 20 candidate paths and short previews are sent through Kinic Wiki to TypeSafe to rank those matches (or hide weak ones). Click <strong>Add context</strong> to insert the cited excerpt — you review and send it yourself.
             </p>
           </AdminPanel>
 
