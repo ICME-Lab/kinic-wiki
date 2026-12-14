@@ -36,7 +36,15 @@ export function createIiAuthClient(getOptions, { createAuthClient = (opts) => Au
   function getAuthClient() {
     if (!clientPromise) {
       const { createOptions } = getOptions();
-      clientPromise = createAuthClient(createOptions);
+      const pending = Promise.resolve()
+        .then(() => createAuthClient(createOptions))
+        .catch((error) => {
+          if (clientPromise === pending) {
+            clientPromise = null;
+          }
+          throw error;
+        });
+      clientPromise = pending;
     }
     return clientPromise;
   }

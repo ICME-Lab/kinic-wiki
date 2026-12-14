@@ -3,7 +3,7 @@
 // Why: Universal Links need a real production path even though iOS consumes the URL before page rendering.
 
 export function GET(): Response {
-  return new Response("<!doctype html><title>KinicWikiApp</title><p>Return to KinicWikiApp.</p>", {
+  return new Response("<!doctype html><title>KinicWiki</title><p>Return to KinicWiki.</p>", {
     status: 200,
     headers: {
       "content-type": "text/html; charset=utf-8",

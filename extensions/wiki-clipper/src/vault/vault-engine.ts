@@ -25,6 +25,7 @@ import {
 } from "@kinic/vault-crypto/credential";
 import {
   authSnapshot as defaultAuthSnapshot,
+  logoutInternetIdentity as defaultLogoutInternetIdentity,
   resetAuthClient as defaultResetAuthClient,
   type AuthSnapshot
 } from "./auth-client.ts";
@@ -129,6 +130,7 @@ function serializeUpdatedCredential(
 
 type EngineDeps = {
   authSnapshot: () => Promise<AuthSnapshot>;
+  logoutInternetIdentity: () => Promise<AuthSnapshot>;
   resetAuthClient: () => void | Promise<void>;
   createVaultClient: (
     identity: Identity,
@@ -236,6 +238,7 @@ export class VaultEngine {
   constructor(deps: Partial<EngineDeps> = {}) {
     this.deps = {
       authSnapshot: deps.authSnapshot ?? defaultAuthSnapshot,
+      logoutInternetIdentity: deps.logoutInternetIdentity ?? defaultLogoutInternetIdentity,
       resetAuthClient: deps.resetAuthClient ?? defaultResetAuthClient,
       createVaultClient: deps.createVaultClient ?? defaultCreateVaultClient,
       clearPersistedDeviceKeys:
@@ -546,8 +549,17 @@ export class VaultEngine {
   }
 
   async reloadAuthSession(): Promise<{ reloaded: boolean }> {
-    this.destroyClient();
     await this.deps.resetAuthClient();
+    const snapshot = await this.deps.authSnapshot();
+    if (
+      this.client &&
+      snapshot.isAuthenticated &&
+      snapshot.principal &&
+      this.principal === snapshot.principal
+    ) {
+      return { reloaded: false };
+    }
+    this.destroyClient();
     return { reloaded: true };
   }
 
@@ -566,7 +578,11 @@ export class VaultEngine {
     } catch {
       // Continue resetting auth client even if storage wipe fails.
     }
-    await this.deps.resetAuthClient();
+    try {
+      await this.deps.logoutInternetIdentity();
+    } catch {
+      await this.deps.resetAuthClient();
+    }
     return { reset: true };
   }
 

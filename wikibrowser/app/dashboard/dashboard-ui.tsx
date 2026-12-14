@@ -225,7 +225,7 @@ export function OwnerPanel(props: {
           <AclQuickAction enabled={llmWriterEnabled} busy={props.busy} actionBusy={llmWriterBusy} enabledLabel="Disable LLM writer" disabledLabel={llmWriterButtonLabel} onDisable={() => llmWriterMember && requestRevoke(llmWriterMember)} onEnable={() => requestGrant(LLM_WRITER_PRINCIPAL, "writer")} />
         </div>
         <p className="rounded-lg border border-line bg-white px-3 py-2 text-xs leading-5 text-muted">
-          source capture trigger sessions are valid for 30 minutes. Revoking writer access does not immediately invalidate an already issued session ticket before it expires.
+          Active capture sessions remain valid for up to 30 minutes after writer access is revoked.
         </p>
       </div>
       <GrantForm busy={props.busy} busyAction={props.busyAction} onGrant={requestGrant} />
@@ -626,7 +626,7 @@ export function CyclesHistoryPanel(props: {
         <div className="flex flex-col gap-3 border-b border-line px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-lg font-semibold text-ink">Ledger entries</h2>
-            <p className="mt-1 text-sm leading-6 text-muted">Entries are shown in entry ID order. Reader and writer caller values come from the canister redaction policy.</p>
+            <p className="mt-1 text-sm leading-6 text-muted">Entries are shown in entry ID order. Private member identities are redacted where required.</p>
           </div>
           <p className="shrink-0 font-mono text-xs text-muted">Page {props.pageIndex + 1} / {props.pageSize} per page</p>
         </div>

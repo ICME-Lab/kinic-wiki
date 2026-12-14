@@ -14,6 +14,9 @@ const pages: PaletteItem[] = [
   { label: "Marketplace", detail: "Discover knowledge", href: "/marketplace" },
   { label: "Cycles", detail: "Top up a database", href: "/cycles" },
   { label: "My Profile", detail: "Account", href: "/profile" },
+  { label: "Products", detail: "Kinic ecosystem", href: "/products" },
+  { label: "Private Vault", detail: "Encrypted secrets", href: "/vault" },
+  { label: "iOS App", detail: "iPhone and iPad", href: "/ios" },
   { label: "Documentation", detail: "Guides and tools", href: "/docs" },
   { label: "Home", detail: "Kinic Wiki", href: "/" }
 ];
@@ -81,7 +84,16 @@ export function CommandPalette() {
     void navigate({ to: item.href });
     setOpen(false);
   };
-  const hideFloatingTrigger = pathname === "/" || pathname === "/vault";
+  const hideFloatingTrigger =
+    pathname === "/" ||
+    pathname === "/products" ||
+    pathname === "/vault" ||
+    pathname === "/ios" ||
+    pathname === "/privacy-policy" ||
+    pathname === "/support" ||
+    pathname === "/docs" ||
+    pathname.startsWith("/docs/") ||
+    pathname.startsWith("/p/");
   return (
     <Dialog.Root open={open} onOpenChange={(value) => { setOpen(value); setQuery(""); setSelected(0); }}>
       {!hideFloatingTrigger ? (

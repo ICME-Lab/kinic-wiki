@@ -91,7 +91,7 @@ struct BrowseView: View {
             if let selectedDocumentPath {
                 BrowseDocumentView(model: model, path: selectedDocumentPath)
             } else {
-                ContentUnavailableView("Select a node", systemImage: "doc.text")
+                ContentUnavailableView("Select a note", systemImage: "doc.text")
             }
         }
         .navigationSplitViewStyle(.balanced)
