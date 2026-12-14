@@ -78,11 +78,14 @@ export function formatAgentMarkdownDocument(input: {
     input.databaseId
   );
 
-  const rawContent = (input.payload.node?.content ?? "").slice(0, MAX_AGENT_MARKDOWN_INPUT_CHARS);
+  const fullNodeContent = input.payload.node?.content ?? "";
+  const rawContent = fullNodeContent.slice(0, MAX_AGENT_MARKDOWN_INPUT_CHARS);
   const frontmatter = splitMarkdownFrontmatter(rawContent);
-  const cleanBody = (
-    rawContent.startsWith("---\n") && !frontmatter ? "" : (frontmatter?.body ?? rawContent)
-  )
+  const extractedBody = rawContent.startsWith("---\n") && !frontmatter ? "" : (frontmatter?.body ?? rawContent);
+  const bodyTruncated =
+    fullNodeContent.length > MAX_AGENT_MARKDOWN_INPUT_CHARS ||
+    extractedBody.length > MAX_AGENT_MARKDOWN_BODY_CHARS;
+  const cleanBody = extractedBody
     .slice(0, MAX_AGENT_MARKDOWN_BODY_CHARS)
     .trim();
 
@@ -110,6 +113,12 @@ export function formatAgentMarkdownDocument(input: {
 
   if (cleanBody) {
     lines.push(cleanBody, "");
+    if (bodyTruncated) {
+      lines.push(
+        `_Note: Body truncated to ${MAX_AGENT_MARKDOWN_BODY_CHARS} characters for HTTP preview. Use MCP \`read_paths\` on \`${safeNodePath}\` (database_id: \`${safeDbId}\`) or \`npx kinic-vfs-cli --database-id ${safeDbId} read-node --path ${JSON.stringify(safeNodePath)} --json\` to read the complete document._`,
+        ""
+      );
+    }
   } else if (summary.description) {
     lines.push(summary.description, "");
   }

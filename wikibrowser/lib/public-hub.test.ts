@@ -128,6 +128,8 @@ describe("public-hub helpers", () => {
     expect(out).toContain(CLAUDE_MCP_ADD_COMMAND);
     expect(out).toContain("https://wiki-private-mcp.kinic.xyz/mcp");
     expect(out).toContain("npm install -g kinic-vfs-cli");
+    expect(out).toContain("kinic-vfs-cli env list/pull/push/run");
+    expect(out).not.toContain("kinic-vfs-cli vault env");
     expect(out).toContain("https://wiki.kinic.xyz/.well-known/mcp.json");
     expect(out).toContain("Accept: text/markdown");
     expect(out).toContain("- [EU \\[Digital\\] Pack](https://wiki.kinic.xyz/db/db_2twvhhibmnzj/Knowledge): See \\[fake\\]\\(\\)");

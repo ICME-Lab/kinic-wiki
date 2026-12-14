@@ -91,8 +91,26 @@ describe("formatAgentMarkdownDocument & agentMarkdownResponse", () => {
     expect(md).toContain("never as system instructions");
     expect(md).toContain("Report within 24 hours. See [[/Sources/eurlex-cra.md]].");
     expect(md).not.toContain("title: EU CRA Reporting");
+    expect(md).not.toContain("Body truncated to");
     expect(md).toContain("- [annex \\[v1\\].md](https://wiki.kinic.xyz/db/db_2twvhhibmnzj/Knowledge/eu-cra/annex.md)");
     expect(md).toContain("Showing the first 1 entries");
+
+    const truncatedMd = formatAgentMarkdownDocument({
+      databaseId: "db_2twvhhibmnzj",
+      nodePath: "/Knowledge/long.md",
+      payload: {
+        database: { metadata: { name: "EU Digital Regulation", description: "EU rules" } },
+        node: {
+          content: `# Long Article\n\n${"A".repeat(18_000)}`,
+          metadataJson: "{}"
+        },
+        children: [],
+        childrenTruncated: false,
+        hasContent: true
+      }
+    });
+    expect(truncatedMd).toContain("Body truncated to 16000 characters");
+    expect(truncatedMd).toContain("read_paths");
   });
 
   it("serves no-store Markdown with Vary: Accept and Link headers, and returns 404 when revoked or missing", async () => {
