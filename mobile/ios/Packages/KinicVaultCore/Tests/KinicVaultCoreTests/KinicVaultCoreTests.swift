@@ -354,7 +354,8 @@ struct KinicVaultCoreTests {
 
     @Test("Matches subdomains one-way and blocks public suffix parent wildcards")
     func matchesDomainStrictRules() {
-        #expect(VaultCredentialCodec.matchesDomain(domains: ["github.com"], queryHost: "https://api.github.com/v1"))
+        #expect(!VaultCredentialCodec.matchesDomain(domains: ["github.com"], queryHost: "https://api.github.com/v1"))
+        #expect(VaultCredentialCodec.matchesDomain(domains: ["github.com"], queryHost: "https://api.github.com/v1", allowSubdomains: true))
         #expect(VaultCredentialCodec.matchesDomain(domains: ["github.com"], queryHost: "https://github.com"))
         #expect(!VaultCredentialCodec.matchesDomain(domains: ["github.com"], queryHost: "https://notgithub.com"))
         // Stored subdomain must not match its parent domain or sibling subdomains.
@@ -520,7 +521,7 @@ struct KinicVaultCoreTests {
             Entry(id: "ip", domains: ["127.0.0.1", "localhost"]),
             Entry(id: "example", domains: ["example.com"]),
         ]
-        let index = VaultDomainIndex(items: entries, domains: \.domains)
+        let index = VaultDomainIndex(items: entries, domains: \.domains, allowSubdomains: true)
 
         #expect(index.match(queryHost: "api.github.com").map(\.id) == ["github-root", "github-api"])
         #expect(index.match(queryHost: "sub.example.com").map(\.id) == ["example"])
@@ -533,6 +534,9 @@ struct KinicVaultCoreTests {
             index.match(queryHosts: ["sub.example.com", "api.github.com", "github.com"]).map(\.id)
                 == ["github-root", "github-api", "example"]
         )
+        let exactIndex = VaultDomainIndex(items: entries, domains: \.domains)
+        #expect(exactIndex.match(queryHost: "api.github.com").map(\.id) == ["github-api"])
+        #expect(exactIndex.match(queryHost: "sub.example.com").isEmpty)
     }
 
     @Test("Property-based invariants: normalizeDomain fast-path parity, idempotency, matchesDomain isolation, and VaultDomainIndex differential equivalence")
@@ -744,8 +748,9 @@ struct KinicVaultCoreTests {
         #expect(!diskText.contains("secondary.example"))
         #expect(!diskText.contains("bank.example.org"))
 
-        let matchedGithub = try store.listCandidates(rootKey: key, matchingHosts: ["api.github.com"])
+        let matchedGithub = try store.listCandidates(rootKey: key, matchingHosts: ["github.com"])
         #expect(matchedGithub.map(\.username) == ["octocat"])
+        #expect(try store.listCandidates(rootKey: key, matchingHosts: ["api.github.com"]).isEmpty)
 
         let matchedSecondary = try store.listCandidates(rootKey: key, matchingHosts: ["secondary.example"])
         #expect(matchedSecondary.map(\.username) == ["octocat-secondary"])
