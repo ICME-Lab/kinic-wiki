@@ -45,7 +45,10 @@ export async function handleOffscreenMessage(message: Record<string, unknown>): 
     case "get-login-matches-for-url":
       return engine.getLoginMatchesForUrl(typeof message.url === "string" ? message.url : "");
     case "read-login-for-url":
-      return engine.readLoginForUrl(message.target as VaultLoginTarget, String(message.url ?? ""));
+      return engine.readLoginForUrl(
+        (message.loginTarget ?? message.target) as VaultLoginTarget,
+        String(message.url ?? "")
+      );
     case "get-matches-for-url":
       return engine.getMatchesForUrl(typeof message.url === "string" ? message.url : "");
     case "read-item":

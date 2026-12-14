@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { markdownBody, wikiSeoNodeSummary } from "./wiki-seo";
+import { extractInternalSeoWikiLinks, markdownBody, wikiSeoNodeSummary } from "./wiki-seo";
 import type { WikiNode } from "./types";
 
 function node(content: string, metadataJson = "{}"): WikiNode {
@@ -36,5 +36,28 @@ describe("bounded SEO summaries", () => {
 
   it("keeps folder descriptions and the database fallback title", () => {
     expect(wikiSeoNodeSummary(null, "/Knowledge", null, [], "db_alpha").title).toBe("Knowledge - db_alpha");
+  });
+
+  it("extracts safe internal WikiLinks while rejecting external URLs, traversal, duplicates, and self-links", () => {
+    const content = [
+      "---",
+      "title: Index",
+      "---",
+      "- [[/Knowledge/eu/cra.md|EU CRA Rules]]",
+      "- [[/Knowledge/eu/cra.md#deadlines|Duplicate]]",
+      "- [[gdpr%20guide.md]]",
+      "- [[/Sources/eurlex-cra.md]]",
+      "- [[/Knowledge/eu/index.md|Self]]",
+      "- [[/Knowledge/../Private/secret.md]]",
+      "- [[/Knowledge/%2e%2e/Private/secret.md]]",
+      "- [[/Knowledge/bad%2fslash.md]]",
+      "- [[https://evil.example/phish.md]]",
+      "- [[javascript:alert(1)]]"
+    ].join("\n");
+    expect(extractInternalSeoWikiLinks(content, "/Knowledge/eu/index.md")).toEqual([
+      { path: "/Knowledge/eu/cra.md", label: "EU CRA Rules" },
+      { path: "/Knowledge/eu/gdpr guide.md", label: "gdpr guide" },
+      { path: "/Sources/eurlex-cra.md", label: "eurlex cra" }
+    ]);
   });
 });

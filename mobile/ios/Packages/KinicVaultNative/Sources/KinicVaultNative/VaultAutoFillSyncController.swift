@@ -109,7 +109,14 @@ public struct VaultAutoFillSyncPayload: Sendable {
             try keys.clear()
             try await publish([], ticket: ticket)
         }
-        let payload = try await load()
+        let payload: VaultAutoFillSyncPayload
+        do {
+            payload = try await load()
+        } catch VaultNativeError.snapshotTooLarge {
+            guard epoch == ticket else { throw CancellationError() }
+            try await disable()
+            throw VaultNativeError.snapshotTooLarge
+        }
         guard epoch == ticket else { throw CancellationError() }
         guard payload.snapshot.context == context else { throw VaultCryptoError.invalidContext }
         guard Self.fitsOfflineCache(payload.snapshot) else {

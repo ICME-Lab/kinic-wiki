@@ -119,16 +119,22 @@ export function parseCsv(rawText: string): string[][] {
   return rows.filter((entry) => entry.some((cell) => cell.trim().length > 0));
 }
 
-function escapeCsvCell(value: string): string {
-  if (/[",\r\n]/.test(value)) {
-    return `"${value.replaceAll('"', '""')}"`;
+function escapeCsvCell(value: string, neutralizeFormulas = true): string {
+  const safe =
+    neutralizeFormulas && /^[=+\-@\t\r\n]/.test(value) ? `'${value}` : value;
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replaceAll('"', '""')}"`;
   }
-  return value;
+  return safe;
 }
 
-export function formatCsv(rows: readonly (readonly string[])[]): string {
+export function formatCsv(
+  rows: readonly (readonly string[])[],
+  options?: { neutralizeFormulas?: boolean },
+): string {
+  const neutralizeFormulas = options?.neutralizeFormulas ?? true;
   return rows
-    .map((row) => row.map((cell) => escapeCsvCell(cell)).join(","))
+    .map((row) => row.map((cell) => escapeCsvCell(cell, neutralizeFormulas)).join(","))
     .join("\r\n");
 }
 

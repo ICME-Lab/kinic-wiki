@@ -249,24 +249,79 @@ function canMatchAsParentDomain(domain: string): boolean {
   return !NON_MATCHABLE_PARENT_DOMAINS.has(domain);
 }
 
+export function normalizeOrigin(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || /\s/.test(trimmed)) return null;
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
+    return null;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    return parsed.origin.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+export function matchesOrigin(
+  savedUrls: readonly string[] | undefined,
+  targetUrl: string,
+): boolean {
+  const targetOrigin = normalizeOrigin(targetUrl);
+  if (!targetOrigin || !savedUrls?.length) return false;
+  let targetParsed: URL;
+  try {
+    targetParsed = new URL(targetUrl);
+  } catch {
+    return false;
+  }
+  const targetHost = normalizeDomain(targetParsed.hostname);
+  const targetHasNonDefaultPort = targetParsed.port !== "";
+
+  for (let i = 0; i < savedUrls.length; i++) {
+    const raw = savedUrls[i]!;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    // If an explicit scheme is present, require exact HTTP(S) origin match (reject app-specific URIs).
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
+      const savedOrigin = normalizeOrigin(trimmed);
+      if (savedOrigin && savedOrigin === targetOrigin) return true;
+      continue;
+    }
+    // Host-only entries (no scheme/port) only match exact host on default port.
+    if (!targetHasNonDefaultPort && targetHost) {
+      const savedHost = normalizeDomain(trimmed);
+      if (savedHost && savedHost === targetHost) return true;
+    }
+  }
+  return false;
+}
+
 export function matchesDomain(
   domains: readonly string[] | undefined,
   queryHost: string,
+  options?: { allowSubdomains?: boolean },
 ): boolean {
   const target = normalizeDomain(queryHost);
   if (!target || !domains?.length) return false;
+  const allowSubdomains = options?.allowSubdomains === true;
   for (let i = 0; i < domains.length; i++) {
     const domain = normalizeDomain(domains[i]!);
     if (!domain) continue;
     if (domain === target) return true;
-    const diff = target.length - domain.length;
-    if (
-      diff > 1 &&
-      target.charCodeAt(diff - 1) === 46 &&
-      target.endsWith(domain) &&
-      canMatchAsParentDomain(domain)
-    ) {
-      return true;
+    if (allowSubdomains) {
+      const diff = target.length - domain.length;
+      if (
+        diff > 1 &&
+        target.charCodeAt(diff - 1) === 46 &&
+        target.endsWith(domain) &&
+        canMatchAsParentDomain(domain)
+      ) {
+        return true;
+      }
     }
   }
   return false;
@@ -283,7 +338,9 @@ export type DomainIndex<T> = {
 export function createDomainIndex<T>(
   items: readonly T[],
   getDomains: (item: T) => readonly string[] | undefined,
+  options?: { allowSubdomains?: boolean },
 ): DomainIndex<T> {
+  const allowSubdomains = options?.allowSubdomains === true;
   const exactMap = new Map<string, number[]>();
   const parentMap = new Map<string, number[]>();
 
@@ -301,7 +358,7 @@ export function createDomainIndex<T>(
         exactMap.set(domain, bucket);
       }
       bucket.push(idx);
-      if (canMatchAsParentDomain(domain)) {
+      if (allowSubdomains && canMatchAsParentDomain(domain)) {
         let pBucket = parentMap.get(domain);
         if (!pBucket) {
           pBucket = [];

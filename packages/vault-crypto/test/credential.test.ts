@@ -44,7 +44,10 @@ describe("credential schema and domain helpers", () => {
       "invalid",
     ]);
     expect(domains).toEqual(["github.com", "gist.github.com"]);
-    expect(matchesDomain(domains, "https://api.github.com/v1")).toBe(true);
+    expect(matchesDomain(domains, "https://api.github.com/v1")).toBe(false);
+    expect(
+      matchesDomain(domains, "https://api.github.com/v1", { allowSubdomains: true }),
+    ).toBe(true);
     expect(matchesDomain(domains, "https://github.com")).toBe(true);
     expect(matchesDomain(domains, "https://notgithub.com")).toBe(false);
     // Stored subdomain must not match its parent domain or sibling subdomains.

@@ -305,7 +305,10 @@ function showSaveBanner(prompt: SaveBannerPromptView): void {
   const headText = document.createElement("div");
   const badge = document.createElement("div");
   badge.className = "badge";
-  badge.textContent = "Kinic Vault";
+  const promptWithVault = prompt as typeof prompt & { vaultName?: string };
+  badge.textContent = promptWithVault.vaultName
+    ? `Kinic Vault · ${promptWithVault.vaultName}`
+    : "Kinic Vault";
   const heading = document.createElement("div");
   heading.className = "heading";
   heading.textContent =

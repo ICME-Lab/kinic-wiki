@@ -361,14 +361,18 @@ public enum VaultCredentialCodec {
         return !nonMatchableParentDomains.contains(domain)
     }
 
-    public static func matchesDomain(domains: [String]?, queryHost: String) -> Bool {
+    public static func matchesDomain(
+        domains: [String]?,
+        queryHost: String,
+        allowSubdomains: Bool = false
+    ) -> Bool {
         guard let target = normalizeDomain(queryHost), let domains, !domains.isEmpty else {
             return false
         }
         return domains.contains { raw in
             guard let domain = normalizeDomain(raw) else { return false }
             if domain == target { return true }
-            return canMatchAsParentDomain(domain) && target.hasSuffix(".\(domain)")
+            return allowSubdomains && canMatchAsParentDomain(domain) && target.hasSuffix(".\(domain)")
         }
     }
 
@@ -455,7 +459,7 @@ public struct VaultDomainIndex<Item> {
     private let exactMap: [String: [Int]]
     private let parentMap: [String: [Int]]
 
-    public init(items: [Item], domains getDomains: (Item) -> [String]) {
+    public init(items: [Item], domains getDomains: (Item) -> [String], allowSubdomains: Bool = false) {
         self.items = items
         var exact: [String: [Int]] = [:]
         var parent: [String: [Int]] = [:]
@@ -469,7 +473,7 @@ public struct VaultDomainIndex<Item> {
                       seen.insert(domain).inserted
                 else { continue }
                 exact[domain, default: []].append(index)
-                if VaultCredentialCodec.canMatchAsParentDomain(domain) {
+                if allowSubdomains && VaultCredentialCodec.canMatchAsParentDomain(domain) {
                     parent[domain, default: []].append(index)
                 }
             }

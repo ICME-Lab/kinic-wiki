@@ -22,6 +22,15 @@ export type WikiSeoNodeSummary = {
   textExcerpt: string;
 };
 
+export type WikiSeoInternalLink = {
+  path: string;
+  label: string;
+};
+
+const SEO_LINKABLE_ROOTS = ["/Knowledge/", "/Sources/", "/Skills/", "/Wiki/"] as const;
+const INTERNAL_WIKILINK_RE = /\[\[([^\]|#\r\n]+)(?:#[^\]|\r\n]*)?(?:\|([^\r\n\]]+))?\]\]/g;
+const MAX_SEO_LINK_LABEL_CHARS = 80;
+
 export function wikiSeoRouteFromSegments(segments: string[] | undefined): WikiSeoRoute {
   const path = segments && segments.length > 0 ? `/${segments.join("/")}` : "/Knowledge";
   return {
@@ -119,6 +128,74 @@ export function descriptionFromNode(node: Pick<WikiNode, "content" | "metadataJs
 
 export function markdownBody(content: string): string {
   return parseSeoNode({ content, metadataJson: "{}" }).body;
+}
+
+export function extractInternalSeoWikiLinks(
+  content: string,
+  currentPath = "/Knowledge",
+  maxLinks = 40
+): WikiSeoInternalLink[] {
+  const body = markdownBody(content);
+  if (!body || maxLinks <= 0) return [];
+
+  const baseDir = currentPath.endsWith(".md")
+    ? currentPath.slice(0, Math.max(0, currentPath.lastIndexOf("/"))) || "/Knowledge"
+    : currentPath.replace(/\/+$/, "") || "/Knowledge";
+
+  const seen = new Set<string>();
+  const links: WikiSeoInternalLink[] = [];
+
+  for (const match of body.matchAll(INTERNAL_WIKILINK_RE)) {
+    const rawTarget = match[1]?.trim() ?? "";
+    if (!rawTarget || /^[a-z][a-z0-9+.-]*:/i.test(rawTarget) || rawTarget.startsWith("//")) {
+      continue;
+    }
+    const candidate = rawTarget.startsWith("/") ? rawTarget : `${baseDir}/${rawTarget}`;
+    const rawSegments = candidate.split("/").filter(Boolean);
+    const segments: string[] = [];
+    let invalidSegment = false;
+    for (const rawSeg of rawSegments) {
+      let decoded = rawSeg;
+      try {
+        decoded = decodeURIComponent(rawSeg);
+      } catch {
+        invalidSegment = true;
+        break;
+      }
+      if (
+        !decoded ||
+        decoded === "." ||
+        decoded === ".." ||
+        decoded.includes("/") ||
+        decoded.includes("\\") ||
+        /\p{Cc}/u.test(decoded)
+      ) {
+        invalidSegment = true;
+        break;
+      }
+      segments.push(decoded);
+    }
+    if (invalidSegment || segments.length < 2) {
+      continue;
+    }
+    const normalizedPath = `/${segments.join("/")}`;
+    if (
+      normalizedPath === currentPath ||
+      seen.has(normalizedPath) ||
+      !SEO_LINKABLE_ROOTS.some((root) => normalizedPath.startsWith(root))
+    ) {
+      continue;
+    }
+    seen.add(normalizedPath);
+    const rawLabel = match[2]?.trim() || titleFromPath(normalizedPath);
+    links.push({
+      path: normalizedPath,
+      label: truncateText(rawLabel, MAX_SEO_LINK_LABEL_CHARS)
+    });
+    if (links.length >= maxLinks) break;
+  }
+
+  return links;
 }
 
 export function plainTextExcerpt(markdown: string, maxLength = MAX_DESCRIPTION_LENGTH): string {

@@ -583,9 +583,11 @@ jobs:
         run: |
           mkdir -p .canbench/wiki
           curl -fsSL --retry 3 --retry-delay 2 https://github.com/dfinity/pocketic/releases/download/16.1.0/pocket-ic-x86_64-linux.gz -o .canbench/wiki/pocket-ic.gz
+          echo "131219d90dcf9bf6f3ed8ee02d8f55504ea24a6db382f5680675b7bd6b7ed3bf  .canbench/wiki/pocket-ic.gz" | sha256sum -c -
           gzip -dc .canbench/wiki/pocket-ic.gz > .canbench/wiki/pocket-ic
           rm .canbench/wiki/pocket-ic.gz
           chmod +x .canbench/wiki/pocket-ic
+          echo "b44e1eccd66e02328146b3e209e3403e3a3428a25d25555aca2f67500e5ae9db  .canbench/wiki/pocket-ic" | sha256sum -c -
           test "$(.canbench/wiki/pocket-ic --version)" = "pocket-ic-server 16.1.0"
       - name: Verify Wiki SQL policy and node reads against release Wasm
         env:
@@ -837,10 +839,12 @@ jobs:
         run: |
           if [[ ! -x target/tools/pocket-ic ]]; then
             curl -fsSL --retry 3 https://github.com/dfinity/pocketic/releases/download/16.1.0/pocket-ic-x86_64-linux.gz -o target/tools/pocket-ic.gz
+            echo "131219d90dcf9bf6f3ed8ee02d8f55504ea24a6db382f5680675b7bd6b7ed3bf  target/tools/pocket-ic.gz" | sha256sum -c -
             gzip -dc target/tools/pocket-ic.gz > target/tools/pocket-ic
             chmod +x target/tools/pocket-ic
             rm -f target/tools/pocket-ic.gz
           fi
+          echo "b44e1eccd66e02328146b3e209e3403e3a3428a25d25555aca2f67500e5ae9db  target/tools/pocket-ic" | sha256sum -c -
           test "$(target/tools/pocket-ic --version)" = "pocket-ic-server 16.1.0"
       - name: Actual dedicated Wasm protocol acceptance
         env:

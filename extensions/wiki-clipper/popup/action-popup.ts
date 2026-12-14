@@ -2,7 +2,7 @@
 // What: Interactive popup UI for Kinic Vault Chrome extension (auth, autofill, CRUD, generator, settings).
 // Why: Run Internet Identity login directly from user click activation and keep secrets out of persistent storage.
 import {
-  matchesDomain,
+  matchesOrigin,
   normalizeDomain
 } from "@kinic/vault-crypto/credential";
 import { isWebOriginFillable } from "../src/vault/form-detector.ts";
@@ -478,7 +478,7 @@ function renderDetail(): void {
 
   if (item.summary.kind === "credential" && isWebOriginFillable(activeTabUrl)) {
     const activeDomain = normalizeDomain(activeTabUrl);
-    const sameSite = matchesDomain([item.url, ...item.urls], activeTabUrl);
+    const sameSite = matchesOrigin([item.url, ...item.urls], activeTabUrl);
     const targetOrigin = new URL(activeTabUrl).origin;
     const fillBtn = document.createElement("button");
     fillBtn.className = sameSite ? "btn primary full" : "btn secondary full";

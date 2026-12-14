@@ -52,11 +52,12 @@ test("Vault popup starts and keeps account selection, generator, and editor conn
     setServiceWorkerDepsForTest({
       extensionId: () => "kinic-test",
       queryActiveTab: async () => ({ id: 1, url: loginUrl }),
-      offscreenBridge: async ({ type, target, url }) => {
+      offscreenBridge: async ({ type, loginTarget, target, url }) => {
         if (type === "lock-vault") return { ok: true, result: { locked: true } };
         assert.equal(type, "read-login-for-url");
         assert.equal(url, loginUrl);
-        const account = accounts[target.loginIndex];
+        const selected = loginTarget ?? target;
+        const account = accounts[selected.loginIndex];
         assert.ok(account);
         return { ok: true, result: { ...account, totp: { code: "123456" } } };
       },
