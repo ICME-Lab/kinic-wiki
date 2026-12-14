@@ -3,7 +3,7 @@
 // Why: the public iOS overview handles product discovery while this page resolves operational questions.
 import { AppLink as Link } from "@/components/app-link";
 import { AdminContent } from "@/components/admin-shell";
-import { CheckCircle2, Clock3, Database, ExternalLink, History, KeyRound, Languages, Link2, RotateCcw, ShieldCheck, Smartphone } from "lucide-react";
+import { CheckCircle2, Clock3, Database, ExternalLink, History, KeyRound, Languages, LayoutGrid, Link2, LockKeyhole, RotateCcw, ShieldCheck, Smartphone } from "lucide-react";
 
 const APP_STORE_URL = "https://apps.apple.com/us/app/kinicwiki-ai-memory/id6785718977";
 
@@ -224,6 +224,30 @@ export default function IOSGuidePage() {
               );
             })}
           </div>
+        </section>
+
+        <section aria-label="Work Items and Kinic Vault setup" className="grid min-w-0 gap-4 lg:grid-cols-2">
+          <article className="rounded-2xl border border-line bg-white p-5 sm:p-7">
+            <div className="flex items-center gap-2">
+              <LayoutGrid aria-hidden className="text-accent" size={19} />
+              <p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-accentText">Home &amp; Widget</p>
+            </div>
+            <h2 className="mt-2 text-xl font-semibold tracking-[-0.02em] text-ink">Work Items &amp; Home Screen widget.</h2>
+            <p className="mt-2.5 text-sm leading-6 text-muted">
+              Create work items from the <strong>Home</strong> tab or directly from the Share Sheet with a URL and optional note. Add the <strong>KinicWiki</strong> widget to your Home Screen to view the newest open items for a selected database offline.
+            </p>
+          </article>
+
+          <article className="rounded-2xl border border-line bg-white p-5 sm:p-7">
+            <div className="flex items-center gap-2">
+              <LockKeyhole aria-hidden className="text-accent" size={19} />
+              <p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-accentText">Vault &amp; AutoFill</p>
+            </div>
+            <h2 className="mt-2 text-xl font-semibold tracking-[-0.02em] text-ink">Set up Kinic Vault &amp; iOS AutoFill.</h2>
+            <p className="mt-2.5 text-sm leading-6 text-muted">
+              Open the <strong>Vault</strong> tab and sign in with Internet Identity to store encrypted logins, generated passwords, secure notes, and <code>.env</code> secrets with Face ID or passcode unlock. To autofill logins in Safari and apps, enable <strong>KinicWiki</strong> in <strong>iOS Settings → General → AutoFill &amp; Passwords</strong>.
+            </p>
+          </article>
         </section>
 
         <section className="flex min-w-0 flex-col justify-between gap-5 rounded-2xl border border-line bg-white p-5 sm:flex-row sm:items-center sm:p-7">

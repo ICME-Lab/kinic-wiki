@@ -73,7 +73,7 @@ if (globalThis.chrome?.runtime?.onMessage) {
     if (message?.type === "wiki-capture-current-tab") {
       chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
         if (!tab) return sendResponse({ ok: false, error: "No active tab." });
-        return handleActionClick(tab).then(() => sendResponse({ ok: true }));
+        return handleActionClick(tab).then((outcome) => sendResponse(outcome));
       }).catch((error) => {
         sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) });
       });
@@ -856,11 +856,20 @@ async function ensureOffscreen() {
     documentUrls: [url]
   });
   if (contexts.length > 0) return;
-  await chrome.offscreen.createDocument({
-    url: "offscreen/offscreen.html",
-    reasons: [chrome.offscreen.Reason.DOM_PARSER],
-    justification: "Run Internet Identity and authenticated VFS calls in a DOM context."
-  });
+  try {
+    await chrome.offscreen.createDocument({
+      url: "offscreen/offscreen.html",
+      reasons: [chrome.offscreen.Reason.DOM_PARSER],
+      justification: "Run Internet Identity and authenticated VFS calls in a DOM context."
+    });
+  } catch (error) {
+    const retryContexts = await chrome.runtime.getContexts({
+      contextTypes: ["OFFSCREEN_DOCUMENT"],
+      documentUrls: [url]
+    });
+    if (retryContexts.length > 0) return;
+    throw error;
+  }
 }
 
 export function validateSaveSource(capture, sender) {

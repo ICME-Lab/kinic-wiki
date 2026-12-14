@@ -248,7 +248,7 @@ function MarketplaceFilterBar({
         <Input id="market-max-price" className="h-10 rounded-lg bg-white font-mono text-xs lg:w-36" inputMode="decimal" placeholder="0.5 KINIC" value={max} onChange={onMaxChange} />
       </form>
       <p className="text-xs text-muted">
-        {loadedCount > 0 ? `${resultCount} of ${loadedCount} loaded listings` : "Sorted and filtered on the client."}
+        {loadedCount > 0 ? `${resultCount} of ${loadedCount} loaded listings` : "Filter loaded listings by keyword or max price."}
       </p>
 
       <div className="flex flex-wrap gap-2">

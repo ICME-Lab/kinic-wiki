@@ -74,11 +74,12 @@ export async function handleOffscreenMessage(message: Record<string, unknown>): 
 
 declare const chrome: {
   runtime?: {
+    id?: string;
     onMessage?: {
       addListener: (
         cb: (
           message: Record<string, unknown>,
-          sender: unknown,
+          sender: { id?: string; tab?: unknown; url?: string },
           sendResponse: (response: unknown) => void
         ) => boolean
       ) => void;
@@ -86,9 +87,24 @@ declare const chrome: {
   };
 };
 
+export function isTrustedOffscreenSender(
+  sender: { id?: string; tab?: unknown; url?: string } | null | undefined,
+  runtimeId: string | undefined = typeof chrome !== "undefined" ? chrome.runtime?.id : undefined
+): boolean {
+  if (!sender || !runtimeId || sender.id !== runtimeId) return false;
+  // Reject content scripts (which always have a tab) and any non-extension context.
+  if (sender.tab) return false;
+  if (sender.url && !sender.url.startsWith(`chrome-extension://${runtimeId}/`)) return false;
+  return true;
+}
+
 if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
-  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message?.target !== "vault-offscreen") return false;
+    if (!isTrustedOffscreenSender(sender)) {
+      sendResponse({ ok: false, error: "Unauthorized sender." });
+      return false;
+    }
     handleOffscreenMessage(message).then(
       (result) => sendResponse({ ok: true, result }),
       (error) =>
