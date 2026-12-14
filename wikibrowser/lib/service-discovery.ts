@@ -44,7 +44,7 @@ export function buildMcpDiscoveryManifest() {
         authentication: "oauth2",
         readOnly: false,
         description:
-          "OAuth-authenticated read/write personal AI memory, Knowledge/Skills/Sessions stores, and team wiki backed by Internet Identity."
+          "OAuth-authenticated access to personal AI memory, Knowledge/Skills/Sessions stores, and team wiki backed by Internet Identity. Writes require Actions & questions consent and a writable database role."
       }
     ],
     cli: {

@@ -3,7 +3,7 @@
 // Why: Give visitors, teammates, and partners one scannable, accurate catalog showing what is live today and how each piece fits.
 
 import { AppLink as Link } from "@/components/app-link";
-import { PRODUCT_CATALOG_ITEMS } from "@/lib/public-hub";
+import { CURATED_HUB_DATABASE_IDS, PRODUCT_CATALOG_ITEMS } from "@/lib/public-hub";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import {
@@ -26,6 +26,7 @@ import {
 const APP_STORE_URL = "https://apps.apple.com/us/app/kinicwiki-ai-memory/id6785718977";
 const CLIPPER_STORE_URL = "https://chromewebstore.google.com/detail/kinic-wiki-clipper/moebdnadaffhlddnhifmmdoecifhcbdi";
 const VAULT_ORIGIN = "https://vault.kinic.xyz";
+const HUB_PACK_COUNT = CURATED_HUB_DATABASE_IDS.size;
 
 const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2";
 const navLinkBase = `hidden min-h-10 items-center rounded-full px-3.5 text-sm font-medium no-underline transition-colors ${focusRing}`;
@@ -92,8 +93,8 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     section: "flagship",
     icon: LockKeyhole,
     badge: "Flagship · Human-Only Secrets",
-    tagline: "Client-encrypted secrets off-limits to every AI.",
-    summary: "Isolated vault for credentials and developer secrets — encrypted on your device before anything touches the network.",
+    tagline: "Client-encrypted secrets isolated from Wiki AI connectors.",
+    summary: "Separate canister and origin for credentials and developer secrets — documents and files are encrypted on authorized devices before upload.",
     highlights: [
       "Passwords, .env secrets, private notes, and encrypted files",
       "Structured Web & iOS .env editor plus diskless CLI run",
@@ -124,7 +125,7 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     section: "surfaces",
     icon: Globe2,
     badge: "Live · Free",
-    summary: "19 verified rule packs across Law & Tax, Payments & Stores, Security & Cloud, and AI & Web3.",
+    summary: `${HUB_PACK_COUNT} rule packs grounded in official sources across Law & Tax, Payments & Stores, Security & Cloud, and AI & Web3.`,
     highlights: [
       "Grounded in primary official docs with source citations",
       "Free zero-login MCP & llms.txt ready for any AI",
@@ -279,7 +280,7 @@ export default function ProductsPage() {
             </p>
             <h1 className="mt-6 text-[2.25rem] font-semibold leading-[1.04] tracking-[-0.045em] text-ink sm:text-6xl lg:text-[5rem]">
               Everything we build
-              <span className="block text-muted">for verified AI memory.</span>
+              <span className="block text-muted">for user-owned AI memory.</span>
             </h1>
             <p className="mt-5 max-w-2xl text-base leading-7 text-muted sm:text-lg sm:leading-8">
               Save sources and notes once, reuse them with citations across ChatGPT, Claude Code, and iOS — while keeping passwords and{" "}
@@ -450,7 +451,7 @@ export default function ProductsPage() {
                   Start with one free memory.
                 </h2>
                 <p className="mt-3 max-w-xl text-sm leading-6 text-onAction/70 sm:text-base">
-                  Create a database in your browser, then connect ChatGPT &amp; Codex, Claude Code, iOS, or Vault whenever you need them.
+                  Create your Wiki database and connect ChatGPT &amp; Codex, Claude Code, or iOS — and open a separate Vault for secrets you keep outside AI.
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-3">

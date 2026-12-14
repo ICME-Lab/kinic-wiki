@@ -44,18 +44,18 @@ const vaultCapabilities = [
 const comparisonRows = [
   {
     aspect: "Best for",
-    wiki: "Notes, docs, and verified Law & Tax packs you want AI to read",
+    wiki: "Notes, docs, and cited Law & Tax packs you want AI to read",
     vault: "Passwords, .env keys, private files, and records AI should never see"
   },
   {
     aspect: "AI / MCP access",
     wiki: "Yes — ChatGPT, Codex, Claude Code, Cursor, CLI, and iOS",
-    vault: "Never — human-only decryption across Web, iOS, Chrome, and CLI"
+    vault: "No Wiki AI or MCP connector access — decrypted on authorized devices"
   },
   {
     aspect: "Encryption",
     wiki: "Role-based access control (Owner, Writer, Reader)",
-    vault: "End-to-end client-side encryption — unlocked only on your devices"
+    vault: "Client-side encryption for documents & files on authorized devices (Vault display name stays plaintext)"
   },
   {
     aspect: "Workspace",
@@ -152,7 +152,7 @@ export default function VaultPage() {
             What belongs in Private Vault.
           </h2>
           <p className="mt-3 max-w-xl text-base leading-7 text-muted">
-            Everything encrypted on your device before it ever leaves your browser, phone, or terminal.
+            Documents, secrets, and attachments are encrypted on authorized devices before upload — isolated from Wiki AI connectors.
           </p>
           <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {vaultCapabilities.map((item) => {

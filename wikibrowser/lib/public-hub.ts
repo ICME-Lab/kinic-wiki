@@ -164,11 +164,11 @@ export type PendingHubClip = {
 
 export function buildGroundedPromptForAi(question: string, groups: readonly HubPromptResultGroup[]): string {
   const lines: string[] = [
-    "Answer my question using ONLY the verified primary-source notes below from Kinic Wiki Knowledge Hub. Cite the source paths and flag anything not covered by the notes.",
+    "Answer my question using ONLY the Knowledge Hub excerpts below. Cite each note path, distinguish reference summaries from original primary sources, and flag anything the excerpts do not establish.",
     "",
     `Question: ${question.trim()}`,
     "",
-    "Verified source notes:"
+    "Knowledge Hub excerpts:"
   ];
   for (const group of groups) {
     lines.push("", `### Pack: ${group.databaseName} (${group.databaseId})`);
@@ -225,11 +225,11 @@ export function buildAiChatLaunchUrls(
   groups: readonly HubPromptResultGroup[]
 ): { chatgpt: string; claude: string } {
   const lines: string[] = [
-    "Answer using ONLY these verified Kinic Wiki Knowledge Hub notes and cite each source path:",
+    "Answer using ONLY these Kinic Wiki Knowledge Hub excerpts (cite each note path and distinguish summaries from original sources):",
     "",
     `Question: ${question.trim().slice(0, MAX_SHARE_QUERY_CHARS)}`,
     "",
-    "Sources:"
+    "Excerpts:"
   ];
   for (const group of groups.slice(0, 3)) {
     for (const node of group.nodes.slice(0, 2)) {
@@ -290,7 +290,7 @@ export function buildHubClipMarkdown(clip: PendingHubClip, now: Date = new Date(
     `# ${title}`,
     "",
     `- **Pack**: ${clip.databaseName}`,
-    `- **Primary source note**: [${escapedLabel}](${fullUrl})`,
+    `- **Knowledge Hub reference**: [${escapedLabel}](${fullUrl})`,
     clip.question.trim() ? `- **Saved while checking**: ${clip.question.trim()}` : null,
     "",
     "## Key excerpt",
@@ -546,7 +546,7 @@ export function formatLlmsTxt(
   const lines: string[] = [
     "# Kinic Wiki",
     "",
-    "> Canister-backed AI agent memory, editable four-store wiki, encrypted .env secrets vault, and free primary-source Knowledge Hub with citations attached to every answer.",
+    "> User-owned, portable AI memory in editable Markdown, client-encrypted .env secrets vault, and free curated Knowledge Hub with source references.",
     "",
     "## Free Public Knowledge Hub MCP (No Auth Required)",
     "",
@@ -554,7 +554,7 @@ export function formatLlmsTxt(
     `- Per-Database Public MCP (Streamable HTTP, read-only): https://wiki-mcp.kinic.xyz/mcp`,
     `- Claude Code: \`${CLAUDE_MCP_ADD_COMMAND}\``,
     `- Codex CLI: \`${CODEX_MCP_ADD_COMMAND}\``,
-    "- Recommended Tools: `ask_hub` (automatic routing across all public datasets with primary-source evidence), `read_paths` (read exact `/Knowledge/...` or `/Sources/...` pages), `search`, `find_databases`.",
+    "- Recommended Tools: `ask_hub` (search curated public datasets and retrieve matching context with source references when available), `read_paths` (read exact `/Knowledge/...` or `/Sources/...` pages), `search`, `find_databases`.",
     "- Topics Covered: EU Digital Regulation (EU AI Act, GDPR, CRA, Data Act, DORA, NIS2, MiCA, DSA), US Startup & Privacy (Delaware C-Corp, 83(b), IRS Form 5472, CCPA/CPRA), Japan Tax & Qualified Invoice (インボイス制度・2割特例), App Store / Google Play / Chrome review rules, Stripe SaaS billing, OWASP web security & OAuth 2.0 PKCE, Cloudflare Workers & `cf` CLI, MCP & OAuth 2.1 / RFC 9728, and ICP canister development.",
     "",
     "## Persistent AI Agent Memory, Personal Wiki & Vault",
@@ -661,7 +661,7 @@ export function buildLandingJsonLd(origin = SITE_ORIGIN): Record<string, unknown
         "@type": "SoftwareApplication",
         name: "Kinic Wiki",
         url: normalizedOrigin,
-        description: "Verified law & tax knowledge packs and personal editable AI memory for Claude, ChatGPT, Cursor, Codex, and iOS.",
+        description: "Portable, user-owned AI memory and cited law & tax knowledge packs grounded in official sources for Claude, ChatGPT, Cursor, Codex, and iOS.",
         applicationCategory: "DeveloperApplication",
         operatingSystem: "Web, iOS, macOS, Linux",
         offers: {
@@ -674,7 +674,7 @@ export function buildLandingJsonLd(origin = SITE_ORIGIN): Record<string, unknown
         "@type": "DataCatalog",
         name: "Kinic Wiki Public Knowledge Hub",
         url: `${normalizedOrigin}/#knowledge-hub`,
-        description: "Free, read-only primary-source law, tax, security, and platform regulation packs accessible via zero-auth MCP.",
+        description: "Free, read-only law, tax, security, and platform regulation packs grounded in official sources, accessible via zero-auth MCP.",
         isAccessibleForFree: true,
         dataset: FEATURED_HUB_PACKS.map((pack) => ({
           "@type": "Dataset",

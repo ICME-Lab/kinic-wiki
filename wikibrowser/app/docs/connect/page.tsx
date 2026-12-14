@@ -56,7 +56,7 @@ export default function ConnectAiDocsPage() {
           </div>
           <h1 className="mt-3 text-3xl font-semibold leading-tight text-ink">Connect Kinic Wiki to your AI</h1>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-muted">
-            Connect your private Kinic Wiki databases to ChatGPT, Codex, and Claude Code with Internet Identity OAuth, or attach the free no-login Public Knowledge Hub for verified law, tax, and technical reference packs.
+            Connect your private Kinic Wiki databases to ChatGPT, Codex, and Claude Code with Internet Identity OAuth, or attach the free no-login Public Knowledge Hub for cited law, tax, and technical reference packs grounded in official sources.
           </p>
         </AdminPanel>
 
@@ -135,7 +135,7 @@ export default function ConnectAiDocsPage() {
               <h2 className="text-xl font-semibold text-ink">Public Knowledge Hub (Free, No Login)</h2>
             </div>
             <span className="rounded-full bg-paper px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-muted ring-1 ring-line">
-              {HUB_PACK_COUNT} Verified Packs · Read-only
+              {HUB_PACK_COUNT} Curated Packs · Read-only
             </span>
           </div>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-muted">
