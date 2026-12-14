@@ -1,6 +1,7 @@
 import { createStartHandler, defaultStreamHandler } from "@tanstack/react-start/server";
 import { createServerEntry } from "@tanstack/react-start/server-entry";
 import { env } from "cloudflare:workers";
+import { agentMarkdownResponse } from "../lib/agent-markdown";
 import { serviceDiscoveryResponse } from "../lib/service-discovery";
 
 const startFetch = createStartHandler(defaultStreamHandler);
@@ -21,13 +22,16 @@ const PUBLIC_CACHE_RULES: PublicCacheRule[] = [
 
 export default createServerEntry({
   async fetch(request) {
-    const discovery = serviceDiscoveryResponse(request, env.KINIC_WIKI_CANISTER_ID);
+    const discovery = serviceDiscoveryResponse(request, env.KINIC_WIKI_CANISTER_ID, env.KINIC_DEPLOYMENT_ENV);
     if (discovery) return applyStaging(discovery);
     const url = new URL(request.url);
     if (url.hostname === "kinic.xyz") {
       url.hostname = "wiki.kinic.xyz";
       return Response.redirect(url, 308);
     }
+
+    const markdown = await agentMarkdownResponse(request, env.KINIC_WIKI_CANISTER_ID);
+    if (markdown) return applyStaging(markdown);
 
     if (url.pathname.startsWith("/api/assistant/native/")) {
       if (!env.WIKI_ASSISTANT) return Response.json({ error: "assistant_not_configured" }, { status: 503, headers: { "cache-control": "no-store" } });
@@ -62,6 +66,7 @@ export default createServerEntry({
     if (url.pathname.startsWith("/db/")) {
       const headers = new Headers(response.headers);
       headers.set("Cache-Control", "no-store");
+      headers.append("Vary", "Accept");
       return applyStaging(new Response(response.body, { status: response.status, statusText: response.statusText, headers }));
     }
     return applyStaging(response);

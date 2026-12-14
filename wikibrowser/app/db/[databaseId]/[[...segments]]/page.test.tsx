@@ -46,6 +46,11 @@ describe("public article SEO page", () => {
     expect(head.meta).toContainEqual({ title: data.summary.title });
     expect(head.meta).toContainEqual({ name: "description", content: data.summary.description });
     expect(head.links[0].href).toBe("https://wiki.kinic.xyz/db/db_alpha/Knowledge/note.md");
+    expect(head.links).toContainEqual({
+      rel: "alternate",
+      type: "text/markdown",
+      href: "https://wiki.kinic.xyz/db/db_alpha/Knowledge/note.md?format=md"
+    });
     expect(head.meta).toContainEqual({ property: "og:url", content: "https://wiki.kinic.xyz/db/db_alpha/Knowledge/note.md" });
     expect(head.meta).toContainEqual({ property: "og:image", content: "https://wiki.kinic.xyz/db/db_alpha/opengraph-image" });
     expect(head.meta).toContainEqual({ name: "twitter:image", content: "https://wiki.kinic.xyz/db/db_alpha/twitter-image" });
@@ -96,5 +101,16 @@ describe("public article SEO page", () => {
     expect(wikiDatabaseHead(browserOnly).meta).toContainEqual({ name: "robots", content: "noindex,follow" });
     expect(wikiDatabaseHead(browserOnly).scripts).toEqual([]);
     expect(api.readNode).not.toHaveBeenCalled();
+  });
+
+  it("renders internal WikiLinks as crawlable HTML anchors without linking external URLs", async () => {
+    api.readNode.mockResolvedValue(
+      node("# Overview\nRead [[/Knowledge/subtopic.md|Subtopic Guide]] and [Spam](https://spam.example)")
+    );
+    const data = await loadWikiDatabasePageData("db_alpha", ["Knowledge", "note.md"]);
+    const html = renderToStaticMarkup(<WikiDatabaseDocument data={data} />);
+    expect(html).toContain('href="/db/db_alpha/Knowledge/subtopic.md"');
+    expect(html).toContain("Subtopic Guide");
+    expect(html).not.toContain('href="https://spam.example"');
   });
 });

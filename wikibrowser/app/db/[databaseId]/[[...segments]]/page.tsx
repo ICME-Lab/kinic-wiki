@@ -7,7 +7,13 @@ import { buildWikiDatabaseJsonLd, PUBLIC_HUB_MCP_URL, serializeJsonLd, SITE_ORIG
 import { databaseRouteBase } from "@/lib/share-links";
 import type { ChildNode } from "@/lib/types";
 import { fetchPublicSeoPayload } from "@/lib/public-seo-http";
-import { wikiSeoNodeSummary, wikiSeoRouteFromSegments, type WikiSeoNodeSummary } from "@/lib/wiki-seo";
+import {
+  extractInternalSeoWikiLinks,
+  wikiSeoNodeSummary,
+  wikiSeoRouteFromSegments,
+  type WikiSeoInternalLink,
+  type WikiSeoNodeSummary
+} from "@/lib/wiki-seo";
 
 type WikiDatabasePageProps = {
   params: Promise<{
@@ -17,6 +23,7 @@ type WikiDatabasePageProps = {
 };
 
 const MAX_SEO_CHILDREN = 100;
+const MAX_SEO_RELATED_LINKS = 40;
 
 export async function generateMetadata({ params }: WikiDatabasePageProps): Promise<Record<string, unknown>> {
   const { databaseId, segments } = await params;
@@ -82,6 +89,7 @@ export type WikiDatabasePageData = {
   hasContent: boolean;
   children: Pick<ChildNode, "path" | "name">[];
   childrenTruncated: boolean;
+  relatedLinks: WikiSeoInternalLink[];
 };
 
 export async function loadWikiDatabasePageData(databaseId: string, segments?: string[]): Promise<WikiDatabasePageData> {
@@ -93,17 +101,22 @@ export async function loadWikiDatabasePageData(databaseId: string, segments?: st
   const summary = route.indexable
     ? wikiSeoNodeSummary(payload?.database ?? null, route.nodePath, renderNode, payload?.children ?? [], canonicalId)
     : { title: `Kinic Wiki: ${canonicalId}`, description: "Use the Kinic Wiki browser tools for search, graph, and help views.", textExcerpt: "" };
+  const relatedLinks =
+    route.indexable && renderNode
+      ? extractInternalSeoWikiLinks(renderNode.content, route.nodePath, MAX_SEO_RELATED_LINKS)
+      : [];
   // Serialize only the excerpt and visible links, never the complete VFS document.
   return {
     canisterId, databaseId: canonicalId, route, summary,
     hasContent: payload?.hasContent ?? false,
     children: (payload?.children ?? []).slice(0, MAX_SEO_CHILDREN).map(({ path, name }) => ({ path, name })),
-    childrenTruncated: payload?.childrenTruncated ?? false
+    childrenTruncated: payload?.childrenTruncated ?? false,
+    relatedLinks
   };
 }
 
 export function WikiDatabaseDocument({ data }: { data: WikiDatabasePageData }) {
-  const { canisterId, databaseId: canonicalId, route, summary, children, childrenTruncated } = data;
+  const { canisterId, databaseId: canonicalId, route, summary, children, childrenTruncated, relatedLinks } = data;
   if (!route.indexable || !data.hasContent) return null;
   return (
     <article className="wiki-seo-document markdown-body bg-canvas px-6 py-8 text-ink">
@@ -114,6 +127,18 @@ export function WikiDatabaseDocument({ data }: { data: WikiDatabasePageData }) {
       </header>
       <div className="mx-auto max-w-3xl">
         {summary.textExcerpt ? <p className="whitespace-pre-wrap break-words">{summary.textExcerpt}</p> : null}
+        {relatedLinks.length > 0 ? (
+          <nav aria-label="Linked wiki pages" className="mt-8 border-t border-line pt-6">
+            <h2>Linked wiki pages</h2>
+            <ul>
+              {relatedLinks.map((link) => (
+                <li key={link.path}>
+                  <a href={hrefForPath(canisterId, canonicalId, link.path)}>{link.label}</a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        ) : null}
         {children.length > 0 ? (
           <nav aria-label="Folder contents" className="mt-8 border-t border-line pt-6">
             <h2>Folder contents</h2>
@@ -182,7 +207,12 @@ export function wikiDatabaseHead(data: WikiDatabasePageData) {
       { name: "twitter:description", content: description },
       { name: "twitter:image", content: twitterImageUrl }
     ],
-    links: [{ rel: "canonical", href: canonicalUrl }],
+    links: [
+      { rel: "canonical", href: canonicalUrl },
+      ...(route.indexable && data.hasContent
+        ? [{ rel: "alternate", type: "text/markdown", href: `${canonicalUrl}?format=md` }]
+        : [])
+    ],
     scripts
   };
 }
