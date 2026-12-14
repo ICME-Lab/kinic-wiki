@@ -16,30 +16,38 @@ type SharedMemberBudgets = std::collections::HashMap<(Principal, Vec<u8>), (i64,
 thread_local! {
     static SHARED_MEMBER_BUDGETS: std::cell::RefCell<SharedMemberBudgets> =
         std::cell::RefCell::new(std::collections::HashMap::new());
-    static GLOBAL_CAPACITY_CACHE: std::cell::RefCell<Option<GlobalCapacity>> =
+    static GLOBAL_CAPACITY_CACHE: std::cell::RefCell<Option<(i64, GlobalCapacity)>> =
         const { std::cell::RefCell::new(None) };
 }
 
-fn compute_global_capacity() -> Result<GlobalCapacity> {
-    crate::state::transaction(|db| {
-        let mut capacity = vault_store::content::global_capacity(db)?;
-        let accounting = crate::capacity::accounting_reserved(db)?;
-        capacity.used = capacity
-            .used
-            .checked_add(accounting)
-            .ok_or(Error::Storage)?;
-        capacity.accounting_reserved = capacity
-            .accounting_reserved
-            .checked_add(accounting)
-            .ok_or(Error::Storage)?;
-        Ok(capacity)
-    })
+fn db_total_changes(db: &Connection) -> Result<i64> {
+    db.query_row(
+        "SELECT total_changes()",
+        kinic_sqlite_compat::params![],
+        |r| kinic_sqlite_compat::row_get(r, 0),
+    )
+    .map_err(|_| Error::Storage)
+}
+
+fn compute_global_capacity_in(db: &Connection) -> Result<(i64, GlobalCapacity)> {
+    let changes = db_total_changes(db)?;
+    let mut capacity = vault_store::content::global_capacity(db)?;
+    let accounting = crate::capacity::accounting_reserved(db)?;
+    capacity.used = capacity
+        .used
+        .checked_add(accounting)
+        .ok_or(Error::Storage)?;
+    capacity.accounting_reserved = capacity
+        .accounting_reserved
+        .checked_add(accounting)
+        .ok_or(Error::Storage)?;
+    Ok((changes, capacity))
 }
 
 pub(crate) fn refresh_global_capacity_cache() {
-    if let Ok(capacity) = compute_global_capacity() {
+    if let Ok(entry) = crate::state::transaction(compute_global_capacity_in) {
         GLOBAL_CAPACITY_CACHE.with(|cell| {
-            *cell.borrow_mut() = Some(capacity);
+            *cell.borrow_mut() = Some(entry);
         });
     }
 }
@@ -161,6 +169,7 @@ impl Vault {
                 .expect("Vault accounting failed");
         }
 
+        refresh_global_capacity_cache();
         result
     }
 }
@@ -366,18 +375,25 @@ async fn derive_vault_key(request: DeriveKey) -> Result<KeyReply> {
 fn mutate(request: Mutation) -> Result<MutationResult> {
     let env = Vault::capture_cleanup()?;
     let result = vault_service::mutate(&env, request);
-    let out = env.finish(result);
-    if out.is_ok() {
-        refresh_global_capacity_cache();
-    }
-    out
+    env.finish(result)
 }
 #[ic_cdk::query]
 fn global_capacity() -> Result<GlobalCapacity> {
-    if let Some(cached) = GLOBAL_CAPACITY_CACHE.with(|cell| cell.borrow().clone()) {
-        return Ok(cached);
-    }
-    compute_global_capacity()
+    crate::state::transaction(|db| {
+        let changes = db_total_changes(db)?;
+        if let Some(cached) = GLOBAL_CAPACITY_CACHE.with(|cell| {
+            cell.borrow().as_ref().and_then(|(cached_changes, cap)| {
+                if *cached_changes == changes {
+                    Some(cap.clone())
+                } else {
+                    None
+                }
+            })
+        }) {
+            return Ok(cached);
+        }
+        Ok(compute_global_capacity_in(db)?.1)
+    })
 }
 pub(crate) fn settle_key_reservation_for_owner(
     owner: OwnerContext,
