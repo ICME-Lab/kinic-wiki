@@ -9,7 +9,6 @@ import {
 import { decodeId, encodeId, type VaultIds } from "./routes";
 import { parseCredential } from "./credential";
 import { isEnvMetadata, parseEnvTextStrict } from "./env-secrets";
-import { isPassphraseMetadata, parsePassphrase } from "./passphrase";
 import {
   VaultReadOnly,
   type ReadOnlyContent,
@@ -154,9 +153,6 @@ export function VaultEmbedDocument({
           content = parsed.error
             ? { kind: "env", entries: [], error: parsed.error }
             : { kind: "env", entries: parsed.entries };
-        } else if (isPassphraseMetadata(item.metadata)) {
-          const parsed = parsePassphrase(text);
-          content = { kind: "passphrase", phrase: parsed.phrase, notes: parsed.notes };
         } else {
           content = { kind: "note", body: text };
         }
