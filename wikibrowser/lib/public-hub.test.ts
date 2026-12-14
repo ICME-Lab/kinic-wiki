@@ -126,6 +126,10 @@ describe("public-hub helpers", () => {
     );
     expect(out).toContain(PUBLIC_HUB_MCP_URL);
     expect(out).toContain(CLAUDE_MCP_ADD_COMMAND);
+    expect(out).toContain("https://wiki-private-mcp.kinic.xyz/mcp");
+    expect(out).toContain("npm install -g kinic-vfs-cli");
+    expect(out).toContain("https://wiki.kinic.xyz/.well-known/mcp.json");
+    expect(out).toContain("Accept: text/markdown");
     expect(out).toContain("- [EU \\[Digital\\] Pack](https://wiki.kinic.xyz/db/db_2twvhhibmnzj/Knowledge): See \\[fake\\]\\(\\)");
     expect(out).not.toContain("db_self_tagged_untrusted");
     expect(out).not.toContain("db_6s2zpppid3nk");

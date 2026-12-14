@@ -55,7 +55,7 @@ describe("service discovery", () => {
   it("serves HEAD, rejects writes, and retains staging robots headers", async () => {
     mocks.env.KINIC_WIKI_CANISTER_ID = ids[1];
     mocks.env.KINIC_DEPLOYMENT_ENV = "staging";
-    for (const path of ["ic-architecture", "ii-derivation-origin"]) {
+    for (const path of ["ic-architecture", "ii-derivation-origin", "mcp.json"]) {
       const url = `https://kinic.xyz/.well-known/${path}`;
       const head = await server.fetch(new Request(url, { method: "HEAD" }));
       expect(head.status).toBe(200);
@@ -66,6 +66,27 @@ describe("service discovery", () => {
       expect(post.headers.get("allow")).toBe("GET, HEAD");
     }
   });
+
+  it.each(["wiki.kinic.xyz", "kinic.xyz"])("publishes MCP server discovery manifest at %s/.well-known/mcp.json", async (host) => {
+    const response = await server.fetch(new Request(`https://${host}/.well-known/mcp.json`));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("application/json");
+    expect(response.headers.get("access-control-allow-origin")).toBe("*");
+    expect(response.headers.get("cache-control")).toContain("max-age=3600");
+    const manifest = (await response.json()) as {
+      llmsTxtUrl: string;
+      servers: Array<{ url: string }>;
+      cli: { npmPackage: string };
+    };
+    expect(manifest.llmsTxtUrl).toBe("https://wiki.kinic.xyz/llms.txt");
+    expect(manifest.servers.map((s) => s.url)).toEqual([
+      "https://wiki-mcp.kinic.xyz/hub/mcp",
+      "https://wiki-mcp.kinic.xyz/mcp",
+      "https://wiki-private-mcp.kinic.xyz/mcp"
+    ]);
+    expect(manifest.cli.npmPackage).toBe("kinic-vfs-cli");
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
 });
 
 describe("article response caching", () => {
@@ -73,6 +94,7 @@ describe("article response caching", () => {
     for (let i = 0; i < 2; i++) {
       const response = await server.fetch(new Request(`https://wiki.kinic.xyz${path}`));
       expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(response.headers.get("Vary")).toContain("Accept");
       expect(await response.text()).toBe("Article");
     }
     expect(mocks.fetch).toHaveBeenCalledTimes(2);

@@ -19,7 +19,11 @@ export const Route = createRootRoute({
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" }
     ],
-    links: [{ rel: "icon", href: "/kinic-mark.png" }]
+    links: [
+      { rel: "icon", href: "/kinic-mark.png" },
+      { rel: "alternate", type: "text/plain", href: "/llms.txt", title: "Kinic Wiki LLMs Index" },
+      { rel: "mcp-server", href: "/.well-known/mcp.json" }
+    ]
   }),
   notFoundComponent: NotFound,
   component: RootDocument

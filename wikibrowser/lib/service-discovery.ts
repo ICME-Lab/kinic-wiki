@@ -2,18 +2,88 @@ import { Principal } from "@icp-sdk/core/principal";
 
 const ARCHITECTURE_PATH = "/.well-known/ic-architecture";
 const DERIVATION_ORIGIN_PATH = "/.well-known/ii-derivation-origin";
+const MCP_DISCOVERY_PATH = "/.well-known/mcp.json";
+
+export function buildMcpDiscoveryManifest() {
+  return {
+    version: "1.0",
+    name: "Kinic Wiki",
+    description:
+      "Canister-backed AI agent memory, editable personal wiki, and free primary-source Public Knowledge Hub.",
+    websiteUrl: "https://wiki.kinic.xyz",
+    documentationUrl: "https://wiki.kinic.xyz/docs/connect",
+    llmsTxtUrl: "https://wiki.kinic.xyz/llms.txt",
+    servers: [
+      {
+        id: "io.github.ICME-Lab/kinic-wiki-hub",
+        name: "kinic-hub",
+        title: "Kinic Wiki Public Knowledge Hub",
+        url: "https://wiki-mcp.kinic.xyz/hub/mcp",
+        transport: "streamable-http",
+        authentication: "none",
+        readOnly: true,
+        description:
+          "Free, zero-auth MCP hub routing questions across primary-source EU/US/Japan law & tax, App Store/Play review, Stripe payments, OWASP security, Cloudflare Workers, MCP/OAuth 2.1, and ICP packs with citations."
+      },
+      {
+        id: "kinic-wiki-public",
+        name: "kinic-wiki-public",
+        title: "Kinic Wiki Public Database MCP",
+        url: "https://wiki-mcp.kinic.xyz/mcp",
+        transport: "streamable-http",
+        authentication: "none",
+        readOnly: true,
+        description: "Anonymous read-only MCP access to any public Kinic Wiki database by database_id."
+      },
+      {
+        id: "kinic-wiki-private",
+        name: "kinic-wiki-private",
+        title: "Kinic Wiki Private Memory MCP",
+        url: "https://wiki-private-mcp.kinic.xyz/mcp",
+        transport: "streamable-http",
+        authentication: "oauth2",
+        readOnly: false,
+        description:
+          "OAuth-authenticated read/write personal AI memory, Knowledge/Skills/Sessions stores, and team wiki backed by Internet Identity."
+      }
+    ],
+    cli: {
+      npmPackage: "kinic-vfs-cli",
+      installCommand: "npm install -g kinic-vfs-cli",
+      documentationUrl: "https://wiki.kinic.xyz/docs/cli"
+    }
+  };
+}
 
 /**
  * Serve discovery before redirects, HTML and page caching. Deploy the canister's
  * get_api_doc query before publishing this manifest. Publishing opts the app into
  * ICP MCP and its operator terms; removing the manifest stops new calls once observed.
  */
-export function serviceDiscoveryResponse(request: Request, canisterId: unknown): Response | null {
+export function serviceDiscoveryResponse(
+  request: Request,
+  canisterId: unknown,
+  deploymentEnv?: unknown
+): Response | null {
   const path = new URL(request.url).pathname;
-  if (path !== ARCHITECTURE_PATH && path !== DERIVATION_ORIGIN_PATH) return null;
+  if (path !== ARCHITECTURE_PATH && path !== DERIVATION_ORIGIN_PATH && path !== MCP_DISCOVERY_PATH) {
+    return null;
+  }
   const headers = { "cache-control": "no-store" };
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response(null, { status: 405, headers: { ...headers, allow: "GET, HEAD" } });
+  }
+
+  if (path === MCP_DISCOVERY_PATH) {
+    const isStaging = deploymentEnv === "staging";
+    const body = JSON.stringify(buildMcpDiscoveryManifest());
+    return new Response(request.method === "HEAD" ? null : body, {
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": isStaging ? "no-store" : "public, max-age=3600, s-maxage=3600",
+        "access-control-allow-origin": "*"
+      }
+    });
   }
 
   if (!isCanisterId(canisterId)) {
