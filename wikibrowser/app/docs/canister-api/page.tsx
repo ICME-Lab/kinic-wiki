@@ -70,7 +70,8 @@ const writePreflightCommands = [
 ];
 
 const writeNodesCommands = [
-  String.raw`icp canister call ${wikiCanisterId} write_nodes \
+  String.raw`icp canister call ${wikiCanisterId} \
+  write_nodes \
   '(record {
     database_id = "<database-id>";
     nodes = vec {
