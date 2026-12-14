@@ -185,7 +185,7 @@ test("fetchRecentConversationTargets reports empty history details", async () =>
         chatGptFetch(async () => jsonResponse({ items: [], total: 0, offset: 0 })),
         { origin: "https://chatgpt.com", href: "https://chatgpt.com/" }
       ),
-    /No recent ChatGPT conversations found.*total=0/
+    /No recent ChatGPT conversations found\. Check that you are signed in/
   );
 });
 
@@ -443,7 +443,7 @@ test("advanceState records direct-api success and errors in order", () => {
   assert.deepEqual(state.progress, { total: 2, done: 2, ok: 1, failed: 1 });
   assert.equal(state.logs[0].kind, "error");
   assert.match(state.logs[0].message, /Failed: Two - save failed/);
-  assert.match(state.logs[1].message, /via direct api/);
+  assert.match(state.logs[1].message, /Saved: One \(Created\)/);
 });
 
 test("advanceState gives same-title same-timestamp logs unique ids", () => {

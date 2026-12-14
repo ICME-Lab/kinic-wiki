@@ -26,7 +26,7 @@ async function sendSw(message: Record<string, unknown>) {
 function showSignedInSuccess(): void {
   heading.textContent = "You're signed in";
   copy.textContent =
-    "Kinic Vault is connected. Click the Kinic Vault icon in your Chrome toolbar to unlock and autofill logins.";
+    "Kinic Vault is connected. Click the Kinic Wiki & Vault icon in your Chrome toolbar and open the Vault tab to unlock and autofill logins.";
   btn.textContent = "Close this tab";
   btn.disabled = false;
   btn.onclick = () => window.close();
