@@ -101,7 +101,7 @@ const parameters = [
   { name: "limit", type: "nat32", detail: "Maximum rows returned by the canister response envelope." },
   { name: "path", type: "text", detail: "Exact VFS path, for example /Knowledge/index.md or a path returned by query_database_sql_json." },
   { name: "nodes", type: "vec WriteNodeItem", detail: "Batch of File, Source, or Folder writes. Each item has path, kind, content, metadata_json, and optional expected_etag." },
-  { name: "expected_etag", type: "opt text", detail: "Use null for create or unchecked replace; use opt \"<etag>\" to reject stale overwrites." }
+  { name: "expected_etag", type: "opt text", detail: "Use null only when creating a new node or folder; pass opt \"<etag>\" with the current revision to update an existing node." }
 ];
 
 const queryEndpoints = [
@@ -122,11 +122,11 @@ const queryEndpoints = [
 const writeEndpoints = [
   { name: "write_node(request)", detail: "Write or replace one file/source node, or create one folder." },
   { name: "write_nodes(request)", detail: "Write or replace multiple file/source nodes, or create folders, in one batch." },
-  { name: "append_node(request)", detail: "Append content to one node with an optional etag guard." },
-  { name: "edit_node(request)", detail: "Replace text inside one node with an optional etag guard." },
-  { name: "delete_node(request)", detail: "Delete one node. Use etag guards for destructive edits." },
+  { name: "append_node(request)", detail: "Create a new node (expected_etag = null) or append content to an existing node using its current expected_etag." },
+  { name: "edit_node(request)", detail: "Replace text inside an existing node using its current expected_etag." },
+  { name: "delete_node(request)", detail: "Delete an existing node using its current expected_etag." },
   { name: "mkdir_node(request)", detail: "Create a folder node." },
-  { name: "move_node(request)", detail: "Move or rename one node." }
+  { name: "move_node(request)", detail: "Move or rename an existing node using its current expected_etag." }
 ];
 
 const sqlRules = [
@@ -142,8 +142,8 @@ const writeRules = [
   "The caller must be a writer or owner of the target database.",
   "The database must have enough cycles for writes.",
   "check_database_write_cycles is a query preflight; it rejects anonymous callers and underfunded DBs.",
-  "Use expected_etag when replacing existing content to avoid overwriting concurrent edits.",
-  "Use expected_etag = null only for a create or intentionally unchecked replace.",
+  "Pass expected_etag = opt \"<etag>\" with the current revision when replacing, appending to, editing, moving, or deleting an existing node.",
+  "Use expected_etag = null only when creating a new file/source node or a folder; existing nodes reject null with an etag conflict.",
   "write_node and write_nodes accept File, Source, and Folder items; folder writes are create-only and idempotent.",
   "Anonymous identity can read only anonymous-readable DBs; it cannot write."
 ];

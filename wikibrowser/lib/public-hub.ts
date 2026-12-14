@@ -621,16 +621,19 @@ export function buildVaultLandingJsonLd(origin = SITE_ORIGIN): Record<string, un
 
 export const PRODUCT_CATALOG_ITEMS = [
   { id: "wiki", name: "Kinic Wiki & Dashboard", path: "/dashboard" },
-  { id: "hub", name: "Public Knowledge Hub", path: "/#knowledge-hub" },
   { id: "vault", name: "Kinic Vault", path: "/vault" },
   { id: "ios", name: "KinicWiki for iOS", path: "/ios" },
+  { id: "hub", name: "Public Knowledge Hub", path: "/#knowledge-hub" },
   { id: "clipper", name: "Kinic Wiki Clipper", path: "/docs/clipper" },
   { id: "marketplace", name: "Marketplace & Skill Registry", path: "/marketplace" },
   { id: "mcp", name: "AI Connectors & Remote MCP", path: "/docs/connect" },
   { id: "cli", name: "Kinic VFS CLI (kinic-vfs-cli)", path: "/docs/cli" },
-  { id: "plugins", name: "Agent Hook Plugins & Workflow Skills", path: "/docs/skills" },
-  { id: "store-api", name: "Canister Store API & Tool Calling", path: "/docs/canister-api" }
+  { id: "plugins", name: "Agent Hooks & Workflow Skills", path: "/docs/skills" },
+  { id: "store-api", name: "Wiki Canister API", path: "/docs/canister-api" }
 ] as const;
+
+export const PRODUCTS_PAGE_DESCRIPTION =
+  "Explore Kinic Wiki apps and AI connections, browse public reference packs grounded in official sources, and keep credentials in a separate, client-encrypted Vault.";
 
 export function buildProductsLandingJsonLd(origin = SITE_ORIGIN): Record<string, unknown> {
   const normalizedOrigin = origin.replace(/\/+$/u, "");
@@ -639,7 +642,7 @@ export function buildProductsLandingJsonLd(origin = SITE_ORIGIN): Record<string,
     "@type": "CollectionPage",
     name: "Kinic Products & Ecosystem",
     url: `${normalizedOrigin}/products`,
-    description: "Every app, extension, CLI, MCP server, and on-chain store in the Kinic Wiki and Kinic Vault ecosystem.",
+    description: PRODUCTS_PAGE_DESCRIPTION,
     mainEntity: {
       "@type": "ItemList",
       itemListElement: PRODUCT_CATALOG_ITEMS.map((item, index) => ({
