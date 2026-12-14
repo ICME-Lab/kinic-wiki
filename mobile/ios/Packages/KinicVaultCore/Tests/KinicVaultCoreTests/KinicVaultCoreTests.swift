@@ -223,9 +223,10 @@ struct KinicVaultCoreTests {
         #expect(!diskText.contains("S3cur3!Password"))
         #expect(!diskText.contains("alice@example.com"))
 
-        // Domain matching via manifest metadata only.
-        let matched = try store.listCandidates(rootKey: rootKey, matchingHost: "api.github.com")
+        // Domain matching via manifest metadata only (exact host match by default).
+        let matched = try store.listCandidates(rootKey: rootKey, matchingHost: "github.com")
         #expect(matched.count == 1)
+        #expect(try store.listCandidates(rootKey: rootKey, matchingHost: "api.github.com").isEmpty)
         #expect(matched[0].recordIdentifier != objectId)
         #expect(try store.decryptCredential(recordIdentifier: objectId, rootKey: rootKey) == nil)
         #expect(matched[0].title == "GitHub")

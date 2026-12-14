@@ -102,7 +102,14 @@ impl Vault {
         let access =
             crate::state::transaction(|db| vault_store::sharing::access(db, caller, vault))?;
         if access.owner != caller {
-            enforce_shared_member_budget(caller, vault, now_millis())?;
+            #[cfg(target_arch = "wasm32")]
+            let now = now_millis();
+            #[cfg(not(target_arch = "wasm32"))]
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            enforce_shared_member_budget(caller, vault, now)?;
         }
         let mut env = Self::new(OwnerContext::authenticated(access.owner)?, started);
         env.readonly = readonly;

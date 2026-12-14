@@ -92,8 +92,11 @@ describe("vault-crypto credential & domain property-based invariants", () => {
       const domain = `${label}.${tld}`;
       // Reflexive
       expect(matchesDomain([domain], `https://${domain}/login`)).toBe(true);
-      // Subdomain match
-      expect(matchesDomain([domain], `https://auth.${domain}/login`)).toBe(true);
+      // Subdomain match is opt-in only (exact host match by default)
+      expect(matchesDomain([domain], `https://auth.${domain}/login`)).toBe(false);
+      expect(
+        matchesDomain([domain], `https://auth.${domain}/login`, { allowSubdomains: true }),
+      ).toBe(true);
       // Non-boundary suffix must NOT match
       expect(matchesDomain([domain], `https://evil${domain}/login`)).toBe(false);
       // Subdomain stored must NOT match parent

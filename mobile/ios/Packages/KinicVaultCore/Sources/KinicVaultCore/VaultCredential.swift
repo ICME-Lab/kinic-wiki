@@ -459,7 +459,7 @@ public struct VaultDomainIndex<Item> {
     private let exactMap: [String: [Int]]
     private let parentMap: [String: [Int]]
 
-    public init(items: [Item], domains getDomains: (Item) -> [String]) {
+    public init(items: [Item], domains getDomains: (Item) -> [String], allowSubdomains: Bool = false) {
         self.items = items
         var exact: [String: [Int]] = [:]
         var parent: [String: [Int]] = [:]
@@ -473,7 +473,7 @@ public struct VaultDomainIndex<Item> {
                       seen.insert(domain).inserted
                 else { continue }
                 exact[domain, default: []].append(index)
-                if VaultCredentialCodec.canMatchAsParentDomain(domain) {
+                if allowSubdomains && VaultCredentialCodec.canMatchAsParentDomain(domain) {
                     parent[domain, default: []].append(index)
                 }
             }
