@@ -285,7 +285,7 @@ function setCreateDatabaseFormVisible(visible) {
 async function refreshLatestStatus() {
   const response = await send({ type: "latest-source-capture-status" });
   const value = response.value ? JSON.parse(response.value) : null;
-  latestStatusText.textContent = value ? latestStatusLabel(value) : "No captures yet.";
+  latestStatusText.textContent = value ? latestStatusLabel(value) : "No pages saved yet.";
 }
 
 function latestStatusLabel(value) {
