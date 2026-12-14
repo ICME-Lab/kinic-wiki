@@ -773,7 +773,8 @@ async fn vault_has_other_editors(api: &dyn VaultApi, access: &VaultAccess) -> bo
         return true;
     }
     match api.list_vault_members(access).await {
-        Ok(members) => members.iter().any(|m| m.role == AccessRole::Editor),
+        // Treat any shared Vault (including demoted/current members) as shared-editable.
+        Ok(members) => !members.is_empty(),
         // Fail closed: if member list cannot be verified, treat as shared-editable.
         Err(_) => true,
     }

@@ -28,6 +28,10 @@ struct VaultItemDetailView: View {
         summary?.kind == .note && summary?.mime == "text/x-dotenv"
     }
 
+    private var isPassphrase: Bool {
+        summary?.kind == .note && summary?.mime == Self.passphraseMIME
+    }
+
     var body: some View {
         Group {
             if model.isUnlocked, let decrypted {
@@ -42,7 +46,13 @@ struct VaultItemDetailView: View {
                 ProgressView("Decrypting…")
             }
         }
-        .navigationTitle(isEnvSecrets ? "Env / Secrets" : summary?.kind == .note ? "Secure Note" : "Login")
+        .navigationTitle(
+            isPassphrase
+                ? "Passphrase"
+                : isEnvSecrets
+                    ? "Env / Secrets"
+                    : summary?.kind == .note ? "Secure Note" : "Login"
+        )
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let decrypted, model.canWrite {
@@ -110,7 +120,11 @@ struct VaultItemDetailView: View {
             if let credential = item.credential {
                 credentialSections(credential)
             } else if let noteText = item.noteText {
-                noteSections(noteText, isEnv: item.summary.mime == "text/x-dotenv")
+                if item.summary.mime == Self.passphraseMIME {
+                    passphraseSections(noteText)
+                } else {
+                    noteSections(noteText, isEnv: item.summary.mime == "text/x-dotenv")
+                }
             }
 
             Section {
@@ -156,7 +170,13 @@ struct VaultItemDetailView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     } else {
-                        Text(summary.kind == .note ? (summary.mime == "text/x-dotenv" ? "Env / Secrets" : "Secure Note") : "Login")
+                        Text(
+                            summary.kind == .note
+                                ? (summary.mime == Self.passphraseMIME
+                                    ? "Passphrase"
+                                    : (summary.mime == "text/x-dotenv" ? "Env / Secrets" : "Secure Note"))
+                                : "Login"
+                        )
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -315,6 +335,72 @@ struct VaultItemDetailView: View {
         }
     }
 
+    private static let passphraseMIME = "application/vnd.kinic.passphrase+json"
+
+    private struct PassphrasePayload: Decodable {
+        let phrase: String
+        let notes: String?
+    }
+
+    @ViewBuilder
+    private func passphraseSections(_ rawText: String) -> some View {
+        let decoded = rawText.data(using: .utf8).flatMap {
+            try? JSONDecoder().decode(PassphrasePayload.self, from: $0)
+        }
+        let phrase = decoded?.phrase ?? rawText
+        let notes = decoded?.notes ?? ""
+
+        Section {
+            if phrase.isEmpty {
+                Text("No content")
+                    .foregroundStyle(.secondary)
+            } else if !isEnvVisible {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("••••••••••••")
+                        .font(.system(.body, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                    Text("Passphrase is hidden by default.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Text(phrase)
+                    .font(.system(.body, design: .monospaced))
+                    .textSelection(.enabled)
+            }
+        } header: {
+            HStack {
+                Text("Passphrase")
+                Spacer()
+                if !phrase.isEmpty {
+                    Button(
+                        isEnvVisible ? "Hide Passphrase" : "Reveal Passphrase",
+                        systemImage: isEnvVisible ? "eye.slash" : "eye"
+                    ) {
+                        isEnvVisible.toggle()
+                    }
+                    .labelStyle(.iconOnly)
+                    .frame(minWidth: 44, minHeight: 44)
+
+                    Button("Copy Passphrase", systemImage: "doc.on.doc") {
+                        VaultClipboardHelper.copy(phrase, kind: .secretField)
+                        showToast("Passphrase copied · clears in 60s")
+                    }
+                    .labelStyle(.iconOnly)
+                    .frame(minWidth: 44, minHeight: 44)
+                }
+            }
+        }
+
+        if !notes.isEmpty {
+            Section("Notes") {
+                Text(notes)
+                    .font(.body)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
     @ViewBuilder
     private func noteSections(_ noteText: String, isEnv: Bool) -> some View {
         Section {
@@ -437,7 +523,11 @@ struct VaultItemBadge: View {
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
                 .fill(summary.kind == .note ? KinicDesign.vaultIndigo.opacity(0.16) : KinicDesign.hotPink.opacity(0.14))
             if summary.kind == .note {
-                Image(systemName: summary.mime == "text/x-dotenv" ? "terminal.fill" : "doc.text.fill")
+                let iconName =
+                    summary.mime == "application/vnd.kinic.passphrase+json"
+                        ? "key.horizontal.fill"
+                        : (summary.mime == "text/x-dotenv" ? "terminal.fill" : "doc.text.fill")
+                Image(systemName: iconName)
                     .font(.system(size: size * 0.44, weight: .semibold))
                     .foregroundStyle(KinicDesign.vaultIndigo)
             } else {

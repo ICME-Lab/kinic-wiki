@@ -64,6 +64,9 @@ export type VaultEngineState = {
 
 export type SaveCredentialInput = {
   objectIdHex?: string;
+  expectedVaultIdHex?: string;
+  expectedPrincipal?: string | null;
+  expectedUnlockedAtMs?: number | null;
   expectedRevision?: string;
   loginIndex?: number;
   submittedUrl?: string;
@@ -82,6 +85,10 @@ export type SaveCredentialInput = {
 export type PendingSavePrompt = {
   id: string;
   tabId: number;
+  vaultIdHex: string;
+  vaultName?: string;
+  principal?: string | null;
+  unlockedAtMs?: number | null;
   mode: "create" | "update";
   existingObjectIdHex?: string;
   existingRevision?: string;

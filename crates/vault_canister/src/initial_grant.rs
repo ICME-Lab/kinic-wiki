@@ -34,7 +34,17 @@ impl crate::state::State {
                         |r| sql::row_get(r, 0),
                     )
                     .map_err(|_| Error::Storage)?;
-                if faucet_full != 0 {
+                let hourly_cutoff = now.saturating_sub(3_600_000);
+                let daily_cutoff = now.saturating_sub(86_400_000);
+                let rate_limited: i64 = db
+                    .query_row(
+                        "SELECT (SELECT COUNT(*) FROM initial_cycle_grants WHERE created_at_ms >= ?1) >= 16
+                        OR (SELECT COUNT(*) FROM initial_cycle_grants WHERE created_at_ms >= ?2) >= 64",
+                        params![hourly_cutoff, daily_cutoff],
+                        |r| sql::row_get(r, 0),
+                    )
+                    .map_err(|_| Error::Storage)?;
+                if faucet_full != 0 || rate_limited != 0 {
                     return account_initialization(db, &principal, 0);
                 }
                 crate::key_subsidy::initialize_in(db, &principal)?;

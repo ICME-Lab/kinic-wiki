@@ -206,7 +206,6 @@ fn native_callback_entries(callback: &str) -> std::result::Result<Vec<Entry>, ()
 
 const PRODUCTION_EXTENSION_ORIGINS: &[&str] = &[
     "chrome-extension://jcfniiflikojmbfnaoamlbbddlikchaj",
-    "chrome-extension://hbnicbmdodpmihmcnfgejcdgbfmemoci",
     "chrome-extension://moebdnadaffhlddnhifmmdoecifhcbdi",
 ];
 
@@ -464,7 +463,6 @@ mod route_tests {
             "alternativeOrigins": [
                 "https://vault.kinic.xyz",
                 "chrome-extension://jcfniiflikojmbfnaoamlbbddlikchaj",
-                "chrome-extension://hbnicbmdodpmihmcnfgejcdgbfmemoci",
                 "chrome-extension://moebdnadaffhlddnhifmmdoecifhcbdi",
             ]
         }))
@@ -619,7 +617,6 @@ mod route_tests {
             &vec![
                 serde_json::json!("https://vault.kinic.xyz"),
                 serde_json::json!("chrome-extension://jcfniiflikojmbfnaoamlbbddlikchaj"),
-                serde_json::json!("chrome-extension://hbnicbmdodpmihmcnfgejcdgbfmemoci"),
                 serde_json::json!("chrome-extension://moebdnadaffhlddnhifmmdoecifhcbdi"),
             ]
         );
