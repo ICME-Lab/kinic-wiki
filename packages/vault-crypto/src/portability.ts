@@ -166,7 +166,11 @@ function makeImportedNote(
 ): ImportedNoteItem {
   const cleanTitle = truncateMetadataText(title.trim() || "Untitled note", 512);
   const tags = normalizeTags(options.tags ?? []);
-  const mime = options.mime === "text/x-dotenv" ? "text/x-dotenv" : undefined;
+  const mime =
+    options.mime === "text/x-dotenv" ||
+    options.mime === "application/vnd.kinic.passphrase+json"
+      ? options.mime
+      : undefined;
   const metadata: Metadata = {
     kind: "note",
     title: cleanTitle,

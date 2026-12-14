@@ -28,6 +28,10 @@ struct VaultItemDetailView: View {
         summary?.kind == .note && summary?.mime == "text/x-dotenv"
     }
 
+    private var isPassphrase: Bool {
+        summary?.kind == .note && summary?.mime == Self.passphraseMIME
+    }
+
     var body: some View {
         Group {
             if model.isUnlocked, let decrypted {
@@ -42,7 +46,13 @@ struct VaultItemDetailView: View {
                 ProgressView("Decrypting…")
             }
         }
-        .navigationTitle(isEnvSecrets ? "Env / Secrets" : summary?.kind == .note ? "Secure Note" : "Login")
+        .navigationTitle(
+            isPassphrase
+                ? "Passphrase"
+                : isEnvSecrets
+                    ? "Env / Secrets"
+                    : summary?.kind == .note ? "Secure Note" : "Login"
+        )
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let decrypted, model.canWrite {
@@ -513,7 +523,11 @@ struct VaultItemBadge: View {
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
                 .fill(summary.kind == .note ? KinicDesign.vaultIndigo.opacity(0.16) : KinicDesign.hotPink.opacity(0.14))
             if summary.kind == .note {
-                Image(systemName: summary.mime == "text/x-dotenv" ? "terminal.fill" : "doc.text.fill")
+                let iconName =
+                    summary.mime == "application/vnd.kinic.passphrase+json"
+                        ? "key.horizontal.fill"
+                        : (summary.mime == "text/x-dotenv" ? "terminal.fill" : "doc.text.fill")
+                Image(systemName: iconName)
                     .font(.system(size: size * 0.44, weight: .semibold))
                     .foregroundStyle(KinicDesign.vaultIndigo)
             } else {

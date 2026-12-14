@@ -43,6 +43,7 @@ let detailLoginTarget: VaultLoginMatch | null = null;
 let editingItem: DecryptedItemView | null = null;
 let editorLogins: EditableLoginDraft[] = [];
 let detailRevealedIndices = new Set<number>();
+let detailSecretRevealed = false;
 let toastTimer: number | null = null;
 let deleteConfirmTimer: number | null = null;
 let deleteConfirmArmed = false;
@@ -75,9 +76,10 @@ function formatSwError(raw: unknown): string {
   return message;
 }
 
-function formatItemKindLabel(kind: string): string {
+function formatItemKindLabel(kind: string, mime?: string): string {
   if (kind === "credential") return "Login";
-  if (kind === "secret" || kind === "env") return "Secret";
+  if (mime === "application/vnd.kinic.passphrase+json") return "Passphrase";
+  if (kind === "secret" || kind === "env" || mime === "text/x-dotenv") return "Env / Secrets";
   if (kind === "note") return "Secure note";
   return "Item";
 }
@@ -297,7 +299,7 @@ function createItemCard(
   sub.textContent =
     item.username ||
     item.domains[0] ||
-    (item.kind === "note" ? "Secure note" : "Item");
+    formatItemKindLabel(item.kind, item.mime);
 
   meta.append(titleRow, sub);
 
@@ -434,6 +436,7 @@ async function openDetail(
     detailItem = loaded;
     detailLoginTarget = loginTarget ?? null;
     detailRevealedIndices = new Set();
+    detailSecretRevealed = false;
     renderDetail();
     setVaultSubScreen("detail");
   } catch (error) {
@@ -468,7 +471,7 @@ function renderDetail(): void {
   title.textContent = item.label || item.summary.title;
   const sub = document.createElement("div");
   sub.className = "item-sub";
-  sub.textContent = item.urls[0] || item.summary.domains[0] || formatItemKindLabel(item.summary.kind);
+  sub.textContent = item.urls[0] || item.summary.domains[0] || formatItemKindLabel(item.summary.kind, item.summary.mime);
   titleWrap.append(title, sub);
   hdr.append(av, titleWrap);
   headerCard.appendChild(hdr);
@@ -606,7 +609,51 @@ function renderDetail(): void {
   if (item.urls.length > 1) {
     addField("Websites", item.urls.join("\n"));
   }
-  if (item.notes) {
+  if (item.summary.mime === "application/vnd.kinic.passphrase+json") {
+    const phrase = item.passphrase ?? "";
+    if (phrase) {
+      const toggleBtn = makeIconButton(
+        detailSecretRevealed ? SVG_EYE_OFF : SVG_EYE,
+        detailSecretRevealed ? "Hide passphrase" : "Show passphrase",
+        () => {
+          detailSecretRevealed = !detailSecretRevealed;
+          renderDetail();
+        }
+      );
+      const copyBtn = makeIconButton(SVG_COPY, "Copy passphrase", () =>
+        void copyText(phrase, "Passphrase")
+      );
+      addField(
+        "Passphrase",
+        detailSecretRevealed ? phrase : "••••••••••••",
+        [toggleBtn, copyBtn],
+        true
+      );
+    }
+    if (item.notes) {
+      addField("Notes", item.notes);
+    }
+  } else if (item.summary.mime === "text/x-dotenv") {
+    if (item.notes) {
+      const toggleBtn = makeIconButton(
+        detailSecretRevealed ? SVG_EYE_OFF : SVG_EYE,
+        detailSecretRevealed ? "Hide secrets" : "Show secrets",
+        () => {
+          detailSecretRevealed = !detailSecretRevealed;
+          renderDetail();
+        }
+      );
+      const copyBtn = makeIconButton(SVG_COPY, "Copy .env", () =>
+        void copyText(item.notes, ".env")
+      );
+      addField(
+        "Env / Secrets",
+        detailSecretRevealed ? item.notes : "••••••••••••",
+        [toggleBtn, copyBtn],
+        true
+      );
+    }
+  } else if (item.notes) {
     addField("Notes", item.notes);
   }
 

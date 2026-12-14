@@ -971,7 +971,11 @@ private struct VaultItemRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 } else if item.kind == .note {
-                    Text(item.mime == "text/x-dotenv" ? "Env / Secrets" : "Secure Note")
+                    Text(
+                        item.mime == "application/vnd.kinic.passphrase+json"
+                            ? "Passphrase"
+                            : (item.mime == "text/x-dotenv" ? "Env / Secrets" : "Secure Note")
+                    )
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }

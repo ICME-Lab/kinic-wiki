@@ -350,6 +350,7 @@ export class VaultEngine {
       vaultIdHex: bytesToHex(item.revision.vault),
       revision: item.revision.revision.toString(),
       kind: item.metadata.kind,
+      ...(item.metadata.mime ? { mime: item.metadata.mime } : {}),
       title: item.metadata.title,
       username: item.metadata.username ?? "",
       domains: item.metadata.domains ? [...item.metadata.domains] : [],
@@ -733,6 +734,33 @@ export class VaultEngine {
     const { summary, rawText } = await this.readItemPlaintext(objectIdHex);
     client.session.check(ticket);
     if (summary.kind !== "credential") {
+      if (summary.mime === "application/vnd.kinic.passphrase+json") {
+        let phrase = rawText;
+        let notes = "";
+        try {
+          const parsed: unknown = JSON.parse(rawText);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            const record = parsed as Record<string, unknown>;
+            phrase = typeof record.phrase === "string" ? record.phrase : "";
+            notes = typeof record.notes === "string" ? record.notes : "";
+          }
+        } catch {
+          // Keep rawText fallback when legacy payload is not JSON.
+        }
+        return {
+          summary,
+          label: summary.title,
+          username: "",
+          password: "",
+          url: "",
+          urls: [],
+          passphrase: phrase,
+          notes,
+          customFields: [],
+          favorite: summary.favorite,
+          tags: summary.tags
+        };
+      }
       return {
         summary,
         label: summary.title,
