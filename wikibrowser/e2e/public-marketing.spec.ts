@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import curatedHubDatabases from "../../shared/curated-hub-databases.json";
+import curatedHubDatabases from "../../shared/curated-hub-databases.json" with { type: "json" };
 
 const HUB_PACK_COUNT = new Set([...curatedHubDatabases.global, ...curatedHubDatabases.japan]).size;
 
