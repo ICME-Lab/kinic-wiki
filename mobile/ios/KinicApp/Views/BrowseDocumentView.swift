@@ -179,7 +179,7 @@ struct BrowseDocumentView: View {
                         if let node = currentNode {
                             BrowseDocumentContent(node: node, mode: documentMode)
                         } else if model.documentError == nil {
-                            ContentUnavailableView("Select a node", systemImage: "doc.text")
+                            ContentUnavailableView("Select a note", systemImage: "doc.text")
                         }
                     }
                 }
@@ -253,7 +253,7 @@ struct BrowseDocumentView: View {
                         itemId: itemId
                     )
                 }
-                Text("This file is managed by the item detail. Editing, publishing, and deleting are disabled here so the body and its metadata stay consistent.")
+                Text("Open Item Detail above to edit, comment on, or close this work item.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

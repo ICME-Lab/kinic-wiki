@@ -2,7 +2,7 @@
 // What: introduces agent workflow skill docs.
 // Why: skills are documentation workflows here, separate from the Skill Registry management UI.
 import { AppLink as Link } from "@/components/app-link";
-import { Boxes, ExternalLink, ShieldCheck } from "lucide-react";
+import { ArrowRight, Boxes, ShieldCheck } from "lucide-react";
 import { AdminContent } from "@/components/admin-shell";
 import { AdminPanel } from "@/components/admin-ui";
 import { skillDocs } from "../docs-data";
@@ -31,7 +31,7 @@ export default function SkillsDocsPage() {
           </div>
           <h1 className="mt-3 text-2xl font-semibold text-ink">Agent workflow skills</h1>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-muted">
-            These docs describe how agents should use Kinic Wiki workflows. The Skill Registry management UI remains at database-specific <code>/skills/&lt;database-id&gt;</code> routes.
+            Step-by-step workflow guides that teach coding agents how to search, edit, ingest, and maintain a Kinic Wiki safely.
           </p>
         </AdminPanel>
 
@@ -43,7 +43,7 @@ export default function SkillsDocsPage() {
                   <p className="text-xs font-semibold uppercase text-muted">{doc.eyebrow}</p>
                   <h2 className="mt-1 text-lg font-semibold">{doc.title}</h2>
                 </div>
-                <ExternalLink aria-hidden className="shrink-0 text-muted group-hover:text-accentText" size={16} />
+                <ArrowRight aria-hidden className="shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accentText" size={16} />
               </div>
               <p className="mt-3 text-sm leading-6 text-muted">{doc.summary}</p>
             </Link>
@@ -58,8 +58,8 @@ export default function SkillsDocsPage() {
           <ul className="mt-4 grid gap-2 text-sm leading-6 text-muted md:grid-cols-2">
             <li>Read exact evidence before presenting an answer.</li>
             <li>Keep organized knowledge under <code>/Knowledge</code> and raw evidence under <code>/Sources</code>.</li>
-            <li>Use etag guards for edits to existing nodes.</li>
-            <li>Do not add compatibility shims or fallback branches for old structures.</li>
+            <li>Read the current version before editing an existing note so concurrent changes are not overwritten.</li>
+            <li>Keep changes minimal and verify cited sources before updating notes.</li>
           </ul>
         </AdminPanel>
       </div>
