@@ -101,7 +101,7 @@ const parameters = [
   { name: "limit", type: "nat32", detail: "Maximum rows returned by the canister response envelope." },
   { name: "path", type: "text", detail: "Exact VFS path, for example /Knowledge/index.md or a path returned by query_database_sql_json." },
   { name: "nodes", type: "vec WriteNodeItem", detail: "Batch of File, Source, or Folder writes. Each item has path, kind, content, metadata_json, and optional expected_etag." },
-  { name: "expected_etag", type: "opt text", detail: "Use null only when creating a new node or folder; pass opt \"<etag>\" with the current revision to update an existing node." }
+  { name: "expected_etag", type: "opt text", detail: "Use null when creating a new file/source node or for idempotent folder writes; pass opt \"<etag>\" with the current revision to update an existing node." }
 ];
 
 const queryEndpoints = [
@@ -124,7 +124,7 @@ const writeEndpoints = [
   { name: "write_nodes(request)", detail: "Write or replace multiple file/source nodes, or create folders, in one batch." },
   { name: "append_node(request)", detail: "Create a new node (expected_etag = null) or append content to an existing node using its current expected_etag." },
   { name: "edit_node(request)", detail: "Replace text inside an existing node using its current expected_etag." },
-  { name: "delete_node(request)", detail: "Delete an existing node using its current expected_etag." },
+  { name: "delete_node(request)", detail: "Delete an existing node using its current expected_etag (folders with an index.md also require expected_folder_index_etag)." },
   { name: "mkdir_node(request)", detail: "Create a folder node." },
   { name: "move_node(request)", detail: "Move or rename an existing node using its current expected_etag." }
 ];
@@ -142,8 +142,8 @@ const writeRules = [
   "The caller must be a writer or owner of the target database.",
   "The database must have enough cycles for writes.",
   "check_database_write_cycles is a query preflight; it rejects anonymous callers and underfunded DBs.",
-  "Pass expected_etag = opt \"<etag>\" with the current revision when replacing, appending to, editing, moving, or deleting an existing node.",
-  "Use expected_etag = null only when creating a new file/source node or a folder; existing nodes reject null with an etag conflict.",
+  "Pass expected_etag = opt \"<etag>\" with the current revision when replacing, appending to, editing, moving, or deleting an existing file/source node (deleting a folder also requires its expected_etag, plus expected_folder_index_etag if it has an index.md).",
+  "Use expected_etag = null when creating a new file/source node or for idempotent folder writes; existing file/source nodes reject null with an etag conflict.",
   "write_node and write_nodes accept File, Source, and Folder items; folder writes are create-only and idempotent.",
   "Anonymous identity can read only anonymous-readable DBs; it cannot write."
 ];

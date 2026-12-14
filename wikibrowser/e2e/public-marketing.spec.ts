@@ -229,6 +229,7 @@ test("renders the products ecosystem catalog with metadata and verified links", 
 
   const cardTitles = await page.locator("main article h3").allTextContents();
   expect(cardTitles.map((text) => text.trim())).toEqual(jsonLd.mainEntity.itemListElement.map((item) => item.name));
+  expect(jsonLd.mainEntity.itemListElement.map((item) => item.position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 
   await expectExternalLink(page.getByRole("link", { name: /^Open Vault/ }), "https://vault.kinic.xyz");
   await expectExternalLink(page.getByRole("link", { name: /^App Store/ }), APP_STORE_URL);

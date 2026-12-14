@@ -103,7 +103,7 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     badge: "App Store · iOS 18+",
     summary: "Capture links, browse your databases, and unlock your encrypted Vault on iPhone and iPad.",
     highlights: [
-      "Save Safari pages and X posts from the iOS Share Sheet, plus saved links on a Home Screen widget",
+      "Save Safari pages and X posts from the iOS Share Sheet, and track open work items on a Home Screen widget",
       "Browse and edit Markdown notes, and ask questions with cited sources attached",
       "Separate Vault tab with .env editor, Face ID unlock, and iOS AutoFill"
     ],
@@ -245,7 +245,7 @@ export default function ProductsPage() {
           <Link className={`${primaryButtonBase} order-2 min-h-10 px-4 text-sm sm:order-3 sm:ml-1.5`} href="/dashboard">
             Open Dashboard
           </Link>
-          <div className="order-3 -mx-1 flex w-full items-center gap-1 overflow-x-auto px-1 pt-0.5 sm:order-2 sm:mx-0 sm:ml-auto sm:w-auto sm:overflow-visible sm:pt-0">
+          <div className="order-3 -mx-1 flex w-full items-center gap-1 overflow-x-auto px-1 py-1 sm:order-2 sm:mx-0 sm:ml-auto sm:w-auto sm:overflow-visible sm:py-0">
             <Link className={navLink} href="/">
               Home
             </Link>
@@ -328,7 +328,7 @@ export default function ProductsPage() {
           <div className="mx-auto w-full max-w-[1180px]">
             <SectionHeader
               index="02"
-              eyebrowText="Apps & Knowledge Hub"
+              eyebrowText="Apps & Hub"
               title="Mobile, browser, public reference packs, and marketplace."
               description="Capture web sources on the go, browse reference summaries grounded in official sources, and share curated databases."
             />
@@ -367,10 +367,7 @@ export default function ProductsPage() {
                   </div>
                 </div>
 
-                <div
-                  className="grid grid-cols-2 gap-3 sm:gap-4"
-                  aria-label="KinicWiki iOS app screenshots"
-                >
+                <div className="grid grid-cols-2 gap-3 sm:gap-4">
                   <figure className="mx-auto w-full max-w-[210px] overflow-hidden rounded-[1.5rem] border-4 border-[#17253a] bg-white shadow-card">
                     <img
                       className="block h-auto w-full"
