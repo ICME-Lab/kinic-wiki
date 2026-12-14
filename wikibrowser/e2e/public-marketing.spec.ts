@@ -1,4 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import curatedHubDatabases from "../../shared/curated-hub-databases.json" with { type: "json" };
+
+const HUB_PACK_COUNT = new Set([...curatedHubDatabases.global, ...curatedHubDatabases.japan]).size;
 
 const APP_STORE_URL = "https://apps.apple.com/us/app/kinicwiki-ai-memory/id6785718977";
 const CLIPPER_STORE_URL = "https://chromewebstore.google.com/detail/kinic-wiki-clipper/moebdnadaffhlddnhifmmdoecifhcbdi";
@@ -10,8 +13,8 @@ const MOBILE_VIEWPORTS = [
 test("renders the home calls to action and follows internal routes", async ({ page }) => {
   await page.goto("/");
 
-  await expect(page.getByRole("heading", { level: 1, name: "One verified memory for every AI." })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /Check official rules across 19 verified packs/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "One memory you own for every AI." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: new RegExp(`Check rules across ${HUB_PACK_COUNT} cited packs`) })).toBeVisible();
 
   const primaryNavigation = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(primaryNavigation.getByRole("link", { name: "Open Dashboard" })).toHaveAttribute("href", "/dashboard");
@@ -215,7 +218,7 @@ test("renders the products ecosystem catalog with metadata and verified links", 
   expect(jsonLd["@type"]).toBe("CollectionPage");
   expect(jsonLd.mainEntity.itemListElement).toHaveLength(10);
 
-  await expect(page.getByRole("heading", { level: 1, name: "Everything we build for verified AI memory." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Everything we build for user-owned AI memory." })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "One layer for AI memory. One vault for human secrets." })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Mobile, browser, public hub, and marketplace." })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Built for coding agents and automation." })).toBeVisible();

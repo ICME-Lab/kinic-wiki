@@ -1,9 +1,12 @@
 // Where: wikibrowser/app/page.tsx
-// What: Editorial, low-clutter public landing page putting the verified Law & Tax Knowledge Hub first, followed by personal AI memory.
+// What: Editorial, low-clutter public landing page putting the cited Law & Tax Knowledge Hub first, followed by user-owned personal AI memory.
 // Why: Keep Worker CPU light and let typography, whitespace, and a few clear focal points do the work instead of nested boxes and paragraphs.
 import { AppLink as Link } from "@/components/app-link";
 import { PublicHubShowcase } from "@/components/public-hub-showcase";
+import { CURATED_HUB_DATABASE_IDS } from "@/lib/public-hub";
 import type { ReactNode } from "react";
+
+const HUB_PACK_COUNT = CURATED_HUB_DATABASE_IDS.size;
 
 const APP_STORE_URL = "https://apps.apple.com/us/app/kinicwiki-ai-memory/id6785718977";
 const CLIPPER_STORE_URL = "https://chromewebstore.google.com/detail/kinic-wiki-clipper/moebdnadaffhlddnhifmmdoecifhcbdi";
@@ -12,21 +15,21 @@ const linkPreviewImage = {
   url: "/opengraph-image.png",
   width: 1200,
   height: 630,
-  alt: "Kinic Wiki — Verified AI Memory"
+  alt: "Kinic Wiki — Portable, User-Owned AI Memory"
 };
 
 export const metadata: Record<string, unknown> = {
-  title: "Kinic Wiki — Verified Law, Tax & Personal AI Memory",
-  description: "Official law & tax rule packs + your own notes. One editable memory for Claude, ChatGPT, and your phone.",
+  title: "Kinic Wiki — Portable, User-Owned AI Memory & Cited Rule Packs",
+  description: "Law & tax references grounded in official sources + your own editable Markdown notes. One memory you own across AI tools.",
   openGraph: {
-    title: "Kinic Wiki — Verified Law, Tax & Personal AI Memory",
-    description: "Official law & tax rule packs + your own notes. One editable memory for Claude, ChatGPT, and your phone.",
+    title: "Kinic Wiki — Portable, User-Owned AI Memory & Cited Rule Packs",
+    description: "Law & tax references grounded in official sources + your own editable Markdown notes. One memory you own across AI tools.",
     images: [linkPreviewImage]
   },
   twitter: {
     card: "summary_large_image",
-    title: "Kinic Wiki — Verified Law, Tax & Personal AI Memory",
-    description: "Official law & tax rule packs + your own notes. One editable memory for Claude, ChatGPT, and your phone.",
+    title: "Kinic Wiki — Portable, User-Owned AI Memory & Cited Rule Packs",
+    description: "Law & tax references grounded in official sources + your own editable Markdown notes. One memory you own across AI tools.",
     images: [
       {
         url: "/twitter-image.png",
@@ -40,7 +43,7 @@ const memoryStages = [
   {
     number: "01",
     label: "Check or Save",
-    title: "Search 19 official packs or drop your own notes."
+    title: `Search ${HUB_PACK_COUNT} cited rule packs or drop your own notes.`
   },
   {
     number: "02",
@@ -50,14 +53,14 @@ const memoryStages = [
   {
     number: "03",
     label: "Reuse",
-    title: "Use in Claude, ChatGPT, or on your phone."
+    title: "Use in Claude, ChatGPT, or on your phone — or export Markdown anytime."
   }
 ];
 
 const trustPoints = [
   {
     label: "Owned by you",
-    text: "Private database you control — switch AI models anytime."
+    text: "Editable Markdown in a database you control — export portable Markdown bundles and switch AI models anytime."
   },
   {
     label: "Visible sources",
@@ -121,13 +124,13 @@ export default function HomePage() {
         <div className="mx-auto max-w-[1180px]">
           <p className="inline-flex items-center gap-2 rounded-full bg-white/70 px-3 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-accentText ring-1 ring-line">
             <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
-            <span>Verified AI memory</span>
+            <span>Portable · User-owned AI memory</span>
           </p>
           <h1 className="mt-7 text-[2.25rem] font-semibold leading-[1.04] tracking-[-0.045em] text-ink sm:text-6xl lg:text-[5.25rem]">
-            One verified memory <span className="block text-muted">for every AI.</span>
+            One memory you own <span className="block text-muted">for every AI.</span>
           </h1>
           <p className="mt-6 max-w-[520px] text-base leading-7 text-muted sm:text-lg sm:leading-8">
-            Official law &amp; tax packs plus your own notes — cited, editable, and ready in Claude or ChatGPT.
+            Law &amp; tax references grounded in official sources plus your own Markdown notes — cited, editable, and ready in Claude or ChatGPT.
           </p>
           <div className="mt-9 flex flex-wrap items-center gap-3">
             <a className={`${primaryButton} min-h-12 px-6 text-sm`} href="#knowledge-hub">
@@ -143,7 +146,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 2. Flagship: Live Verified Knowledge Hub */}
+      {/* 2. Flagship: Live Public Knowledge Hub */}
       <PublicHubShowcase />
 
       {/* 3. Personal Memory: Before / After */}
@@ -164,7 +167,7 @@ export default function HomePage() {
             <article className="rounded-3xl bg-white p-7 shadow-card ring-1 ring-accentLine sm:p-9">
               <p className={eyebrow}>With Kinic</p>
               <p className="mt-4 text-lg font-semibold leading-7 tracking-[-0.01em] text-ink">
-                Save official rules and your notes once — reuse them in any AI with citations.
+                Save cited rules and your Markdown notes once — reuse them across your AI tools with sources attached.
               </p>
             </article>
           </div>
@@ -247,7 +250,7 @@ export default function HomePage() {
             ))}
           </div>
           <p className="mt-10 text-sm text-muted">
-            Need browser-encrypted storage for passwords, <code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs text-ink">.env</code> secrets, or private files outside AI?{" "}
+            Need client-encrypted storage for passwords, <code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs text-ink">.env</code> secrets, or private files outside Wiki AI connectors?{" "}
             <Link className="font-semibold text-accentText underline underline-offset-4 hover:text-ink" href="/vault">
               Explore Private Vault →
             </Link>

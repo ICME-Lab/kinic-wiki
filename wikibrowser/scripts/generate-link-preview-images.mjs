@@ -67,10 +67,10 @@ export function cfObjectUploadArgs(bucket, key, filePath) {
 
 export async function renderLinkPreviewImage(input = {}) {
   const eyebrow = input.eyebrow ?? "Kinic Wiki";
-  const accent = input.accent ?? "Canister database dashboard";
-  const title = input.title ?? "Browse, search, edit, and manage wiki databases.";
-  const description = input.description ?? "A focused browser and operator UI for Kinic Wiki canisters.";
-  const tags = input.tags ?? ["/Knowledge", "/Sources", "Access", "Query"];
+  const accent = input.accent ?? "Portable, user-owned AI memory";
+  const title = input.title ?? "One memory you own for every AI.";
+  const description = input.description ?? "Cited rule packs and editable Markdown notes across ChatGPT, Claude, Codex, and iOS.";
+  const tags = input.tags ?? ["/Knowledge", "/Memory", "/Sources", "MCP"];
   return new ImageResponse(
     element(
       "div",

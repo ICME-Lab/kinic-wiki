@@ -161,7 +161,7 @@ assert.match(inspectorSource, /label="database_id"/);
 assert.match(inspectorSource, /label="created_at"/);
 assert.match(inspectorSource, /label="metadata_json"/);
 assert.match(layoutSource, /title: "Kinic Wiki AI Memory"/);
-assert.match(layoutSource, /content: "Use Kinic Wiki as canister-backed AI memory through kinic-vfs-cli, with browser tools for browsing and management\."/);
+assert.match(layoutSource, /content: "One memory you own across AI tools\. Edit Markdown, inspect sources, and carry your context between models\."/);
 assert.match(layoutSource, /property: "og:title"/);
 assert.match(layoutSource, /name: "twitter:card", content: "summary_large_image"/);
 assert.match(homePageSource, /url: "\/opengraph-image\.png"/);

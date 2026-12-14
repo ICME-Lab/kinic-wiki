@@ -19,6 +19,8 @@ export const Route = createFileRoute("/")({
 function metadataToTags(value: Record<string, unknown>) {
   const title = String(value.title ?? "Kinic Wiki");
   const description = String(value.description ?? "");
+  const ogImages = (value.openGraph as { images?: Array<{ alt?: string }> } | undefined)?.images;
+  const imageAlt = typeof ogImages?.[0]?.alt === "string" ? ogImages[0].alt : "";
   return [
     { title },
     { name: "description", content: description },
@@ -28,9 +30,11 @@ function metadataToTags(value: Record<string, unknown>) {
     { property: "og:site_name", content: "Kinic Wiki" },
     { property: "og:url", content: SITE_ORIGIN },
     { property: "og:image", content: `${SITE_ORIGIN}/opengraph-image.png` },
+    ...(imageAlt ? [{ property: "og:image:alt", content: imageAlt }] : []),
     { name: "twitter:card", content: "summary_large_image" },
     { name: "twitter:title", content: title },
     { name: "twitter:description", content: description },
-    { name: "twitter:image", content: `${SITE_ORIGIN}/twitter-image.png` }
+    { name: "twitter:image", content: `${SITE_ORIGIN}/twitter-image.png` },
+    ...(imageAlt ? [{ name: "twitter:image:alt", content: imageAlt }] : [])
   ];
 }

@@ -1,6 +1,6 @@
 // Where: wikibrowser/components/public-hub-showcase.tsx
 // What: Flagship zero-auth Public Knowledge Hub showcase: cross-pack live scenario check (up to 3 DBs), grounded AI prompt copy, Save to My Memory handoff, categorized pack directory, and tabbed AI/MCP setup.
-// Why: Present the hub as a calm, AI-native command surface (search first, chips second, inline results) and make Kinic Wiki's verified law, tax, and compliance packs immediately usable by everyday founders and professionals without login, while keeping 1-click developer MCP onboarding intact.
+// Why: Present the hub as a calm, AI-native command surface (search first, chips second, inline results) and make Kinic Wiki's cited law, tax, and compliance packs immediately usable by everyday founders and professionals without login, while keeping 1-click developer MCP onboarding intact.
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowUpRight, BookmarkPlus, Check, Copy, Link2, LoaderCircle, Plug, Scale, Search, Sparkles } from "lucide-react";
@@ -13,6 +13,7 @@ import {
   buildHubShareUrl,
   CLAUDE_MCP_ADD_COMMAND,
   CODEX_MCP_ADD_COMMAND,
+  CURATED_HUB_DATABASE_IDS,
   FEATURED_HUB_PACKS,
   formatHubSnippetPlainText,
   HUB_DEMO_PRESETS,
@@ -36,6 +37,7 @@ const CONNECT_TAB_ORDER: ConnectTab[] = ["apps", "cursor", "cli"];
 
 const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2";
 const CURSOR_INSTALL_URL = buildCursorMcpInstallUrl();
+const HUB_PACK_COUNT = CURATED_HUB_DATABASE_IDS.size;
 
 export function PublicHubShowcase() {
   const router = useAppNavigate();
@@ -169,7 +171,7 @@ export function PublicHubShowcase() {
           <span>Law &amp; Tax Knowledge Hub · Free, No Login</span>
         </p>
         <h2 className="mt-3 max-w-[760px] text-3xl font-semibold leading-[1.1] tracking-[-0.035em] text-ink sm:text-[2.5rem]">
-          Check official rules across 19 verified packs.
+          Check rules across {HUB_PACK_COUNT} cited packs.
         </h2>
 
         {/* Command surface: search first, scenarios second, results inline */}
@@ -178,7 +180,7 @@ export function PublicHubShowcase() {
             <div className="flex items-center gap-2 rounded-2xl bg-paper pl-4 pr-1.5 ring-1 ring-transparent transition-shadow focus-within:bg-white focus-within:ring-2 focus-within:ring-accent/40">
               <Search aria-hidden className="shrink-0 text-muted" size={18} />
               <label className="sr-only" htmlFor="hub-demo-question">
-                Ask the verified Knowledge Hub
+                Ask the Knowledge Hub
               </label>
               <input
                 className="min-h-14 min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-muted"
@@ -352,7 +354,7 @@ export function PublicHubShowcase() {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-b-3xl border-t border-line px-4 py-3 text-[11px] text-muted sm:px-5">
-            <span>Primary-source reference only — not legal or tax advice.</span>
+            <span>Reference summaries grounded in official sources — not legal or tax advice.</span>
             <span className="font-mono">Up to 3 packs per query</span>
           </div>
         </div>
@@ -361,7 +363,7 @@ export function PublicHubShowcase() {
         <div className="mt-20">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <h3 className="text-lg font-semibold tracking-[-0.02em] text-ink">
-              Featured packs <span className="font-normal text-muted">({FEATURED_HUB_PACKS.length} of 19)</span>
+              Featured packs <span className="font-normal text-muted">({FEATURED_HUB_PACKS.length} of {HUB_PACK_COUNT})</span>
             </h3>
             <fieldset className="flex flex-wrap gap-1 self-start rounded-2xl border-0 bg-white p-1 ring-1 ring-line sm:self-auto sm:rounded-full" aria-label="Filter packs by category">
               {HUB_PACK_GROUPS.map((group) => {
@@ -404,7 +406,7 @@ export function PublicHubShowcase() {
 
           <div className="mt-5 flex flex-wrap items-center justify-end gap-5 text-xs">
             <Link className={`rounded-md font-semibold text-ink no-underline hover:text-accentText ${focusRing}`} href="/dashboard#public-databases">
-              All 19 packs →
+              All {HUB_PACK_COUNT} packs →
             </Link>
             <a className={`rounded-md font-mono text-muted no-underline hover:text-accentText ${focusRing}`} href="/llms.txt">
               /llms.txt
@@ -412,14 +414,14 @@ export function PublicHubShowcase() {
           </div>
         </div>
 
-        {/* Connect all 19 packs to your AI */}
+        {/* Connect all curated packs to your AI */}
         <div className="mt-16 rounded-3xl bg-white ring-1 ring-line">
           <div className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center sm:p-6">
             <h3 className="inline-flex items-center gap-2.5 text-base font-semibold tracking-[-0.015em] text-ink">
               <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-accentSoft text-accentText" aria-hidden="true">
                 <Plug size={15} />
               </span>
-              <span>Connect all 19 packs to your AI (free)</span>
+              <span>Connect all {HUB_PACK_COUNT} packs to your AI (free)</span>
             </h3>
             <div className="flex flex-wrap gap-1 self-start rounded-2xl bg-paper p-1 sm:self-auto sm:rounded-full" role="tablist" aria-label="Public Hub connection methods">
               {(

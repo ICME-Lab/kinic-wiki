@@ -9,7 +9,7 @@ export function buildMcpDiscoveryManifest() {
     version: "1.0",
     name: "Kinic Wiki",
     description:
-      "Canister-backed AI agent memory, editable personal wiki, and free primary-source Public Knowledge Hub.",
+      "User-owned, portable AI memory in editable Markdown and free curated Public Knowledge Hub grounded in official sources.",
     websiteUrl: "https://wiki.kinic.xyz",
     documentationUrl: "https://wiki.kinic.xyz/docs/connect",
     llmsTxtUrl: "https://wiki.kinic.xyz/llms.txt",
@@ -23,7 +23,7 @@ export function buildMcpDiscoveryManifest() {
         authentication: "none",
         readOnly: true,
         description:
-          "Free, zero-auth MCP hub routing questions across primary-source EU/US/Japan law & tax, App Store/Play review, Stripe payments, OWASP security, Cloudflare Workers, MCP/OAuth 2.1, and ICP packs with citations."
+          "Free, zero-auth MCP hub routing questions across curated EU/US/Japan law & tax, App Store/Play review, Stripe payments, OWASP security, Cloudflare Workers, MCP/OAuth 2.1, and ICP reference packs grounded in official sources."
       },
       {
         id: "kinic-wiki-public",
@@ -44,7 +44,7 @@ export function buildMcpDiscoveryManifest() {
         authentication: "oauth2",
         readOnly: false,
         description:
-          "OAuth-authenticated read/write personal AI memory, Knowledge/Skills/Sessions stores, and team wiki backed by Internet Identity."
+          "OAuth-authenticated access to personal AI memory, Knowledge/Skills/Sessions stores, and team wiki backed by Internet Identity. Writes require Actions & questions consent and a writable database role."
       }
     ],
     cli: {

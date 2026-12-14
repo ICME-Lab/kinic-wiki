@@ -3,7 +3,7 @@
 // Why: Give visitors, teammates, and partners one scannable, accurate catalog showing what is live today and how each piece fits.
 
 import { AppLink as Link } from "@/components/app-link";
-import { PRODUCT_CATALOG_ITEMS } from "@/lib/public-hub";
+import { CURATED_HUB_DATABASE_IDS, PRODUCT_CATALOG_ITEMS } from "@/lib/public-hub";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import {
@@ -26,6 +26,7 @@ import {
 const APP_STORE_URL = "https://apps.apple.com/us/app/kinicwiki-ai-memory/id6785718977";
 const CLIPPER_STORE_URL = "https://chromewebstore.google.com/detail/kinic-wiki-clipper/moebdnadaffhlddnhifmmdoecifhcbdi";
 const VAULT_ORIGIN = "https://vault.kinic.xyz";
+const HUB_PACK_COUNT = CURATED_HUB_DATABASE_IDS.size;
 
 const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2";
 const navLinkBase = `hidden min-h-10 items-center rounded-full px-3.5 text-sm font-medium no-underline transition-colors ${focusRing}`;
@@ -91,9 +92,9 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
   vault: {
     section: "flagship",
     icon: LockKeyhole,
-    badge: "Flagship · Human-Only Secrets",
-    tagline: "Client-encrypted secrets off-limits to every AI.",
-    summary: "Isolated vault for credentials and developer secrets — encrypted on your device before anything touches the network.",
+    badge: "Flagship · Isolated Secrets",
+    tagline: "Client-encrypted secrets isolated from Wiki AI connectors.",
+    summary: "Separate canister and origin for credentials and developer secrets — documents and files are encrypted on authorized devices before upload.",
     highlights: [
       "Passwords, .env secrets, private notes, and encrypted files",
       "Structured Web & iOS .env editor plus diskless CLI run",
@@ -124,7 +125,7 @@ const productDetailsById: Record<ProductCatalogId, ProductDetail> = {
     section: "surfaces",
     icon: Globe2,
     badge: "Live · Free",
-    summary: "19 verified rule packs across Law & Tax, Payments & Stores, Security & Cloud, and AI & Web3.",
+    summary: `${HUB_PACK_COUNT} rule packs grounded in official sources across Law & Tax, Payments & Stores, Security & Cloud, and AI & Web3.`,
     highlights: [
       "Grounded in primary official docs with source citations",
       "Free zero-login MCP & llms.txt ready for any AI",
@@ -279,11 +280,11 @@ export default function ProductsPage() {
             </p>
             <h1 className="mt-6 text-[2.25rem] font-semibold leading-[1.04] tracking-[-0.045em] text-ink sm:text-6xl lg:text-[5rem]">
               Everything we build
-              <span className="block text-muted">for verified AI memory.</span>
+              <span className="block text-muted">for user-owned AI memory.</span>
             </h1>
             <p className="mt-5 max-w-2xl text-base leading-7 text-muted sm:text-lg sm:leading-8">
               Save sources and notes once, reuse them with citations across ChatGPT, Claude Code, and iOS — while keeping passwords and{" "}
-              <code className="rounded bg-paper px-1.5 py-0.5 font-mono text-sm text-ink ring-1 ring-line">.env</code> secrets strictly off-limits to AI.
+              <code className="rounded bg-paper px-1.5 py-0.5 font-mono text-sm text-ink ring-1 ring-line">.env</code> secrets isolated from Wiki AI connectors.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <a className={primaryButton} href="#flagship">
@@ -325,7 +326,7 @@ export default function ProductsPage() {
               index="01"
               eyebrowText="Two isolated workspaces"
               title="One layer for AI memory. One vault for human secrets."
-              description="Two isolated workspaces with a strict boundary between what AI can read and what stays human-only."
+              description="Two isolated workspaces with a clear boundary between what Wiki AI connectors can read and what stays encrypted in Vault."
             />
             <div className="mt-8 grid gap-5 lg:mt-9 lg:grid-cols-2">
               {flagshipProducts.map((item) => (
@@ -450,7 +451,7 @@ export default function ProductsPage() {
                   Start with one free memory.
                 </h2>
                 <p className="mt-3 max-w-xl text-sm leading-6 text-onAction/70 sm:text-base">
-                  Create a database in your browser, then connect ChatGPT &amp; Codex, Claude Code, iOS, or Vault whenever you need them.
+                  Create your Wiki database and connect ChatGPT &amp; Codex, Claude Code, or iOS — and open a separate Vault for secrets you keep outside AI.
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-3">
@@ -540,8 +541,8 @@ function FlagshipCard({ item }: { item: ProductItem }) {
               <ShieldCheck aria-hidden className="text-accentText" size={12} />
               vault.kinic.xyz
             </span>
-            <span className="rounded-full bg-white px-2.5 py-1 text-muted ring-1 ring-line">End-to-end encrypted</span>
-            <span className="rounded-full bg-white px-2.5 py-1 text-muted ring-1 ring-line">No AI / MCP access</span>
+            <span className="rounded-full bg-white px-2.5 py-1 text-muted ring-1 ring-line">Client-side encrypted</span>
+            <span className="rounded-full bg-white px-2.5 py-1 text-muted ring-1 ring-line">No Wiki AI / MCP access</span>
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-ink">

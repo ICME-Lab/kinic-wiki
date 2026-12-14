@@ -64,7 +64,7 @@ The extension fixes canister ID to `6emaw-iyaaa-aaaay-aacka-cai` and IC host to 
 
 Login with Internet Identity from the extension settings page and select a writable database before clicking the toolbar icon. The selected database is saved automatically. The logged-in principal must have writer access to the selected database.
 
-Recall is read-only and uses the selected database. It sends the current ChatGPT question transiently to the canister query path, shows at most three matching previews, and only reads full node text after you click `Add context`. It never auto-sends the inserted context or saves the question.
+Recall is read-only and uses the selected database. It searches the selected canister database for your submitted ChatGPT question and shows up to three matching previews; when server relevance ranking is enabled, the question and up to 20 candidate paths and short previews are sent through Kinic Wiki to TypeSafe to rank those matches (or hide weak ones). Clipper only reads full node text after you click `Add context`, and never auto-sends inserted context or saves the question.
 
 ## Export
 
