@@ -13,7 +13,6 @@ import {
   createDomainIndex,
   credentialLogins,
   extractDomains,
-  matchesDomain,
   matchesMetadataQuery,
   matchesOrigin,
   normalizeDomain,
@@ -835,7 +834,7 @@ export class VaultEngine {
     if (input.loginIndex !== undefined && input.loginIndex !== 0) {
       const index = input.loginIndex - 1;
       const login = existingRecord?.additionalLogins?.[index];
-      if (!existingRecord || !login || !matchesDomain([login.URL], input.submittedUrl ?? input.url)) {
+      if (!existingRecord || !login || !matchesOrigin([login.URL], input.submittedUrl ?? input.url)) {
         throw new Error("CREDENTIAL_DOMAIN_MISMATCH");
       }
       updatedAdditionalLogin = { index, username: input.username, password: input.password };
@@ -846,7 +845,7 @@ export class VaultEngine {
           i === index ? { ...entry, username: input.username, password: input.password } : entry),
       };
     } else if (input.expectedRevision !== undefined &&
-               (!existingRecord || !matchesDomain([existingRecord.URL, ...existingRecord.urls], input.submittedUrl ?? input.url))) {
+               (!existingRecord || !matchesOrigin([existingRecord.URL, ...existingRecord.urls], input.submittedUrl ?? input.url))) {
       throw new Error("CREDENTIAL_DOMAIN_MISMATCH");
     }
 

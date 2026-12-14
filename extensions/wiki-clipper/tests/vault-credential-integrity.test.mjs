@@ -231,3 +231,32 @@ test("a pending save banner is not shown on a different origin of the same host"
     setServiceWorkerDepsForTest({});
   }
 });
+
+test("saveCredential banner update enforces exact HTTP(S) origin match across ports and schemes", async () => {
+  const { engine } = await unlockedEngine();
+  await assert.rejects(
+    engine.saveCredential({
+      objectIdHex,
+      expectedRevision: "1",
+      submittedUrl: "http://primary.example/login",
+      title: "Accounts",
+      username: "primary",
+      password: "updated",
+      url: mainUrl,
+    }),
+    /CREDENTIAL_DOMAIN_MISMATCH/
+  );
+  await assert.rejects(
+    engine.saveCredential({
+      objectIdHex,
+      loginIndex: 1,
+      expectedRevision: "1",
+      submittedUrl: "https://secondary.example:8443/login",
+      title: "Accounts",
+      username: "secondary",
+      password: "updated",
+      url: additionalUrl,
+    }),
+    /CREDENTIAL_DOMAIN_MISMATCH/
+  );
+});
