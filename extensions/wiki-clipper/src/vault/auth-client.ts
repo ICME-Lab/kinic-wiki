@@ -47,7 +47,13 @@ let clientPromise: Promise<AuthClient> | null = null;
 export function getAuthClient(): Promise<AuthClient> {
   if (!clientPromise) {
     const { createOptions } = buildVaultAuthOptions();
-    clientPromise = AuthClient.create(createOptions);
+    const pending = AuthClient.create(createOptions).catch((error) => {
+      if (clientPromise === pending) {
+        clientPromise = null;
+      }
+      throw error;
+    });
+    clientPromise = pending;
   }
   return clientPromise;
 }

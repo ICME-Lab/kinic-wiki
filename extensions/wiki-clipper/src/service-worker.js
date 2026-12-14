@@ -856,11 +856,20 @@ async function ensureOffscreen() {
     documentUrls: [url]
   });
   if (contexts.length > 0) return;
-  await chrome.offscreen.createDocument({
-    url: "offscreen/offscreen.html",
-    reasons: [chrome.offscreen.Reason.DOM_PARSER],
-    justification: "Run Internet Identity and authenticated VFS calls in a DOM context."
-  });
+  try {
+    await chrome.offscreen.createDocument({
+      url: "offscreen/offscreen.html",
+      reasons: [chrome.offscreen.Reason.DOM_PARSER],
+      justification: "Run Internet Identity and authenticated VFS calls in a DOM context."
+    });
+  } catch (error) {
+    const retryContexts = await chrome.runtime.getContexts({
+      contextTypes: ["OFFSCREEN_DOCUMENT"],
+      documentUrls: [url]
+    });
+    if (retryContexts.length > 0) return;
+    throw error;
+  }
 }
 
 export function validateSaveSource(capture, sender) {
