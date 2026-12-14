@@ -152,7 +152,7 @@ export default function VaultPage() {
             What belongs in Private Vault.
           </h2>
           <p className="mt-3 max-w-xl text-base leading-7 text-muted">
-            Everything encrypted client-side before it ever reaches the canister.
+            Everything encrypted on your device before it ever leaves your browser, phone, or terminal.
           </p>
           <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {vaultCapabilities.map((item) => {
@@ -181,7 +181,7 @@ export default function VaultPage() {
             Kinic Wiki vs Kinic Vault.
           </h2>
           <p className="mt-3 max-w-xl text-base leading-7 text-muted">
-            Two separate canisters with a clear line between AI-readable knowledge and human-only secrets.
+            Two isolated workspaces with a clear line between AI-readable knowledge and human-only secrets.
           </p>
           <div className="mt-10 grid gap-3 sm:hidden">
             {comparisonRows.map((row) => (

@@ -45,7 +45,10 @@ const workflow = [
   { title: "Choose a database", text: "Select an active database where your principal has writer access." },
   { title: "Set generation folders", text: "In Clipper settings, choose folders below /Knowledge/. Web pages default to /Knowledge/web and AI conversations to /Knowledge/conversations. Changes apply to future requests." },
   { title: "Capture a source", text: "Start an export in ChatGPT, Claude, or Gemini, or use the extension action on a web page." },
-  { title: "Check generation", text: "Source saved, generation queued, and page generated are separate states. If queueing fails, the source may still be saved. The IN badge does not mean the generated page is complete. Check the destination folder in the Dashboard. Generation sends source material and related Wiki excerpts to TypeSafe and DeepSeek as described in the privacy policy." },
+  {
+    title: "Check generation",
+    text: "Source saved, generation queued, and page generated are separate states. If queueing fails, the source is still saved under /Sources; open the destination folder in the Dashboard to review finished pages. Optional generation uses third-party AI processing as described in the privacy policy."
+  },
   { title: "Open the Dashboard", text: "Sign in to wiki.kinic.xyz with the same Internet Identity to find and manage that database." }
 ];
 

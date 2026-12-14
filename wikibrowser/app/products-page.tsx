@@ -325,7 +325,7 @@ export default function ProductsPage() {
               index="01"
               eyebrowText="Two isolated workspaces"
               title="One layer for AI memory. One vault for human secrets."
-              description="Two separate canisters with a strict boundary between what AI can read and what stays human-only."
+              description="Two isolated workspaces with a strict boundary between what AI can read and what stays human-only."
             />
             <div className="mt-8 grid gap-5 lg:mt-9 lg:grid-cols-2">
               {flagshipProducts.map((item) => (

@@ -23,35 +23,49 @@ const wikiCanisterId = "6emaw-iyaaa-aaaay-aacka-cai";
 const publicDatabaseIdPlaceholder = "<public-database-id>";
 
 const healthCommands = [
-  String.raw`icp canister call ${wikiCanisterId} canister_health '()' --query -n ic -o candid`
+  String.raw`icp canister call ${wikiCanisterId} \
+  canister_health '()' \
+  --query -n ic -o candid`
 ];
 
 const listDatabaseCommands = [
-  String.raw`icp canister call ${wikiCanisterId} list_databases '()' \
+  String.raw`icp canister call ${wikiCanisterId} \
+  list_databases '()' \
   --query -n ic --identity anonymous -o candid`
 ];
 
 const sqlCommands = [
-  String.raw`icp canister call ${wikiCanisterId} query_database_sql_json \
-  '("<database-id>", "SELECT json_object('\''path'\'', path, '\''updated_at'\'', updated_at) FROM fs_nodes ORDER BY updated_at DESC LIMIT 20", 20 : nat32)' \
+  String.raw`icp canister call ${wikiCanisterId} \
+  query_database_sql_json \
+  '("<database-id>",
+    "SELECT json_object(
+       '\''path'\'', path,
+       '\''updated_at'\'', updated_at
+     ) FROM fs_nodes ORDER BY updated_at DESC LIMIT 20",
+    20 : nat32)' \
   --query -n ic -o candid`
 ];
 
 const anonymousSqlCommands = [
-  String.raw`icp canister call ${wikiCanisterId} query_database_sql_json \
-  '("${publicDatabaseIdPlaceholder}", "SELECT json_object('\''path'\'', path) FROM fs_nodes LIMIT 20", 20 : nat32)' \
+  String.raw`icp canister call ${wikiCanisterId} \
+  query_database_sql_json \
+  '("${publicDatabaseIdPlaceholder}",
+    "SELECT json_object('\''path'\'', path)
+     FROM fs_nodes LIMIT 20",
+    20 : nat32)' \
   --query -n ic --identity anonymous -o candid`
 ];
 
 const anonymousReadNodeCommands = [
-  String.raw`icp canister call ${wikiCanisterId} read_node \
+  String.raw`icp canister call ${wikiCanisterId} \
+  read_node \
   '("${publicDatabaseIdPlaceholder}", "/Sources")' \
   --query -n ic --identity anonymous -o candid`
 ];
 
 const writePreflightCommands = [
-  String.raw`icp canister call ${wikiCanisterId} check_database_write_cycles \
-  '("<database-id>")' \
+  String.raw`icp canister call ${wikiCanisterId} \
+  check_database_write_cycles '("<database-id>")' \
   --query -n ic -o candid`
 ];
 
