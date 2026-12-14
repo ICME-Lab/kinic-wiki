@@ -1,6 +1,6 @@
 {
   "name": "kinic-vfs-cli",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "description": "CLI for Kinic Wiki AI agent memory, editable VFS knowledge bases, Skill Registry packages, continual learning hooks, and encrypted Kinic Vault .env secrets.",
   "keywords": [
     "mcp",
