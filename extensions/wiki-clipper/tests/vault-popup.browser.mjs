@@ -372,6 +372,7 @@ test("Inline autofill picker and post-navigation save banner preserve fixed plac
 
     const page = await browser.newPage({ viewport: { width: 960, height: 600 } });
     let lastBannerPrompt = null;
+    let inlineMatchesChecks = 0;
     await page.exposeFunction("__swBridge", async (msg, tabUrl) => {
       const res = await handleMessage(msg, {
         id: "kinic-test",
@@ -379,6 +380,9 @@ test("Inline autofill picker and post-navigation save banner preserve fixed plac
         frameId: 0,
         url: tabUrl,
       });
+      if (msg?.type === "get-inline-matches") {
+        inlineMatchesChecks += 1;
+      }
       if (msg?.type === "check-pending-save-banner") {
         lastBannerPrompt = res?.result?.prompt ?? null;
       }
@@ -398,20 +402,34 @@ test("Inline autofill picker and post-navigation save banner preserve fixed plac
       };
     });
     await page.addInitScript({ content: content.outputFiles[0].text });
+    const hostilePageCss = `<style>
+      [popover], #kinic-vault-inline-picker-host, #kinic-vault-save-banner-host, div {
+        /* Hostile page !important rules attempting to move or hide the Vault overlays */
+      }
+      [popover], #kinic-vault-inline-picker-host, #kinic-vault-save-banner-host {
+        inset: 0 !important;
+        top: 0 !important;
+        left: 0 !important;
+        right: auto !important;
+        opacity: 0.02 !important;
+        transform: translateX(-999px) !important;
+        filter: blur(12px) !important;
+      }
+    </style>`;
     await page.route("https://*.example.com/**", (route) =>
       route.fulfill({
         contentType: "text/html",
-        body: `<form style="margin:120px 240px"><input id="u" autocomplete="username"><input id="p" type="password"></form>`,
+        body: `${hostilePageCss}<form style="margin:120px 240px"><input id="u" autocomplete="username"><input id="p" type="password"></form>`,
       })
     );
     await page.route("https://example.com/**", (route) => {
       const p = new URL(route.request().url()).pathname;
       if (p === "/home") {
-        return route.fulfill({ contentType: "text/html", body: `<main>Signed in</main>` });
+        return route.fulfill({ contentType: "text/html", body: `${hostilePageCss}<main>Signed in</main>` });
       }
       return route.fulfill({
         contentType: "text/html",
-        body: `<form action="https://example.com/home" method="get" style="margin:120px 240px">
+        body: `${hostilePageCss}<form action="https://example.com/home" method="get" style="margin:120px 240px">
           <input id="u" name="u" autocomplete="username">
           <input id="p" name="p" type="password" autocomplete="current-password">
           <button type="submit">Sign in</button>
@@ -420,23 +438,38 @@ test("Inline autofill picker and post-navigation save banner preserve fixed plac
     });
 
     await page.goto("https://sub.example.com/login");
+    const checksBeforeSubdomainFocus = inlineMatchesChecks;
     await page.locator("#u").click();
-    await page.waitForTimeout(100);
+    await expect.poll(() => inlineMatchesChecks).toBeGreaterThan(checksBeforeSubdomainFocus);
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 0)));
     assert.equal(await page.locator("#kinic-vault-inline-picker-host").count(), 0);
 
     await page.goto("https://example.com/login");
     await page.locator("#u").click();
     await page.locator("#kinic-vault-inline-picker-host").waitFor({ state: "attached" });
-    const pickerPos = await page.evaluate(() => {
+    const pickerState = await page.evaluate(() => {
       const input = document.getElementById("u").getBoundingClientRect();
-      const picker = document.getElementById("kinic-vault-inline-picker-host").getBoundingClientRect();
-      return { dx: Math.abs(picker.left - input.left), dy: Math.abs(picker.top - (input.bottom + 6)) };
+      const host = document.getElementById("kinic-vault-inline-picker-host");
+      const picker = host.getBoundingClientRect();
+      const cs = getComputedStyle(host);
+      return {
+        dx: Math.abs(picker.left - input.left),
+        dy: Math.abs(picker.top - (input.bottom + 6)),
+        opacity: cs.opacity,
+        transform: cs.transform,
+        filter: cs.filter,
+      };
     });
-    assert.ok(pickerPos.dx <= 2 && pickerPos.dy <= 2, `Picker drifted: ${JSON.stringify(pickerPos)}`);
+    assert.ok(pickerState.dx <= 2 && pickerState.dy <= 2, `Picker drifted: ${JSON.stringify(pickerState)}`);
+    assert.equal(pickerState.opacity, "1");
+    assert.equal(pickerState.transform, "none");
+    assert.equal(pickerState.filter, "none");
 
-    await page.keyboard.press("Escape");
+    // Typing manually auto-dismisses the inline picker without requiring Escape so Sign in is unobstructed.
     await page.locator("#u").fill("bob@example.com");
+    await expect(page.locator("#kinic-vault-inline-picker-host")).toHaveCount(0);
     await page.locator("#p").fill("secret-pass-123");
+    await expect(page.locator("#kinic-vault-inline-picker-host")).toHaveCount(0);
     await Promise.all([
       page.waitForURL("https://example.com/home**"),
       page.locator('button[type="submit"]').click(),
@@ -444,14 +477,28 @@ test("Inline autofill picker and post-navigation save banner preserve fixed plac
     activeVault = { idHex: "cafe02", name: "Other Vault" };
     await page.reload();
     await page.locator("#kinic-vault-save-banner-host").waitFor({ state: "attached" });
-    const bannerPos = await page.evaluate(() => {
-      const rect = document.getElementById("kinic-vault-save-banner-host").getBoundingClientRect();
-      return { top: rect.top, rightGap: window.innerWidth - rect.right, width: rect.width };
+    const bannerState = await page.evaluate(() => {
+      const host = document.getElementById("kinic-vault-save-banner-host");
+      const rect = host.getBoundingClientRect();
+      const cs = getComputedStyle(host);
+      return {
+        top: rect.top,
+        rightGap: window.innerWidth - rect.right,
+        width: rect.width,
+        opacity: cs.opacity,
+        transform: cs.transform,
+        filter: cs.filter,
+      };
     });
     assert.ok(
-      Math.abs(bannerPos.top - 16) <= 2 && Math.abs(bannerPos.rightGap - 16) <= 2 && bannerPos.width >= 300,
-      `Save banner drifted: ${JSON.stringify(bannerPos)}`
+      Math.abs(bannerState.top - 16) <= 2 &&
+        Math.abs(bannerState.rightGap - 16) <= 2 &&
+        bannerState.width >= 300,
+      `Save banner drifted: ${JSON.stringify(bannerState)}`
     );
+    assert.equal(bannerState.opacity, "1");
+    assert.equal(bannerState.transform, "none");
+    assert.equal(bannerState.filter, "none");
     assert.equal(lastBannerPrompt?.vaultName, "Personal Vault");
   } finally {
     setServiceWorkerDepsForTest({});

@@ -21,6 +21,7 @@ type SaveBannerPromptView = {
   domain: string;
   title: string;
   username: string;
+  vaultName?: string;
 };
 
 const PICKER_HOST_ID = "kinic-vault-inline-picker-host";
@@ -63,25 +64,41 @@ function raiseToTopLayer(
   placement: { top: string; left?: string; right?: string }
 ): void {
   // A manual popover renders in the top layer, above every page element that is not itself in it.
-  // Clear UA popover inset/margin first, then apply fixed coordinates so top/left/right are not wiped.
+  // Clear UA popover inset/margin first, then lock fixed coordinates and visual properties with
+  // inline !important so host-page !important CSS rules cannot reposition or make the UI translucent.
   try {
     host.popover = "manual";
   } catch {
     /* Popover API unavailable; the fixed position and z-index still apply. */
   }
-  host.style.display = "block";
-  host.style.position = "fixed";
-  host.style.inset = "auto";
-  host.style.top = placement.top;
-  host.style.left = placement.left ?? "auto";
-  host.style.right = placement.right ?? "auto";
-  host.style.bottom = "auto";
-  host.style.zIndex = "2147483647";
-  host.style.margin = "0";
-  host.style.padding = "0";
-  host.style.border = "0";
-  host.style.background = "transparent";
-  host.style.overflow = "visible";
+  const importantStyles: ReadonlyArray<readonly [string, string]> = [
+    ["display", "block"],
+    ["position", "fixed"],
+    ["inset", "auto"],
+    ["top", placement.top],
+    ["left", placement.left ?? "auto"],
+    ["right", placement.right ?? "auto"],
+    ["bottom", "auto"],
+    ["z-index", "2147483647"],
+    ["width", "fit-content"],
+    ["height", "fit-content"],
+    ["max-width", "none"],
+    ["max-height", "none"],
+    ["margin", "0"],
+    ["padding", "0"],
+    ["border", "0"],
+    ["background", "transparent"],
+    ["overflow", "visible"],
+    ["opacity", "1"],
+    ["visibility", "visible"],
+    ["transform", "none"],
+    ["filter", "none"],
+    ["clip-path", "none"],
+    ["pointer-events", "auto"]
+  ];
+  for (const [prop, value] of importantStyles) {
+    host.style.setProperty(prop, value, "important");
+  }
   try {
     host.showPopover();
   } catch {
@@ -95,6 +112,15 @@ function isGenuinePress(event: MouseEvent, host: HTMLElement, shownAt: number): 
   if (
     typeof host.checkVisibility === "function" &&
     !host.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+  ) {
+    return false;
+  }
+  const computed = window.getComputedStyle(host);
+  if (
+    Number.parseFloat(computed.opacity) < 0.99 ||
+    computed.visibility !== "visible" ||
+    computed.transform !== "none" ||
+    computed.filter !== "none"
   ) {
     return false;
   }
@@ -129,7 +155,7 @@ function showInlinePicker(
   const host = document.createElement("div");
   host.id = PICKER_HOST_ID;
   const pickerLeft = `${Math.max(8, Math.min(rect.left, window.innerWidth - 300))}px`;
-  const pickerTop = `${Math.min(rect.bottom + 6, window.innerHeight - 220)}px`;
+  const pickerTop = `${Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - 220))}px`;
 
   let shownAt = Number.POSITIVE_INFINITY;
   const shadow = host.attachShadow({ mode: "closed" });
@@ -312,9 +338,8 @@ function showSaveBanner(prompt: SaveBannerPromptView): void {
   const headText = document.createElement("div");
   const badge = document.createElement("div");
   badge.className = "badge";
-  const promptWithVault = prompt as typeof prompt & { vaultName?: string };
-  badge.textContent = promptWithVault.vaultName
-    ? `Kinic Vault · ${promptWithVault.vaultName}`
+  badge.textContent = prompt.vaultName
+    ? `Kinic Vault · ${prompt.vaultName}`
     : "Kinic Vault";
   const heading = document.createElement("div");
   heading.className = "heading";
@@ -519,6 +544,21 @@ function initContentAutofill(): void {
     "mousedown",
     (event) => {
       if (
+        activePickerHost &&
+        event.target instanceof Node &&
+        !activePickerHost.contains(event.target)
+      ) {
+        removeInlinePicker();
+      }
+    },
+    true
+  );
+
+  document.addEventListener(
+    "input",
+    (event) => {
+      if (
+        event.isTrusted &&
         activePickerHost &&
         event.target instanceof Node &&
         !activePickerHost.contains(event.target)
