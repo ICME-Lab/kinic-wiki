@@ -1,15 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
 import ProductsPage from "@/app/products-page";
-import { buildProductsLandingJsonLd, serializeJsonLd, SITE_ORIGIN } from "@/lib/public-hub";
+import { buildProductsLandingJsonLd, PRODUCTS_PAGE_DESCRIPTION, serializeJsonLd, SITE_ORIGIN } from "@/lib/public-hub";
 import { routeHead } from "@/lib/route-head";
 
 const title = "Kinic Products & Ecosystem — Wiki, Vault, iOS, Clipper, MCP & CLI";
-const description = "Explore Kinic Wiki, Public Knowledge Hub, Private Vault, iOS app, Chrome Clipper, Remote MCP, CLI, and Canister APIs.";
 const canonicalUrl = `${SITE_ORIGIN}/products`;
 
 export const Route = createFileRoute("/products")({
   head: () => {
-    const baseHead = routeHead(title, description);
+    const baseHead = routeHead(title, PRODUCTS_PAGE_DESCRIPTION);
     return {
       ...baseHead,
       meta: [

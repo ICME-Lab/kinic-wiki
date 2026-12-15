@@ -318,6 +318,18 @@ describe("public-hub helpers", () => {
     expect(productsGraph.mainEntity.itemListElement.map((item) => item.position)).toEqual(
       PRODUCT_CATALOG_ITEMS.map((_, index) => index + 1)
     );
+    expect(productsGraph.mainEntity.itemListElement.map((item) => item.name)).toEqual([
+      "Kinic Wiki & Dashboard",
+      "Kinic Vault",
+      "KinicWiki for iOS",
+      "Public Knowledge Hub",
+      "Kinic Wiki Clipper",
+      "Marketplace & Skill Registry",
+      "AI Connectors & Remote MCP",
+      "Kinic VFS CLI (kinic-vfs-cli)",
+      "Agent Hooks & Workflow Skills",
+      "Wiki Canister API"
+    ]);
     expect(productsGraph.mainEntity.itemListElement[0]?.url).toBe("https://wiki.kinic.xyz/dashboard");
   });
 
